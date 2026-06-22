@@ -61,6 +61,7 @@ private Q_SLOTS:
     void testZeroSerialNumber();
     void testVeryOldFirmware();
     void testVeryNewFirmware();
+    void testFutureFirmware_2_0_0();
 };
 
 // ========== Valid Nitrokey 3 Detection ==========
@@ -312,16 +313,30 @@ void TestNitrokeyModelDetector::testVeryOldFirmware()
 
 void TestNitrokeyModelDetector::testVeryNewFirmware()
 {
-    // Future firmware version - should detect as 3C (major=2 > 1, minor=0)
-    // Detection logic: firmware.major() >= 1 && firmware.minor() >= 6
-    // For 2.0.0: major >= 1 (true), but minor 0 < 6 (false) → defaults to 3A
-    // Use 2.6.0 to satisfy both conditions
+    // Future firmware version - should detect as 3C.
+    // Detection uses full semantic comparison: firmware >= Version(1, 6, 0).
+    // (The X.0.0 boundary is covered separately by testFutureFirmware_2_0_0.)
     const Version newFirmware(2, 6, 0);
     DeviceModel model = detectNitrokeyModel(QStringLiteral("Nitrokey 3"), newFirmware);
 
     QCOMPARE(model.brand, DeviceBrand::Nitrokey);
-    // Firmware 2.6.0: major >= 1 AND minor >= 6 → 3C variant
+    // Firmware 2.6.0 >= 1.6.0 → 3C variant
     QVERIFY(model.modelString.contains(QStringLiteral("3C")));
+}
+
+void TestNitrokeyModelDetector::testFutureFirmware_2_0_0()
+{
+    // Regression (TASK-039): firmware 2.0.0 must compare as a full semantic
+    // version. With the broken decomposed compare (major>=1 && minor>=6) it was
+    // misclassified as NK3A without NFC, because minor 0 < 6 and 0 < 5.
+    // Correct: 2.0.0 >= 1.6.0 → NK3C, and 2.0.0 >= 1.5.0 → NFC.
+    const Version firmware(2, 0, 0);
+    DeviceModel model = detectNitrokeyModel(QStringLiteral("Nitrokey 3"), firmware);
+
+    QCOMPARE(model.brand, DeviceBrand::Nitrokey);
+    QVERIFY(model.modelString.contains(QStringLiteral("3C")));
+    QVERIFY(!model.modelString.contains(QStringLiteral("3A")));
+    QVERIFY(model.modelString.contains(QStringLiteral("NFC")));
 }
 
 QTEST_MAIN(TestNitrokeyModelDetector)

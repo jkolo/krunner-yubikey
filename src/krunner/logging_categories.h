@@ -13,22 +13,15 @@ namespace Runner {
 /**
  * @brief Qt Logging Categories for KRunner YubiKey Plugin
  *
- * Control via environment:
- *   QT_LOGGING_RULES="pl.jkolo.yubikey.oath.daemon.*=true"
+ * KRunner-process categories use the pl.jkolo.yubikey.oath.runner.* prefix
+ * (the daemon uses pl.jkolo.yubikey.oath.daemon.*). Control via environment:
+ *   QT_LOGGING_RULES="pl.jkolo.yubikey.oath.runner.*=true"
  */
 
-// Main runner component
+// KRunner-process categories (TASK-045: dead daemon-duplicate categories removed)
 Q_DECLARE_LOGGING_CATEGORY(OathRunnerLog)
-
-// Orchestration layer
-Q_DECLARE_LOGGING_CATEGORY(NotificationOrchestratorLog)
-Q_DECLARE_LOGGING_CATEGORY(TouchWorkflowCoordinatorLog)
-Q_DECLARE_LOGGING_CATEGORY(ActionExecutorLog)
 Q_DECLARE_LOGGING_CATEGORY(MatchBuilderLog)
-
-// Infrastructure layer
-Q_DECLARE_LOGGING_CATEGORY(TextInputLog)
-Q_DECLARE_LOGGING_CATEGORY(DBusNotificationLog)
+Q_DECLARE_LOGGING_CATEGORY(ActionExecutorLog)
 
 } // namespace Runner
 } // namespace YubiKeyOath

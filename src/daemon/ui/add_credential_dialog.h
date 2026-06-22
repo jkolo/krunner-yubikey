@@ -57,7 +57,7 @@ public:
                                 const QString &preselectedDeviceId = QString(),
                                 QWidget *parent = nullptr);
 
-    ~AddCredentialDialog() override = default;
+    ~AddCredentialDialog() override;
 
     /**
      * @brief Gets final credential data after user edits
@@ -117,6 +117,7 @@ private:
     void showProcessingOverlay(const QString &message);
     void hideProcessingOverlay();
     int algorithmToComboIndex(Shared::OathAlgorithm algorithm) const;
+    void wipeSecretField();  ///< Overwrite + clear the base32 secret field (TASK-042)
 
     // UI elements
     QLineEdit *m_issuerField = nullptr;

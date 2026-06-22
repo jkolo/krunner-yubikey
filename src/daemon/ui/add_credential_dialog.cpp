@@ -557,14 +557,36 @@ void AddCredentialDialog::showSaveResult(bool success, const QString &errorMessa
     hideProcessingOverlay();
 
     if (success) {
-        // Success - close dialog
+        // Success - close dialog. Wipe the secret field before tearing down
+        // to limit how long the base32 seed lingers in memory (TASK-042).
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Credential saved successfully, closing dialog";
+        wipeSecretField();
         accept();
         deleteLater();
     } else {
         // Error - show message and keep dialog open
         qCWarning(OathDaemonLog) << "AddCredentialDialog: Failed to save credential:" << errorMessage;
         showMessage(errorMessage, KMessageWidget::Error);
+    }
+}
+
+AddCredentialDialog::~AddCredentialDialog()
+{
+    // Safety net: wipe the secret on any teardown path (Cancel, window close,
+    // deferred deletion after success) — TASK-042.
+    wipeSecretField();
+}
+
+void AddCredentialDialog::wipeSecretField()
+{
+    if (m_secretField) {
+        // Overwrite the QLineEdit buffer before clearing to reduce residual
+        // copies of the base32 seed. Best-effort: QString is copy-on-write, so
+        // this is a mitigation, not a guarantee (full SecureString is
+        // impractical through QLineEdit/QVariant signal marshaling).
+        const QString filler(m_secretField->text().length(), QLatin1Char('0'));
+        m_secretField->setText(filler);
+        m_secretField->clear();
     }
 }
 

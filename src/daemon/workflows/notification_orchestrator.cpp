@@ -547,7 +547,7 @@ void NotificationOrchestrator::onNotificationClosed(uint id, uint reason)
     if (id == 0) {
         return;
     }
-    for (TimedNotificationState *state : {&m_code, &m_touch, &m_modifier, &m_reconnect}) {
+    for (TimedNotificationState *const state : {&m_code, &m_touch, &m_modifier, &m_reconnect}) {
         if (state->id != 0 && id == state->id) {
             state->id = 0;
             state->timer->stop();

@@ -587,7 +587,7 @@ void CredentialService::showAddCredentialDialogAsync(const QString &deviceId,
             // destroyed, and guard the captured pointer with QPointer — no leaked
             // QMetaObject::Connection and no use-after-free on the cancel /
             // device-never-connected path (TASK-030).
-            QPointer<AddCredentialDialog> guard(dialog);
+            const QPointer<AddCredentialDialog> guard(dialog);
             auto connection = std::make_shared<QMetaObject::Connection>();
             *connection = connect(m_deviceManager, &OathDeviceManager::deviceConnected,
                     dialog, [this, guard, data, selectedDeviceId, connection](const QString &deviceId) {

@@ -56,15 +56,13 @@ bool KRunnerConfiguration::showUsername() const
 
 bool KRunnerConfiguration::showCode() const
 {
-    // NOTE: Default is 'false' in krunner (different from DaemonConfiguration which defaults to 'true')
-    // This is intentional - krunner shows code in match list, not in notification
+    // Default matches DaemonConfiguration::showCode() (false) — keep them in sync (TASK-046).
     return readConfigEntry(ConfigKeys::SHOW_CODE, false);
 }
 
 bool KRunnerConfiguration::showDeviceName() const
 {
-    // NOTE: Default is 'false' in krunner (different from DaemonConfiguration which defaults to 'true')
-    // This is intentional - krunner shows device in match list, not in notification
+    // Default matches DaemonConfiguration::showDeviceName() (false) — keep them in sync (TASK-046).
     return readConfigEntry(ConfigKeys::SHOW_DEVICE_NAME, false);
 }
 
@@ -75,15 +73,13 @@ bool KRunnerConfiguration::showDeviceNameOnlyWhenMultiple() const
 
 int KRunnerConfiguration::touchTimeout() const
 {
-    // NOTE: Default is 10 seconds in krunner (different from DaemonConfiguration which defaults to 15)
-    // This is intentional - krunner uses shorter timeout for interactive operations
+    // Default matches DaemonConfiguration::touchTimeout() (10) — keep them in sync (TASK-046).
     return readConfigEntry(ConfigKeys::TOUCH_TIMEOUT, 10);
 }
 
 int KRunnerConfiguration::notificationExtraTime() const
 {
-    // NOTE: Default is 15 in krunner (different from DaemonConfiguration which defaults to 0)
-    // This is intentional - krunner adds extra time for user visibility in interactive context
+    // Default matches DaemonConfiguration::notificationExtraTime() (15) — keep them in sync (TASK-046).
     return readConfigEntry(ConfigKeys::NOTIFICATION_EXTRA_TIME, 15);
 }
 
@@ -99,6 +95,9 @@ int KRunnerConfiguration::deviceReconnectTimeout() const
 
 bool KRunnerConfiguration::enableCredentialsCache() const
 {
+    // INTENTIONAL divergence: krunner defaults to true (offline cache for instant
+    // results), DaemonConfiguration defaults to false. This is the ONLY config
+    // default that legitimately differs between the two providers (TASK-046).
     return readConfigEntry(ConfigKeys::ENABLE_CREDENTIALS_CACHE, true);
 }
 

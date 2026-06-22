@@ -64,13 +64,13 @@ class OathManagerProxy : public QObject
 
 public:
     /**
-     * @brief Gets singleton instance
-     * @param parent Parent object (only used on first call)
+     * @brief Gets the process-lifetime singleton instance
      * @return Singleton instance
      *
-     * Creates instance on first call and monitors daemon availability.
+     * Creates the instance on first call (with no QObject parent, so it is never
+     * destroyed by a transient host — TASK-026) and monitors daemon availability.
      */
-    static OathManagerProxy* instance(QObject *parent = nullptr);
+    static OathManagerProxy* instance();
 
     ~OathManagerProxy() override;
 

@@ -32,7 +32,7 @@ using namespace YubiKeyOath::Shared;
 
 OathRunner::OathRunner(QObject *parent, const KPluginMetaData &metaData)
     : KRunner::AbstractRunner(parent, metaData)
-    , m_manager(OathManagerProxy::instance(this))
+    , m_manager(OathManagerProxy::instance())
 {
     qCDebug(OathRunnerLog) << "Constructor called - using proxy architecture";
 

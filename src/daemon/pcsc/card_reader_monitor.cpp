@@ -209,9 +209,9 @@ bool CardReaderMonitor::monitorCardChanges()
 
     qCDebug(CardReaderMonitorLog) << "State event - current:" << QString::number(currentState, 16)
              << "event:" << QString::number(eventState, 16)
-             << "changed:" << bool(eventState & SCARD_STATE_CHANGED)
-             << "present:" << bool(eventState & SCARD_STATE_PRESENT)
-             << "empty:" << bool(eventState & SCARD_STATE_EMPTY);
+             << "changed:" << static_cast<bool>(eventState & SCARD_STATE_CHANGED)
+             << "present:" << static_cast<bool>(eventState & SCARD_STATE_PRESENT)
+             << "empty:" << static_cast<bool>(eventState & SCARD_STATE_EMPTY);
 
     // Only process if state actually changed
     if (!(eventState & SCARD_STATE_CHANGED)) {
@@ -223,7 +223,7 @@ bool CardReaderMonitor::monitorCardChanges()
     // without emitting signals - we're learning the current state, not detecting a change
     if (currentState == SCARD_STATE_UNAWARE) {
         qCDebug(CardReaderMonitorLog) << "Initial state detection - present:"
-                 << bool(eventState & SCARD_STATE_PRESENT)
+                 << static_cast<bool>(eventState & SCARD_STATE_PRESENT)
                  << "- not emitting signals";
         m_lastReaderState = eventState & ~SCARD_STATE_CHANGED;
         return true;
@@ -376,12 +376,12 @@ bool CardReaderMonitor::monitorAllReadersForCardChanges()
 
         qCDebug(CardReaderMonitorLog) << "Reader" << readerName << "state changed - current:"
                  << QString::number(currentState, 16) << "event:" << QString::number(eventState, 16)
-                 << "present:" << bool(eventState & SCARD_STATE_PRESENT);
+                 << "present:" << static_cast<bool>(eventState & SCARD_STATE_PRESENT);
 
         // If this is first check for this reader (UNAWARE), just initialize state
         if (currentState == SCARD_STATE_UNAWARE) {
             qCDebug(CardReaderMonitorLog) << "Initial state detection for" << readerName
-                     << "- present:" << bool(eventState & SCARD_STATE_PRESENT)
+                     << "- present:" << static_cast<bool>(eventState & SCARD_STATE_PRESENT)
                      << "- not emitting signals";
             m_allReaderStates[readerName] = eventState & ~SCARD_STATE_CHANGED;
             continue;

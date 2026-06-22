@@ -22,8 +22,8 @@ QByteArray NitrokeySecretsOathProtocol::createCalculateCommand(const QString &na
     QByteArray command;
     command.append(static_cast<char>(CLA));           // CLA = 0x00
     command.append(static_cast<char>(INS_CALCULATE)); // INS = 0xA2
-    command.append((char)0x00);                       // P1
-    command.append((char)0x01);                       // P2 = Request response
+    command.append(static_cast<char>(0x00));                       // P1
+    command.append(static_cast<char>(0x01));                       // P2 = Request response
 
     // Data length: tag + length_byte + data for both NAME and CHALLENGE
     QByteArray const nameBytes = name.toUtf8();
@@ -41,7 +41,7 @@ QByteArray NitrokeySecretsOathProtocol::createCalculateCommand(const QString &na
     command.append(challenge);
 
     // Le byte = 0x00 (expect maximum response - CCID Case 4 requirement)
-    command.append((char)0x00);
+    command.append(static_cast<char>(0x00));
 
     return command;
 }
@@ -139,9 +139,9 @@ QByteArray NitrokeySecretsOathProtocol::createListCommand()
     QByteArray command;
     command.append(static_cast<char>(CLA));        // CLA = 0x00
     command.append(static_cast<char>(INS_LIST));   // INS = 0xA1
-    command.append((char)0x00);                    // P1
-    command.append((char)0x00);                    // P2
-    command.append((char)0x00);                    // Le = 0x00 (expect maximum response - CCID Case 2 requirement)
+    command.append(static_cast<char>(0x00));                    // P1
+    command.append(static_cast<char>(0x00));                    // P2
+    command.append(static_cast<char>(0x00));                    // Le = 0x00 (expect maximum response - CCID Case 2 requirement)
 
     return command;
 }
@@ -151,11 +151,11 @@ QByteArray NitrokeySecretsOathProtocol::createListCommandV1()
     QByteArray command;
     command.append(static_cast<char>(CLA));        // CLA = 0x00
     command.append(static_cast<char>(INS_LIST));   // INS = 0xA1
-    command.append((char)0x00);                    // P1
-    command.append((char)0x00);                    // P2
-    command.append((char)0x01);                    // Lc = 1 data byte
-    command.append((char)0x01);                    // Data = 0x01 (version 1 request)
-    command.append((char)0x00);                    // Le = 0x00 (expect maximum response - CCID Case 4 requirement)
+    command.append(static_cast<char>(0x00));                    // P1
+    command.append(static_cast<char>(0x00));                    // P2
+    command.append(static_cast<char>(0x01));                    // Lc = 1 data byte
+    command.append(static_cast<char>(0x01));                    // Data = 0x01 (version 1 request)
+    command.append(static_cast<char>(0x00));                    // Le = 0x00 (expect maximum response - CCID Case 4 requirement)
 
     return command;
 }

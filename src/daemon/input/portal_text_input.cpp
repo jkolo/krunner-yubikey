@@ -14,12 +14,37 @@
 #include <QThread>
 #include <QEventLoop>
 #include <QTimer>
+#include <QPointer>
 
 #include <libportal/portal.h>
+#include <gio/gio.h>
 #include <linux/input-event-codes.h>
+
+#include <memory>
 
 namespace YubiKeyOath {
 namespace Daemon {
+
+namespace {
+// Shared state for a libportal async call (TASK-025). Held by a std::shared_ptr:
+// one ref lives on the caller's stack, one ref is owned by the C callback via
+// user_data. This survives the caller giving up (timeout) so the late callback
+// never dereferences a destroyed QEventLoop or stack variable.
+//
+// Same-thread invariant: createSession() runs on the main (D-Bus) thread, whose
+// Qt event dispatcher is glib-integrated, so the libportal callback dispatches on
+// the SAME thread that runs loop.exec(). Hence `abandoned` need not be atomic and
+// QEventLoop access is safe. If portal typing is ever moved onto a worker thread
+// without a glib-integrated event loop, this whole mechanism must be revisited.
+struct PortalAsyncState {
+    bool success = false;
+    QString error;
+    bool abandoned = false;          // caller timed out and returned
+    QPointer<QEventLoop> loop;       // auto-nulls if the local loop is destroyed
+    XdpSession *session = nullptr;   // created session (create callback only)
+    GCancellable *cancellable = nullptr;  // owned here; unref'd by the callback
+};
+} // namespace
 
 // =============================================================================
 // Constructor / Destructor
@@ -212,45 +237,59 @@ bool PortalTextInput::createSession()
     const XdpCursorMode cursor_mode = XDP_CURSOR_MODE_HIDDEN;  // Hide cursor (not needed for keyboard)
     const XdpPersistMode persist_mode = XDP_PERSIST_MODE_PERSISTENT;  // Save permission permanently
 
-    // Set up async callback variables
-    bool sessionCreated = false;
-    QString errorMessage;
+    // Shared async state (TASK-025): survives a caller timeout. The callback owns
+    // one shared_ptr ref via user_data and releases it when it runs.
+    auto createState = std::make_shared<PortalAsyncState>();
     QEventLoop loop;
+    createState->loop = &loop;
+    createState->cancellable = g_cancellable_new();
 
-    // Lambda callback for session creation (C callback wrapper)
+    // Session-creation callback (captureless lambda → C function pointer).
     auto callback = [](GObject *source_object, GAsyncResult *result, gpointer user_data) {
-        auto *data = static_cast<std::tuple<bool*, QString*, QEventLoop*>*>(user_data);
-        auto &[success, error, eventLoop] = *data;
+        auto *holder = static_cast<std::shared_ptr<PortalAsyncState>*>(user_data);
+        const std::shared_ptr<PortalAsyncState> state = *holder;
+        delete holder;  // release the callback's ref slot
 
         GError *g_error = nullptr;
         XdpSession *session = xdp_portal_create_remote_desktop_session_finish(  // NOLINT(misc-const-correctness) - ownership transfer
             XDP_PORTAL(source_object), result, &g_error);
 
+        if (state->cancellable) {
+            g_object_unref(state->cancellable);
+            state->cancellable = nullptr;
+        }
+
+        if (state->abandoned) {
+            // Caller already timed out and returned: never touch the (destroyed)
+            // QEventLoop or caller stack. Release whatever we received.
+            if (session) {
+                xdp_session_close(session);
+                g_object_unref(session);
+            }
+            if (g_error) {
+                g_error_free(g_error);
+            }
+            return;
+        }
+
         if (session) {
             qCDebug(TextInputLog) << "PortalTextInput: Session created successfully";
-            *success = true;
-
-            // Store session globally (will be retrieved later)
-            // Note: This is a simplified approach - in production code you'd want
-            // to pass the PortalTextInput instance through user_data
-            g_object_set_data(G_OBJECT(source_object), "yubikey_session", session);
+            state->success = true;
+            state->session = session;
         } else {
             qCWarning(TextInputLog) << "PortalTextInput: Session creation failed:"
                                      << (g_error ? g_error->message : "Unknown error");
-            *error = g_error ? QString::fromUtf8(g_error->message) : QStringLiteral("Unknown error");
-            *success = false;
-
+            state->error = g_error ? QString::fromUtf8(g_error->message) : QStringLiteral("Unknown error");
+            state->success = false;
             if (g_error) {
                 g_error_free(g_error);
             }
         }
 
-        eventLoop->quit();
-        delete data;
+        if (state->loop) {
+            state->loop->quit();
+        }
     };
-
-    // Call async session creation
-    auto *callbackData = new std::tuple<bool*, QString*, QEventLoop*>(&sessionCreated, &errorMessage, &loop);
 
     // Load restore token from KWallet (via SecretStorage)
     QElapsedTimer tokenTimer;
@@ -284,19 +323,28 @@ bool PortalTextInput::createSession()
         cursor_mode,
         persist_mode,
         restore_token,
-        nullptr,  // cancellable
+        createState->cancellable,
         callback,
-        callbackData
+        new std::shared_ptr<PortalAsyncState>(createState)  // NOLINT(cppcoreguidelines-owning-memory) - freed by the C callback
     );
 
     // Wait for callback with timeout
     QTimer::singleShot(30000, &loop, &QEventLoop::quit);  // 30s timeout
     loop.exec();
 
+    const bool sessionCreated = createState->success;
+    const QString errorMessage = createState->error;
+
     qCDebug(TextInputLog) << "PortalTextInput: [TIMING] create_remote_desktop_session took"
                            << createTimer.elapsed() << "ms, success:" << sessionCreated;
 
     if (!sessionCreated) {
+        // Timeout or failure: tell a late callback to stand down and cancel the GIO
+        // op so its callback fires (releasing the shared_ptr ref → no leak). The
+        // callback unrefs the cancellable; the caller never does.
+        createState->abandoned = true;
+        g_cancellable_cancel(createState->cancellable);
+
         qCWarning(TextInputLog) << "PortalTextInput: Session creation failed or timed out:" << errorMessage;
 
         if (errorMessage.contains(QStringLiteral("denied")) || errorMessage.contains(QStringLiteral("cancelled"))) {
@@ -308,8 +356,7 @@ bool PortalTextInput::createSession()
         return false;
     }
 
-    // Retrieve session from GObject data (temporary storage)
-    m_session = static_cast<XdpSession*>(g_object_get_data(G_OBJECT(m_portal), "yubikey_session"));
+    m_session = createState->session;
     if (!m_session) {
         qCWarning(TextInputLog) << "PortalTextInput: Failed to retrieve session";
         return false;
@@ -317,39 +364,51 @@ bool PortalTextInput::createSession()
 
     qCDebug(TextInputLog) << "PortalTextInput: Session retrieved successfully";
 
-    // Start the session to activate it for keyboard emulation
-    bool sessionStarted = false;
-    QString startErrorMessage;
+    // Start the session to activate it for keyboard emulation. Same shared-state
+    // pattern as creation (TASK-025).
+    auto startState = std::make_shared<PortalAsyncState>();
     QEventLoop startLoop;
+    startState->loop = &startLoop;
+    startState->cancellable = g_cancellable_new();
 
-    // Lambda callback for session start (C callback wrapper)
+    // Session-start callback (captureless lambda → C function pointer).
     auto startCallback = [](GObject *source_object, GAsyncResult *result, gpointer user_data) {
-        auto *data = static_cast<std::tuple<bool*, QString*, QEventLoop*>*>(user_data);
-        auto &[success, error, eventLoop] = *data;
+        auto *holder = static_cast<std::shared_ptr<PortalAsyncState>*>(user_data);
+        const std::shared_ptr<PortalAsyncState> state = *holder;
+        delete holder;  // release the callback's ref slot
 
         GError *g_error = nullptr;
         const gboolean started = xdp_session_start_finish(XDP_SESSION(source_object), result, &g_error);
 
+        if (state->cancellable) {
+            g_object_unref(state->cancellable);
+            state->cancellable = nullptr;
+        }
+
+        if (state->abandoned) {
+            if (g_error) {
+                g_error_free(g_error);
+            }
+            return;
+        }
+
         if (started) {
             qCDebug(TextInputLog) << "PortalTextInput: Session started successfully";
-            *success = true;
+            state->success = true;
         } else {
             qCWarning(TextInputLog) << "PortalTextInput: Session start failed:"
                                      << (g_error ? g_error->message : "Unknown error");
-            *error = g_error ? QString::fromUtf8(g_error->message) : QStringLiteral("Unknown error");
-            *success = false;
-
+            state->error = g_error ? QString::fromUtf8(g_error->message) : QStringLiteral("Unknown error");
+            state->success = false;
             if (g_error) {
                 g_error_free(g_error);
             }
         }
 
-        eventLoop->quit();
-        delete data;
+        if (state->loop) {
+            state->loop->quit();
+        }
     };
-
-    // Call async session start
-    auto *startCallbackData = new std::tuple<bool*, QString*, QEventLoop*>(&sessionStarted, &startErrorMessage, &startLoop);
 
     QElapsedTimer startTimer;
     startTimer.start();
@@ -357,19 +416,26 @@ bool PortalTextInput::createSession()
     xdp_session_start(
         m_session,
         nullptr,  // parent window
-        nullptr,  // cancellable
+        startState->cancellable,
         startCallback,
-        startCallbackData
+        new std::shared_ptr<PortalAsyncState>(startState)  // NOLINT(cppcoreguidelines-owning-memory) - freed by the C callback
     );
 
     // Wait for callback with timeout
     QTimer::singleShot(30000, &startLoop, &QEventLoop::quit);  // 30s timeout
     startLoop.exec();
 
+    const bool sessionStarted = startState->success;
+    const QString startErrorMessage = startState->error;
+
     qCDebug(TextInputLog) << "PortalTextInput: [TIMING] xdp_session_start took"
                            << startTimer.elapsed() << "ms, success:" << sessionStarted;
 
     if (!sessionStarted) {
+        // Timeout or failure: stand down a late callback and cancel the GIO op.
+        startState->abandoned = true;
+        g_cancellable_cancel(startState->cancellable);
+
         qCWarning(TextInputLog) << "PortalTextInput: Session start failed or timed out:" << startErrorMessage;
 
         if (startErrorMessage.contains(QStringLiteral("denied")) || startErrorMessage.contains(QStringLiteral("cancelled"))) {

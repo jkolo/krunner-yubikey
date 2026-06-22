@@ -54,9 +54,11 @@ bool ClipboardManager::copyToClipboard(const QString &text, int clearAfterSecond
     if (clipboardContent == text) {
         qCDebug(OathDaemonLog) << "ClipboardManager: Text copied successfully with KSystemClipboard - VERIFIED in clipboard";
     } else {
-        qCWarning(OathDaemonLog) << "ClipboardManager: MISMATCH!"
-                                     << "Expected:" << text
-                                     << "Got:" << clipboardContent;
+        // Never log the OTP code itself — only lengths (TASK-034). OathDaemonLog
+        // defaults to QtWarningMsg, so this branch is active in production.
+        qCWarning(OathDaemonLog) << "ClipboardManager: clipboard verification mismatch"
+                                     << "(length expected" << text.length()
+                                     << "got" << clipboardContent.length() << ")";
     }
 
     // Setup auto-clear timer if requested
@@ -79,10 +81,10 @@ void ClipboardManager::clearClipboard()
 
     // Only clear if clipboard still contains our text
     const QString currentContent = m_clipboard->text(QClipboard::Clipboard);
-    qCDebug(OathDaemonLog) << "ClipboardManager: clearClipboard() - current content:" << currentContent;
-    qCDebug(OathDaemonLog) << "ClipboardManager: clearClipboard() - our last text:" << m_lastCopiedText;
-    qCDebug(OathDaemonLog) << "ClipboardManager: clearClipboard() - match:" << (currentContent == m_lastCopiedText);
-    if (currentContent == m_lastCopiedText) {
+    // Log only the comparison result, never the clipboard/secret contents (TASK-034).
+    const bool matches = (currentContent == m_lastCopiedText);
+    qCDebug(OathDaemonLog) << "ClipboardManager: clearClipboard() - content matches our last copy:" << matches;
+    if (matches) {
         m_clipboard->clear(QClipboard::Clipboard);
         qCDebug(OathDaemonLog) << "ClipboardManager: Clipboard cleared (contained our text)";
     } else {

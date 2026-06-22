@@ -163,7 +163,15 @@ KRunner::QueryMatch MatchBuilder::buildCredentialMatch(OathCredentialProxy *cred
     match.setText(displayName);
     match.setSubtext(i18n("YubiKey OATH TOTP/HOTP"));
     match.setIconName(iconName);
-    match.setId(QStringLiteral("yubikey_") + credentialProxy->fullName());
+    // Include the device discriminator so two devices holding a credential with
+    // the same fullName produce distinct match IDs (KRunner deduplicates by ID
+    // when X-Plasma-Runner-Unique-Results is set). Use deviceId() — the same
+    // value stored in data[5] and used by OathRunner::run() to route the action,
+    // not parentDeviceId() — so the ID is consistent with routing (TASK-035).
+    match.setId(QStringLiteral("yubikey_")
+                + credentialProxy->deviceId()
+                + QLatin1Char('_')
+                + credentialProxy->fullName());
 
     // Convert to CredentialInfo for relevance calculation
     const CredentialInfo credentialInfo = credentialProxy->toCredentialInfo();

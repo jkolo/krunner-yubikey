@@ -6,6 +6,7 @@
 #include "nitrokey_oath_session.h"
 #include "../logging_categories.h"
 #include "../utils/secure_logging.h"
+#include "oath_error_codes.h"
 #include <QDateTime>
 
 namespace YubiKeyOath {
@@ -48,21 +49,15 @@ Result<QString> NitrokeyOathSession::calculateCode(const QString &name, int peri
     // Check status word
     const quint16 sw = OathProtocol::getStatusWord(response);
 
-    // Nitrokey-specific: Check for touch required (SecurityStatusNotSatisfied instead of ConditionsNotSatisfied)
+    // Nitrokey: 0x6982 (SECURITY_STATUS_NOT_SATISFIED) means the OATH application
+    // requires authentication. On Nitrokey both "not authenticated" and "touch
+    // required" share this status word, but touch is already signalled
+    // preemptively by OathDevice::generateCode() from the LIST v1 requiresTouch
+    // flag — so the session treats 0x6982 unambiguously as "password required"
+    // and returns a locale-independent code (matches the YubiKey base path).
     if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
-        qCDebug(YubiKeyOathDeviceLog) << "Touch required (SW=6982, Nitrokey-specific)";
-        Q_EMIT touchRequired();
-        return Result<QString>::error(tr("Touch required"));
-    }
-
-    // Check for authentication required (also 0x6982, but happens when not authenticated)
-    // This is ambiguous with touch requirement, but context differs:
-    // - Touch required: happens during CALCULATE for touch-enabled credential
-    // - Auth required: happens when device requires password authentication
-    // We handle touch first (more specific), then auth (general case)
-    if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
-        qCDebug(YubiKeyOathDeviceLog) << "Password or touch required for CALCULATE (SW=6982)";
-        return Result<QString>::error(tr("Password or touch required"));
+        qCDebug(YubiKeyOathDeviceLog) << "Password required for CALCULATE (SW=6982, Nitrokey)";
+        return Result<QString>::error(OathErrorCodes::PASSWORD_REQUIRED);
     }
 
     // Parse code
@@ -106,10 +101,10 @@ Result<QList<OathCredential>> NitrokeyOathSession::calculateAll()
         return Result<QList<OathCredential>>::error(tr("Session lost"));
     }
 
-    // Check for authentication requirement
+    // Check for authentication requirement (locale-independent error code)
     if (listSw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCDebug(YubiKeyOathDeviceLog) << "Password required for LIST";
-        return Result<QList<OathCredential>>::error(tr("Password required"));
+        return Result<QList<OathCredential>>::error(OathErrorCodes::PASSWORD_REQUIRED);
     }
 
     // Check for LIST v1 not supported (fallback to standard LIST)

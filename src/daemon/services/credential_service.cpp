@@ -16,6 +16,8 @@
 #include <QTimer>
 #include <QFutureWatcher>
 #include <QMetaObject>
+#include <QPointer>
+#include <memory>
 #include <QtConcurrent/QtConcurrent>
 #include <KLocalizedString>
 
@@ -580,31 +582,34 @@ void CredentialService::showAddCredentialDialogAsync(const QString &deviceId,
             // Update dialog overlay
             dialog->updateOverlayStatus(i18n("Waiting for device connection..."));
 
-            // Connect to deviceConnected signal and wait
-            auto *connection = new QMetaObject::Connection();
+            // Wait for the device to connect. Tie the connection's lifetime to the
+            // dialog (context = dialog) so it auto-disconnects if the dialog is
+            // destroyed, and guard the captured pointer with QPointer — no leaked
+            // QMetaObject::Connection and no use-after-free on the cancel /
+            // device-never-connected path (TASK-030).
+            QPointer<AddCredentialDialog> guard(dialog);
+            auto connection = std::make_shared<QMetaObject::Connection>();
             *connection = connect(m_deviceManager, &OathDeviceManager::deviceConnected,
-                    this, [this, dialog, data, selectedDeviceId, connection](const QString &deviceId) {
-                if (deviceId == selectedDeviceId) {
-                    qCDebug(OathDaemonLog) << "CredentialService: Device connected:" << deviceId;
-
-                    // Update overlay
-                    dialog->updateOverlayStatus(i18n("Device connected - saving credential..."));
-
-                    // Disconnect signal to avoid multiple triggers
-                    disconnect(*connection);
-                    delete connection;
-
-                    // Now validate and save
-                    QString errorMessage;
-                    auto *device = validateCredentialBeforeSave(data, selectedDeviceId, errorMessage);
-                    if (!device) {
-                        dialog->showSaveResult(false, errorMessage);
-                        return;
-                    }
-
-                    // Save credential asynchronously (extracted helper method)
-                    saveCredentialToDeviceAsync(device, data, dialog);
+                    dialog, [this, guard, data, selectedDeviceId, connection](const QString &deviceId) {
+                if (deviceId != selectedDeviceId || !guard) {
+                    return;
                 }
+                qCDebug(OathDaemonLog) << "CredentialService: Device connected:" << deviceId;
+
+                // Single-shot: disconnect after the first matching connection.
+                QObject::disconnect(*connection);
+
+                guard->updateOverlayStatus(i18n("Device connected - saving credential..."));
+
+                QString errorMessage;
+                auto *device = validateCredentialBeforeSave(data, selectedDeviceId, errorMessage);
+                if (!device) {
+                    guard->showSaveResult(false, errorMessage);
+                    return;
+                }
+
+                // Save credential asynchronously (extracted helper method)
+                saveCredentialToDeviceAsync(device, data, guard);
             });
 
             return;  // Exit early - wait for device

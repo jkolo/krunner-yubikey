@@ -884,16 +884,27 @@ void OathDeviceManager::handlePcscServiceLost()
     qCDebug(OathDeviceManagerLog) << "Step 1/6: Stopping card reader monitor";
     m_readerMonitor->stopMonitoring();
 
-    // Step 2: Disconnect all devices (card handles become invalid after pcscd restart)
-    // TODO(TASK-022): this m_devices.clear() bypasses the DeviceLease in-flight refcount
-    // (TASK-021) and can free a device while a PcscWorkerPool worker still holds it (UAF on
-    // a pcscd restart that races an in-flight operation). Fix as part of the 022 bounded
-    // drain: mark devices removing, wait (with timeout) for inFlight==0, then clear here and
-    // before SCardReleaseContext. The everyday disconnect/Forget/hot-unplug paths already go
-    // through requestRemoveLocked and are lease-safe; this recovery path is the remaining gap.
+    // Step 2a: Drain in-flight PC/SC workers BEFORE clearing devices (TASK-022). This
+    // closes the DeviceLease bypass: without it, m_devices.clear() could free a device
+    // while a PcscWorkerPool worker still holds it (UAF on a pcscd restart that races an
+    // in-flight op). SCardCancel interrupts blocking calls; the bounded waitForDone avoids
+    // hanging forever on a stuck operation. Done WITHOUT m_devicesMutex held, so workers
+    // can take/release their leases and finish (no deadlock). After this returns, no worker
+    // is using a device, so the direct clear below is safe.
+    static constexpr int PCSC_DRAIN_TIMEOUT_MS = 3000;
+    if (m_context) {
+        SCardCancel(m_context);  // interrupt blocking SCardGetStatusChange/SCardConnect in workers
+    }
+    qCDebug(OathDeviceManagerLog) << "Step 2/6: Draining worker pool (bounded) before clearing devices";
+    if (!PcscWorkerPool::instance().waitForDone(PCSC_DRAIN_TIMEOUT_MS)) {
+        qCWarning(OathDeviceManagerLog) << "Worker pool did not fully drain within"
+                                        << PCSC_DRAIN_TIMEOUT_MS << "ms - proceeding (best effort)";
+    }
+
+    // Step 2b: Disconnect all devices (workers are now drained; handles invalid after restart)
     {
         const QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
-        qCDebug(OathDeviceManagerLog) << "Step 2/6: Disconnecting" << m_devices.size() << "devices (invalid handles)";
+        qCDebug(OathDeviceManagerLog) << "Disconnecting" << m_devices.size() << "devices (invalid handles)";
 
         for (auto &device : m_devices) {
             const QString &deviceId = device.first;

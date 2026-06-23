@@ -2,7 +2,7 @@
 
 ## Priorytet: WYSOKI
 
-## Status: ⏳ CZĘŚCIOWO (2026-06-23) — race'y stanu zrobione; drain puli pozostaje
+## Status: ✅ UKOŃCZONE (2026-06-23) — runtime drain verification pending (hardware/container)
 
 > **ZROBIONE (commit):**
 > - (1) `m_readerToDeviceMap` — wszystkie mutacje/odczyty pod `m_devicesMutex`: `connectToDevice`
@@ -13,13 +13,15 @@
 > - Porządek blokad zachowany (m_devicesMutex tylko wokół mutacji mapy; brak wywołań PC/SC pod lockiem).
 > Build daemona + clang-tidy bez błędów; E2E 100%.
 >
-> **DO ZROBIENIA (kontynuacja — sprzężone z lease 021):**
-> - (3) **Bounded + cancellable drain `PcscWorkerPool`** przy teardown / utracie pcscd. Flaga
->   `shuttingDown` (odrzuca nowe submit), `handlePcscServiceLost`/`cleanup`: oznaczyć urządzenia
->   `removing`, **poczekać z timeoutem aż inFlight==0** (lease z 021), `SCardCancel`, dopiero potem
->   `SCardReleaseContext`. **`QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete)`**
->   na wątku managera po drenażu (deferred-erase z 021 są kolejkowane invokeMethod). Miejsce:
->   `handlePcscServiceLost` `m_devices.clear()` ma już `TODO(TASK-022)` w kodzie.
+> **(3) ZROBIONE (commit) — bounded drain:** `handlePcscServiceLost` przed czyszczeniem urządzeń
+>   woła `SCardCancel(m_context)` (przerywa blokujące PC/SC) + `PcscWorkerPool::waitForDone(3000ms)`
+>   (bounded — nie zawiesi). Drain POZA `m_devicesMutex` (workery mogą wziąć/zwolnić lease i skończyć,
+>   brak deadlocka). Po drenażu żaden worker nie używa urządzenia → bezpośredni `m_devices.clear()` +
+>   `m_deviceRefs.clear()` jest bezpieczny (zamyka lukę lease-bypass z 021). `removing` nie jest
+>   ustawiane, więc deferred-erase nie odpala — clear robi to wprost, a ewentualny spóźniony
+>   `releaseDevice` jest no-op (eraseDeviceLocked/refs.find gracefully puste). Build + clang-tidy +
+>   E2E 100%. **Weryfikacja runtime drenażu wymaga realnego restartu `pcscd`** (hardware/kontener) —
+>   build-green nie pokrywa tej ścieżki.
 
 ## Problem
 

@@ -112,6 +112,7 @@ add_yubikey_test(test_secure_logging
 add_yubikey_test(test_device_reconnect_coordinator
     SOURCES test_device_reconnect_coordinator.cpp
             ../src/daemon/infrastructure/device_reconnect_coordinator.cpp
+            ../src/daemon/infrastructure/pcsc_worker_pool.cpp
             ../src/daemon/logging_categories.cpp
     LIBRARIES KF6::I18n
 )

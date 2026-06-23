@@ -2,7 +2,25 @@
 
 ## Priorytet: ŚREDNI
 
-## Status: ⏳ NIEROZPOCZĘTE — wymaga sesji z weryfikacją (świadomie nie implementowane „na ślepo")
+## Status: ✅ UKOŃCZONE (2026-06-23) — happy-path runtime verification pending (KCM/e2e)
+
+> Zaimplementowane: `OathDeviceObject : protected QDBusContext`. `SavePassword`/`ChangePassword`/
+> `AddCredential` używają `message().createReply()` + `setDelayedReply(true)`, submitują pracę PC/SC
+> do `PcscWorkerPool` (UserInteraction), a wynik odsyłają przez `QDBusConnection::send()` **z workera**
+> (odporne na zniszczenie obiektu — klient zawsze dostaje odpowiedź). Aktualizacje właściwości
+> (`m_hasValidPassword`/`m_requiresPassword` + `emitDevice/SessionPropertyChanged`) marshalowane na
+> wątek obiektu przez `invokeMethod(QueuedConnection)` (best-effort). **Lease (TASK-021):** każdy
+> wrapper trzyma `DeviceLease` (`m_service->getDeviceManager()->acquireDevice(m_deviceId)`) na czas
+> workera, bo metody serwisowe robią `getDevice` (inaczej UAF na workerze). Sygnatura D-Bus
+> synchroniczna bez zmian (KCM dostaje bool/AddCredentialResult — delayed, nie NoReply); `AddCredential`
+> marshaluje `QVariant::fromValue(finalResult)`. Build daemona + clang-tidy bez błędów; E2E 100%
+> (brak regresji cyklu życia).
+>
+> **Weryfikacja happy-path delayed-reply NIE pokryta headless** (operacje hasła/add-credential nie są
+> w E2E — `test_yubikey_proxy` tylko czyta `hasValidPassword`). PRZED zaufaniem: potwierdzić w KCM
+> (zapis hasła / zmiana / dodanie poświadczenia zwraca wynik i odświeża UI) lub rozszerzyć E2E o
+> SavePassword/AddCredential przez proxy z password-requiring VirtualYubiKey. Dołącza do bramek
+> runtime (jak 025/022/024).
 
 > **Dlaczego odłożone (decyzja inżynierska, 2026-06-23):** to jedyny pozostały task zmieniający
 > mechanikę KRYTYCZNYCH metod D-Bus (SavePassword/ChangePassword/AddCredential) BEZ pokrycia

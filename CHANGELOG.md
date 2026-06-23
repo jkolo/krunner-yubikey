@@ -5,6 +5,45 @@ All notable changes to KRunner YubiKey OATH Plugin will be documented in this fi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-06-23
+
+Code-review round 2: correctness, thread-safety and security hardening across the daemon,
+KRunner plugin and KCM.
+
+### Fixed
+
+- **Device use-after-free** on hot-unplug / "Forget" during async operations — devices are now
+  reference-counted via an RAII `DeviceLease`, with destruction deferred to the manager thread.
+- **Portal RemoteDesktop session** use-after-free and memory leak on the 30s create/start timeout
+  (shared state + `abandoned` flag + `GCancellable`).
+- **Dangling `OathManagerProxy` singleton** after plugin reload (no longer parented to a transient host; `s_instance` reset).
+- **Credential cache data race** (`m_credentials`) and TOCTOU update guard (now `std::atomic`).
+- **`OathDeviceManager` state races**: reader map and `onCardRemoved` now guarded by the device mutex;
+  bounded worker-pool drain on `pcscd` loss before releasing the PC/SC context.
+- **KRunner deduplication** dropping same-named credentials from different devices (match id now includes the device).
+- **Nitrokey**: unauthenticated device no longer reported as "Touch required"; locale-independent error codes.
+- **YubiKey 5 FIPS** no longer mislabelled as "Nitrokey 3C" for offline/cached devices.
+- Reconnect notification no longer reappears after being dismissed; `QElapsedTimer` leak in copy/type;
+  `QMetaObject::Connection` leak + potential UAF in the add-credential device-wait.
+- Reconnect/auth strings now use KDE `i18n()`; unique SQLite connection name per `OathDatabase` instance;
+  Nitrokey firmware version comparison uses full semantic versioning.
+
+### Changed
+
+- Password save / change, add-credential and device reconnect now run **off the D-Bus thread**
+  (delayed reply / worker pool) — the daemon stays responsive during hardware verification.
+- KCM password operations run off the GUI thread.
+- KRunner-process log categories use the `pl.jkolo.yubikey.oath.runner.*` prefix (distinct from the daemon's).
+
+### Security
+
+- OTP codes are never written to the log on a clipboard read-back mismatch.
+- Portal restore token kept in `SecureString` end-to-end; base32 secret wiped from the add-credential dialog after use.
+- KWallet handle recovery after lock/close.
+
+> Note: threading and critical-path changes (021–024, 031) and the Portal/KWallet paths (025, 033)
+> should be validated under ASAN/TSAN and on real Wayland/KWallet/KCM before relying on them.
+
 ## [2.0.0] - 2025-11-15
 
 ### ⚠️ Breaking Changes

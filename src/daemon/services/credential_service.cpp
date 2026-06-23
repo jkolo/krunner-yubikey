@@ -714,8 +714,21 @@ void CredentialService::saveCredentialToDeviceAsync(OathDevice *device,
 {
     Q_ASSERT(device);
 
-    // Run addCredential in background thread to avoid blocking UI
-    QFuture<Result<void>> const future = QtConcurrent::run([device, data]() -> Result<void> {
+    // Acquire an RAII lease so the device cannot be freed while the add-credential
+    // worker runs (hot-unplug / Forget mid-save would otherwise be a UAF) — TASK-021.
+    auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(device->deviceId()));
+    if (!*lease) {
+        qCWarning(OathDaemonLog) << "CredentialService: Device gone before save";
+        if (dialog) {
+            dialog->showSaveResult(false, i18n("Device not found"));
+        }
+        return;
+    }
+    OathDevice *dev = lease->get();
+
+    // Run addCredential in background thread to avoid blocking UI. The lease (captured
+    // by value) keeps the device alive for the worker and the result watcher.
+    QFuture<Result<void>> const future = QtConcurrent::run([lease, dev, data]() -> Result<void> {
         qCDebug(OathDaemonLog) << "CredentialService: Background thread - starting addCredential";
 
         // Make copy for modification
@@ -728,13 +741,13 @@ void CredentialService::saveCredentialToDeviceAsync(OathDevice *device,
         }
 
         // PC/SC operation in background thread
-        return device->addCredential(dialogData);
+        return dev->addCredential(dialogData);
     });
 
     // Watch future and handle result in UI thread
     auto *watcher = new QFutureWatcher<Result<void>>(this);
     connect(watcher, &QFutureWatcher<Result<void>>::finished,
-            this, [this, watcher, dialog, device, data]() {
+            this, [this, watcher, dialog, lease, dev, data]() {
         qCDebug(OathDaemonLog) << "CredentialService: Background thread finished";
 
         auto result = watcher->result();
@@ -743,7 +756,7 @@ void CredentialService::saveCredentialToDeviceAsync(OathDevice *device,
             qCDebug(OathDaemonLog) << "CredentialService: Credential added successfully";
 
             // Trigger credential refresh
-            device->updateCredentialCacheAsync();
+            dev->updateCredentialCacheAsync();
 
             // Show success notification if enabled
             if (m_config->showNotifications()) {
@@ -765,7 +778,7 @@ void CredentialService::saveCredentialToDeviceAsync(OathDevice *device,
             }
 
             // Emit signal
-            Q_EMIT credentialsUpdated(device->deviceId());
+            Q_EMIT credentialsUpdated(dev->deviceId());
         } else {
             qCWarning(OathDaemonLog) << "CredentialService: Failed to add credential:" << result.error();
             if (dialog) {

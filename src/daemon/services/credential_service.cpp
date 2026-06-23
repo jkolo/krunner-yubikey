@@ -428,19 +428,22 @@ void CredentialService::generateCodeAsync(const QString &deviceId, const QString
         return;
     }
 
-    // Get device instance
-    auto *device = m_deviceManager->getDevice(deviceId);
-    if (!device) {
+    // Acquire an RAII lease so the device cannot be freed while the worker uses it
+    // (hot-unplug / Forget during generateCode would otherwise be a UAF) — TASK-021.
+    auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
+    if (!*lease) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
         Q_EMIT codeGenerated(deviceId, credentialName, QString(), 0, i18n("Device not found"));
         return;
     }
+    OathDevice *device = lease->get();
 
     // Mark generation as pending
     m_pendingGenerations.insert(key);
 
-    // Run PC/SC operation in background thread to avoid blocking
-    [[maybe_unused]] auto future = QtConcurrent::run([this, device, deviceId, credentialName, key]() {
+    // Run PC/SC operation in background thread. The lease (captured by value) keeps
+    // the device alive for the whole worker; it is released when the worker ends.
+    [[maybe_unused]] auto future = QtConcurrent::run([this, lease, device, deviceId, credentialName, key]() {
         qCDebug(OathDaemonLog) << "CredentialService: [Worker] Generating code for:" << credentialName;
 
         // PC/SC operation (100-500ms, or longer if touch required)
@@ -499,16 +502,19 @@ void CredentialService::deleteCredentialAsync(const QString &deviceId, const QSt
         return;
     }
 
-    // Get device instance
-    auto *device = m_deviceManager->getDevice(deviceId);
-    if (!device) {
+    // Acquire an RAII lease so the device cannot be freed while the worker uses it
+    // (hot-unplug / Forget during delete would otherwise be a UAF) — TASK-021.
+    auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
+    if (!*lease) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
         Q_EMIT credentialDeleted(deviceId, credentialName, false, i18n("Device not found"));
         return;
     }
+    OathDevice *device = lease->get();
 
-    // Run PC/SC operation in background thread to avoid blocking
-    [[maybe_unused]] auto future = QtConcurrent::run([this, device, deviceId, credentialName]() {
+    // Run PC/SC operation in background thread. The lease (captured by value) keeps
+    // the device alive for the whole worker; it is released when the worker ends.
+    [[maybe_unused]] auto future = QtConcurrent::run([this, lease, device, deviceId, credentialName]() {
         qCDebug(OathDaemonLog) << "CredentialService: [Worker] Deleting credential:" << credentialName;
 
         // PC/SC operation (100-500ms)

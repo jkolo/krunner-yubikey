@@ -23,8 +23,8 @@ OathConfig::OathConfig(QObject *parent, const QVariantList &)
     : KCModule(qobject_cast<QWidget *>(parent))
     , m_ui(new OathConfigForm(widget()))
     , m_config(KSharedConfig::openConfig(QStringLiteral("yubikey-oathrc"))->group(QStringLiteral("General")))
-    , m_manager(OathManagerProxy::instance(this))
-    , m_deviceModel(std::make_unique<OathDeviceListModel>(OathManagerProxy::instance(this), nullptr))
+    , m_manager(OathManagerProxy::instance())
+    , m_deviceModel(std::make_unique<OathDeviceListModel>(OathManagerProxy::instance(), nullptr))
 {
     // Set translation domain for i18n
     KLocalizedString::setApplicationDomain("yubikey_oath");

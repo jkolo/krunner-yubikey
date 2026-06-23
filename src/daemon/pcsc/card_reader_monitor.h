@@ -62,18 +62,6 @@ Q_SIGNALS:
     void readerListChanged();
 
     /**
-     * @brief Emitted when a new card reader is connected
-     * @param readerName Name of the newly connected reader
-     */
-    void readerConnected(const QString &readerName);
-
-    /**
-     * @brief Emitted when a card reader is disconnected
-     * @param readerName Name of the disconnected reader
-     */
-    void readerDisconnected(const QString &readerName);
-
-    /**
      * @brief Emitted when a card is inserted into monitored reader
      * @param readerName Name of the reader with inserted card
      */
@@ -89,7 +77,8 @@ Q_SIGNALS:
      * @brief Emitted when PC/SC service becomes unavailable (e.g., pcscd restart)
      *
      * This signal triggers automatic context recreation in OathDeviceManager.
-     * Emitted once when SCARD_E_NO_SERVICE is detected, not on every retry.
+     * Emitted once when service loss is detected (SCARD_E_NO_SERVICE,
+     * SCARD_E_SERVICE_STOPPED, or SCARD_E_INVALID_HANDLE), not on every retry.
      */
     void pcscServiceLost();
 
@@ -107,12 +96,6 @@ private:
     bool monitorReaderChanges();
 
     /**
-     * @brief Monitors specific reader for card insertion/removal
-     * @return true if should continue monitoring
-     */
-    bool monitorCardChanges();
-
-    /**
      * @brief Monitors all readers for card insertion/removal (for NFC detection)
      * @return true if should continue monitoring
      */
@@ -123,20 +106,18 @@ private:
      * @param result PC/SC operation result code
      * @return true if service loss detected and signal emitted, false otherwise
      *
-     * If SCARD_E_NO_SERVICE is detected and service was previously available,
+     * If a service-loss code (SCARD_E_NO_SERVICE, SCARD_E_SERVICE_STOPPED, or
+     * SCARD_E_INVALID_HANDLE) is detected and service was previously available,
      * emits pcscServiceLost() signal and updates internal state.
      */
     bool checkAndHandlePcscServiceLoss(LONG result);
 
     SCARDCONTEXT m_context = 0;
-    QString m_readerName;
     QMutex m_mutex;
     std::atomic<bool> m_running{false};
-    std::atomic<bool> m_hasReader{false};
     std::atomic<bool> m_pcscServiceAvailable{true};  // Tracks PC/SC service availability for single pcscServiceLost() emission
 
     // Reader state tracking
-    DWORD m_lastReaderState = SCARD_STATE_UNAWARE;      // For specific reader monitoring
     DWORD m_lastPnPState = SCARD_STATE_UNAWARE;         // For PnP reader list monitoring
     QMap<QString, DWORD> m_allReaderStates;             // Track state for all readers (for NFC)
 

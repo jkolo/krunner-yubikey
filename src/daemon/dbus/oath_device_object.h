@@ -9,6 +9,7 @@
 #include <QString>
 #include <QDBusObjectPath>
 #include <QDBusConnection>
+#include <QDBusContext>
 #include <QVariant>
 #include <memory>
 #include "types/oath_credential.h"
@@ -56,7 +57,7 @@ class CredentialObjectManager;
  * Created when YubiKey is connected, destroyed when disconnected.
  * Owned by YubiKeyManagerObject.
  */
-class OathDeviceObject : public QObject
+class OathDeviceObject : public QObject, protected QDBusContext
 {
     Q_OBJECT
     // Note: D-Bus interfaces are handled by DeviceAdaptor and DeviceSessionAdaptor (auto-generated from XML)

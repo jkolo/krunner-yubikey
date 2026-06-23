@@ -90,6 +90,15 @@ bool SecretStorage::ensureWalletOpen()
         return true;
     }
 
+    // Handle a non-null but closed/locked handle (e.g. KWallet idle/lock timeout):
+    // drop the stale handle and reopen, instead of getting stuck returning false
+    // forever and leaking the closed wallet until daemon exit (TASK-033).
+    if (m_wallet && !m_wallet->isOpen()) {
+        qCDebug(SecretStorageLog) << "Wallet handle closed/locked - dropping and reopening";
+        delete m_wallet;
+        m_wallet = nullptr;
+    }
+
     if (!m_wallet) {
         using namespace KWallet;
         m_wallet = Wallet::openWallet(Wallet::LocalWallet(), 0, Wallet::Synchronous);
@@ -134,12 +143,13 @@ bool SecretStorage::removePassword(const QString &deviceId)
     }
 }
 
-QString SecretStorage::loadRestoreToken()
+SecureMemory::SecureString SecretStorage::loadRestoreToken()
 {
     qCDebug(SecretStorageLog) << "Loading portal restore token from KWallet";
-    // loadPasswordSync returns SecureString, convert to QString via implicit operator
-    const SecureMemory::SecureString token = loadPasswordSync(QString::fromLatin1(PORTAL_TOKEN_KEY));
-    return token.data();
+    // Keep the token wrapped in SecureString end-to-end (it auto-wipes on destruction).
+    // The portal restore token is a reusable credential that auto-approves global
+    // keystroke injection, so it must not leak into a plain QString (TASK-033).
+    return loadPasswordSync(QString::fromLatin1(PORTAL_TOKEN_KEY));
 }
 
 bool SecretStorage::saveRestoreToken(const QString &token)

@@ -233,16 +233,18 @@ void OathCredentialObject::CopyToClipboard()
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: CopyToClipboard (async) for credential:"
                               << m_credential.originalName << "on device:" << m_deviceId;
 
-    auto *copyTimer = new QElapsedTimer();
-    copyTimer->start();
+    // Capture the timer by value so its lifetime is tied to the callback lambda.
+    // If the operation is abandoned (disconnectPending) the lambda — and the timer
+    // with it — is destroyed automatically; no manual delete, no leak (TASK-041).
+    QElapsedTimer copyTimer;
+    copyTimer.start();
 
     executeWithCodeGeneration(true, [this, copyTimer](const QString &code, qint64 /*validUntil*/, const QString &error) {
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] CopyToClipboard code generation callback at"
-                                  << copyTimer->elapsed() << "ms";
+                                  << copyTimer.elapsed() << "ms";
 
         if (!error.isEmpty()) {
             qCWarning(OathDaemonLog) << "YubiKeyCredentialObject: Code generation failed:" << error;
-            delete copyTimer;
             Q_EMIT ClipboardCopied(false, error);
             return;
         }
@@ -260,8 +262,7 @@ void OathCredentialObject::CopyToClipboard()
         const bool success = (result == ActionExecutor::ActionResult::Success);
 
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] CopyToClipboard action took"
-                                  << actionTimer.elapsed() << "ms, total:" << copyTimer->elapsed() << "ms";
-        delete copyTimer;
+                                  << actionTimer.elapsed() << "ms, total:" << copyTimer.elapsed() << "ms";
 
         Q_EMIT ClipboardCopied(success, success ? QString() : QStringLiteral("Failed to copy to clipboard"));
     });
@@ -273,16 +274,16 @@ void OathCredentialObject::TypeCode(bool fallbackToCopy)
                               << m_credential.originalName << "on device:" << m_deviceId
                               << "fallbackToCopy:" << fallbackToCopy;
 
-    auto *typeCodeTimer = new QElapsedTimer();
-    typeCodeTimer->start();
+    // Timer captured by value — tied to the callback lambda's lifetime (TASK-041).
+    QElapsedTimer typeCodeTimer;
+    typeCodeTimer.start();
 
     executeWithCodeGeneration(true, [this, fallbackToCopy, typeCodeTimer](const QString &code, qint64 /*validUntil*/, const QString &error) {
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] Code generation callback at"
-                                  << typeCodeTimer->elapsed() << "ms";
+                                  << typeCodeTimer.elapsed() << "ms";
 
         if (!error.isEmpty()) {
             qCWarning(OathDaemonLog) << "YubiKeyCredentialObject: Code generation failed:" << error;
-            delete typeCodeTimer;
             Q_EMIT CodeTyped(false, error);
             return;
         }
@@ -308,8 +309,7 @@ void OathCredentialObject::TypeCode(bool fallbackToCopy)
         }
 
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] TypeCode total:"
-                                  << typeCodeTimer->elapsed() << "ms";
-        delete typeCodeTimer;
+                                  << typeCodeTimer.elapsed() << "ms";
 
         Q_EMIT CodeTyped(success, success ? QString() : QStringLiteral("Failed to type code"));
     });

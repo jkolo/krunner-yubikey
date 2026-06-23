@@ -540,18 +540,19 @@ void NotificationOrchestrator::onNotificationClosed(uint id, uint reason)
 {
     qCDebug(NotificationOrchestratorLog) << "Notification closed - ID:" << id << "reason:" << reason;
 
-    if (id == m_code.id) {
-        qCDebug(NotificationOrchestratorLog) << "Code notification closed";
-        m_code.id = 0;
-        m_code.timer->stop();
-    } else if (id == m_touch.id) {
-        qCDebug(NotificationOrchestratorLog) << "Touch notification closed";
-        m_touch.id = 0;
-        m_touch.timer->stop();
-    } else if (id == m_modifier.id) {
-        qCDebug(NotificationOrchestratorLog) << "Modifier notification closed";
-        m_modifier.id = 0;
-        m_modifier.timer->stop();
+    // id == 0 is the inactive sentinel — never match it (would wrongly disarm an
+    // inactive state). Iterate over ALL timed states so every notification (incl.
+    // reconnect) disarms its update timer on external close; otherwise the closed
+    // notification is resurrected each tick via updateNotification (TASK-029).
+    if (id == 0) {
+        return;
+    }
+    for (TimedNotificationState *const state : {&m_code, &m_touch, &m_modifier, &m_reconnect}) {
+        if (state->id != 0 && id == state->id) {
+            state->id = 0;
+            state->timer->stop();
+            return;
+        }
     }
 }
 

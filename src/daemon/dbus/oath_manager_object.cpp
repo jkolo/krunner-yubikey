@@ -337,9 +337,11 @@ namespace Daemon {
             OathDeviceObject* deviceObj = m_devices.value(deviceId);
             const QString path = deviceObj->objectPath();
 
-            // Collect all interfaces (device + credential objects)
-            QStringList interfaces;
-            interfaces << QString::fromLatin1("pl.jkolo.yubikey.oath.Device");
+            // Collect application interfaces from the single source of truth
+            // (getManagedObjectData) so InterfacesRemoved is symmetric with the
+            // InterfacesAdded set — i.e. includes pl.jkolo.yubikey.oath.DeviceSession,
+            // not just .Device (TASK-040). Read before `delete deviceObj` below.
+            QStringList interfaces = deviceObj->getManagedObjectData().keys();
             interfaces << QString::fromLatin1("org.freedesktop.DBus.Properties");
             interfaces << QString::fromLatin1("org.freedesktop.DBus.Introspectable");
 

@@ -24,9 +24,9 @@ QByteArray ManagementProtocol::createSelectCommand()
 {
     QByteArray command;
     command.append(static_cast<char>(CLA));                         // CLA
-    command.append((char)0xA4);                                     // INS = SELECT
-    command.append((char)0x04);                                     // P1 = Select by name
-    command.append((char)0x00);                                     // P2
+    command.append(static_cast<char>(0xA4));                                     // INS = SELECT
+    command.append(static_cast<char>(0x04));                                     // P1 = Select by name
+    command.append(static_cast<char>(0x00));                                     // P2
     command.append(static_cast<char>(MANAGEMENT_AID.length()));     // Lc
     command.append(MANAGEMENT_AID);                                 // Data = AID
 
@@ -39,7 +39,7 @@ QByteArray ManagementProtocol::createGetDeviceInfoCommand()
     command.append(static_cast<char>(CLA));                 // CLA = 0x00
     command.append(static_cast<char>(INS_GET_DEVICE_INFO)); // INS = 0x01
     command.append(static_cast<char>(P1_GET_DEVICE_INFO));  // P1 = 0x13
-    command.append((char)0x00);                             // P2 = 0x00
+    command.append(static_cast<char>(0x00));                             // P2 = 0x00
     // No Lc, no data, no Le
 
     return command;

@@ -197,8 +197,8 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
             qCDebug(YubiKeyOathDeviceLog) << "SEND REMAINING received" << responseLen << "bytes";
         } else {
             // No more data, append final status word and break
-            fullData.append((char)sw1);
-            fullData.append((char)sw2);
+            fullData.append(static_cast<char>(sw1));
+            fullData.append(static_cast<char>(sw2));
             break;
         }
     }

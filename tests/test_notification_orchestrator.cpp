@@ -457,6 +457,28 @@ private Q_SLOTS:
         QVERIFY(activeCount < 4);
     }
 
+    void testOnNotificationClosed_Reconnect_DisarmsTimer()
+    {
+        // Regression (TASK-029): externally closing the reconnect notification
+        // must stop its 1s update timer, otherwise updateNotification keeps
+        // resurrecting the dismissed notification every tick.
+        m_mockNotificationManager->setNextNotificationId(900);
+        m_orchestrator->showReconnectNotification(QStringLiteral("Device"),
+                                                  QStringLiteral("Cred"), 30, DeviceModel{});
+
+        // User dismisses the notification (external close, not the Cancel button).
+        m_mockNotificationManager->simulateNotificationClosed(900, 2 /*dismissed*/);
+
+        auto timers = m_orchestrator->findChildren<QTimer*>();
+        int activeCount = 0;
+        for (auto *timer : timers) {
+            if (timer->isActive()) {
+                activeCount++;
+            }
+        }
+        QCOMPARE(activeCount, 0);
+    }
+
     // ========== Action Invoked Signal Tests ==========
 
     void testOnNotificationActionInvoked_TouchCancel_EmitsSignal()

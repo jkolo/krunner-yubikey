@@ -8,6 +8,8 @@
 #include "oath_credential_object.h"
 #include "services/oath_service.h"
 #include "oath/oath_device.h"
+#include "oath/oath_device_manager.h"          // DeviceLease + acquireDevice (TASK-031/021)
+#include "../infrastructure/pcsc_worker_pool.h" // off-thread PC/SC for password ops (TASK-031)
 #include "types/device_state.h"
 #include "utils/credential_id_encoder.h"
 #include "logging_categories.h"
@@ -17,6 +19,8 @@
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusMessage>
+#include <QMetaObject>
+#include <memory>
 #include <utility>
 
 namespace YubiKeyOath {
@@ -308,59 +312,96 @@ bool OathDeviceObject::SavePassword(const QString &password)
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: SavePassword for device:" << m_deviceId;
 
-    const bool success = m_service->savePassword(m_deviceId, password);
-
-    if (success) {
-        // Update cached properties
-        if (!m_hasValidPassword) {
-            m_hasValidPassword = true;
-            Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
-            // Emit D-Bus PropertiesChanged signal (DeviceSession interface)
-            emitSessionPropertyChanged(QStringLiteral("HasValidPassword"), m_hasValidPassword);
-        }
-        qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: Password saved for device:" << m_deviceId;
-    } else {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Failed to save password for device:"
-                                    << m_deviceId;
+    // Hold a DeviceLease so the device survives the off-thread PC/SC verification even if it
+    // is hot-unplugged/Forgotten meanwhile (the service method does getDevice) — TASK-021/031.
+    auto lease = std::make_shared<DeviceLease>(m_service->getDeviceManager()->acquireDevice(m_deviceId));
+    if (!*lease) {
+        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: SavePassword - device unavailable:" << m_deviceId;
+        return false;  // synchronous reply
     }
 
-    return success;
+    // Run the blocking PC/SC verification off the D-Bus thread and reply when done (TASK-031),
+    // so other D-Bus calls / notification timers are not blocked. The KCM still receives a
+    // (delayed) bool reply, so its synchronous API is unchanged.
+    const QDBusMessage replyMsg = message().createReply();
+    setDelayedReply(true);
+    const QDBusConnection conn = connection();
+    OathService *const service = m_service;
+    const QString deviceId = m_deviceId;
+
+    PcscWorkerPool::instance().submit(deviceId,
+        [this, lease, conn, replyMsg, password, service, deviceId]() {
+            const bool success = service->savePassword(deviceId, password);
+
+            // Property update on the object thread (best-effort; dropped if the object is gone).
+            QMetaObject::invokeMethod(this, [this, success]() {
+                if (success && !m_hasValidPassword) {
+                    m_hasValidPassword = true;
+                    Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
+                    emitSessionPropertyChanged(QStringLiteral("HasValidPassword"), m_hasValidPassword);
+                }
+            }, Qt::QueuedConnection);
+
+            // Always send the delayed reply from the worker (the client is waiting); QDBusConnection
+            // is thread-safe for send().
+            QDBusMessage r = replyMsg;
+            r << success;
+            conn.send(r);
+            qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: SavePassword completed for" << deviceId << "success:" << success;
+        },
+        PcscOperationPriority::UserInteraction);
+
+    return {};  // ignored — reply is delayed
 }
 
 bool OathDeviceObject::ChangePassword(const QString &oldPassword, const QString &newPassword)
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: ChangePassword for device:" << m_deviceId;
 
-    const bool success = m_service->changePassword(m_deviceId, oldPassword, newPassword);
-
-    if (success) {
-        // Update properties based on whether password was set or removed
-        const bool requiresPassword = !newPassword.isEmpty();
-        const bool hasValidPassword = !newPassword.isEmpty();
-
-        if (m_requiresPassword != requiresPassword) {
-            m_requiresPassword = requiresPassword;
-            Q_EMIT requiresPasswordChanged(m_requiresPassword);
-            emitDevicePropertyChanged(QStringLiteral("RequiresPassword"), m_requiresPassword);
-        }
-
-        if (m_hasValidPassword != hasValidPassword) {
-            m_hasValidPassword = hasValidPassword;
-            Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
-            emitSessionPropertyChanged(QStringLiteral("HasValidPassword"), m_hasValidPassword);
-        }
-
-        if (newPassword.isEmpty()) {
-            qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: Password removed for device:" << m_deviceId;
-        } else {
-            qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: Password changed for device:" << m_deviceId;
-        }
-    } else {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Failed to change password for device:"
-                                    << m_deviceId;
+    // Lease keeps the device alive across the off-thread PC/SC change (TASK-021/031).
+    auto lease = std::make_shared<DeviceLease>(m_service->getDeviceManager()->acquireDevice(m_deviceId));
+    if (!*lease) {
+        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: ChangePassword - device unavailable:" << m_deviceId;
+        return false;
     }
 
-    return success;
+    const QDBusMessage replyMsg = message().createReply();
+    setDelayedReply(true);
+    const QDBusConnection conn = connection();
+    OathService *const service = m_service;
+    const QString deviceId = m_deviceId;
+
+    PcscWorkerPool::instance().submit(deviceId,
+        [this, lease, conn, replyMsg, oldPassword, newPassword, service, deviceId]() {
+            const bool success = service->changePassword(deviceId, oldPassword, newPassword);
+
+            // Property updates on the object thread (best-effort; dropped if object gone).
+            QMetaObject::invokeMethod(this, [this, success, newPassword]() {
+                if (!success) {
+                    return;
+                }
+                const bool requiresPassword = !newPassword.isEmpty();
+                const bool hasValidPassword = !newPassword.isEmpty();
+                if (m_requiresPassword != requiresPassword) {
+                    m_requiresPassword = requiresPassword;
+                    Q_EMIT requiresPasswordChanged(m_requiresPassword);
+                    emitDevicePropertyChanged(QStringLiteral("RequiresPassword"), m_requiresPassword);
+                }
+                if (m_hasValidPassword != hasValidPassword) {
+                    m_hasValidPassword = hasValidPassword;
+                    Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
+                    emitSessionPropertyChanged(QStringLiteral("HasValidPassword"), m_hasValidPassword);
+                }
+            }, Qt::QueuedConnection);
+
+            QDBusMessage r = replyMsg;
+            r << success;
+            conn.send(r);
+            qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: ChangePassword completed for" << deviceId << "success:" << success;
+        },
+        PcscOperationPriority::UserInteraction);
+
+    return {};  // ignored — reply is delayed
 }
 
 void OathDeviceObject::Forget()
@@ -384,17 +425,41 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential for device:" << m_deviceId
                               << "name:" << name;
 
-    auto result = m_service->addCredential(m_deviceId, name, secret, type, algorithm,
-                                           digits, period, counter, requireTouch);
-
-    // If success, result.message contains credential name - build path
-    if (result.status == QLatin1String("Success")) {
-        const QString credId = CredentialIdEncoder::encode(result.message);
-        const QString path = QString::fromLatin1("%1/credentials/%2").arg(m_objectPath, credId);
-        return {QLatin1String("Success"), path};
+    // Lease keeps the device alive across the off-thread PC/SC PUT (TASK-021/031).
+    auto lease = std::make_shared<DeviceLease>(m_service->getDeviceManager()->acquireDevice(m_deviceId));
+    if (!*lease) {
+        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential - device unavailable:" << m_deviceId;
+        return {QLatin1String("Error"), QStringLiteral("Device not found")};
     }
 
-    return result;
+    const QDBusMessage replyMsg = message().createReply();
+    setDelayedReply(true);
+    const QDBusConnection conn = connection();
+    OathService *const service = m_service;
+    const QString deviceId = m_deviceId;
+    const QString objectPath = m_objectPath;
+
+    PcscWorkerPool::instance().submit(deviceId,
+        [lease, conn, replyMsg, name, secret, type, algorithm, digits, period, counter,
+         requireTouch, service, deviceId, objectPath]() {
+            auto result = service->addCredential(deviceId, name, secret, type, algorithm,
+                                                 digits, period, counter, requireTouch);
+            // On success, result.message holds the credential name — build the object path.
+            Shared::AddCredentialResult finalResult = result;
+            if (result.status == QLatin1String("Success")) {
+                const QString credId = CredentialIdEncoder::encode(result.message);
+                finalResult = {QLatin1String("Success"),
+                               QString::fromLatin1("%1/credentials/%2").arg(objectPath, credId)};
+            }
+            QDBusMessage r = replyMsg;
+            r << QVariant::fromValue(finalResult);
+            conn.send(r);
+            qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential completed for" << deviceId
+                                  << "status:" << finalResult.status;
+        },
+        PcscOperationPriority::UserInteraction);
+
+    return {};  // ignored — reply is delayed
 }
 
 OathCredentialObject* OathDeviceObject::addCredential(const Shared::OathCredential &credential)

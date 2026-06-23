@@ -295,20 +295,20 @@ QString OathDeviceManager::connectToDevice(const QString &readerName) {
         }
     });
 
-    // Critical section: add to device map
+    // Critical section: add to device map AND register the reader. This runs on a
+    // PcscWorkerPool worker thread, so m_readerToDeviceMap (coupled with m_devices)
+    // must be mutated under m_devicesMutex, not lock-free (TASK-022).
     {
         QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
         m_devices[deviceId] = std::move(devicePtr);  // Move ownership to map
+        m_readerToDeviceMap.insert(readerName, deviceId);
         qCDebug(OathDeviceManagerLog) << "Added device" << deviceId << "to map, total devices:" << m_devices.size();
     }
 
-    // Emit device connected signal
+    // Emit device connected signal (outside the lock)
     Q_EMIT deviceConnected(deviceId);
-    qCDebug(OathDeviceManagerLog) << "Emitted deviceConnected signal for" << deviceId;
-
-    // Register reader as in use to prevent duplicate connections
-    m_readerToDeviceMap.insert(readerName, deviceId);
-    qCDebug(OathDeviceManagerLog) << "Registered reader" << readerName << "for device" << deviceId;
+    qCDebug(OathDeviceManagerLog) << "Emitted deviceConnected signal for" << deviceId
+                                  << "(reader" << readerName << "registered)";
 
     qCDebug(OathDeviceManagerLog) << "=== connectToDevice() SUCCESS ===" << deviceId << "on reader:" << readerName;
 
@@ -327,20 +327,15 @@ void OathDeviceManager::disconnectDevice(const QString &deviceId) {
             return;
         }
 
-        // Get reader name before deleting device
-        const QString readerName = m_devices[deviceId]->readerName();
+        // Remove the device (and its reader mapping) — erases now if no leases are
+        // in flight, otherwise defers the erase to the last releaseDevice() so a
+        // worker thread can never dereference a freed device (TASK-021).
+        qCDebug(OathDeviceManagerLog) << "Removing OathDevice instance for" << deviceId
+                                      << "(deferred if leases are in flight)";
+        requestRemoveLocked(deviceId);
 
-        // Device destructor will handle PC/SC disconnection
-        qCDebug(OathDeviceManagerLog) << "Deleting YubiKeyOathDevice instance for" << deviceId;
-
-        // Remove from map - unique_ptr destructor automatically deletes device
-        m_devices.erase(deviceId);
-
-        // Remove reader from mapping
-        m_readerToDeviceMap.remove(readerName);
-        qCDebug(OathDeviceManagerLog) << "Unregistered reader" << readerName << "for device" << deviceId;
-
-        qCDebug(OathDeviceManagerLog) << "Removed device" << deviceId << "from map, remaining devices:" << m_devices.size();
+        qCDebug(OathDeviceManagerLog) << "disconnectDevice processed for" << deviceId
+                                      << "remaining devices:" << m_devices.size();
     }
     // Lock released here, device already deleted by unique_ptr
 
@@ -476,15 +471,19 @@ void OathDeviceManager::onCardInserted(const QString &readerName)
 {
     qCDebug(OathDeviceManagerLog) << "onCardInserted() - reader:" << readerName;
 
-    // Check if reader is already in use to prevent duplicate connections
-    if (m_readerToDeviceMap.contains(readerName)) {
-        const QString existingDeviceId = m_readerToDeviceMap.value(readerName);
-        qCDebug(OathDeviceManagerLog) << "Reader" << readerName << "already in use by device"
-                                         << existingDeviceId << "- ignoring duplicate cardInserted signal";
-        return;
+    // Check if reader is already in use to prevent duplicate connections. The reader
+    // map is mutated on PcscWorkerPool workers, so read it under m_devicesMutex (TASK-022).
+    {
+        QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+        if (m_readerToDeviceMap.contains(readerName)) {
+            const QString existingDeviceId = m_readerToDeviceMap.value(readerName);
+            qCDebug(OathDeviceManagerLog) << "Reader" << readerName << "already in use by device"
+                                             << existingDeviceId << "- ignoring duplicate cardInserted signal";
+            return;
+        }
     }
 
-    // ASYNC: Connect to device asynchronously to avoid blocking main thread
+    // ASYNC: Connect to device asynchronously to avoid blocking main thread (outside the lock)
     connectToDeviceAsync(readerName);
     // Result will be signaled via deviceConnected() and deviceStateChanged()
 
@@ -494,13 +493,12 @@ void OathDeviceManager::onCardRemoved(const QString &readerName)
 {
     qCDebug(OathDeviceManagerLog) << "onCardRemoved() - reader:" << readerName;
 
-    // NEW: Multi-device support - find and disconnect specific device by reader name
+    // Resolve the device for this reader under m_devicesMutex via the reader map —
+    // do NOT iterate m_devices lock-free while workers may mutate it (TASK-022).
     QString deviceIdToRemove;
-    for (const auto &[deviceId, device] : m_devices) {
-        if (device->readerName() == readerName) {
-            deviceIdToRemove = deviceId;
-            break;
-        }
+    {
+        QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+        deviceIdToRemove = m_readerToDeviceMap.value(readerName);
     }
 
     if (!deviceIdToRemove.isEmpty()) {
@@ -529,6 +527,103 @@ void OathDeviceManager::onCredentialCacheFetchedForDevice(const QString &deviceI
     // Device has already updated its internal credential cache
     // Just emit the manager-level signal for any listeners
     Q_EMIT credentialsChanged();
+}
+
+// ===== DeviceLease (RAII) + lease/refcount machinery (TASK-021) =====
+
+void DeviceLease::release()
+{
+    if (m_manager && m_device) {
+        m_manager->releaseDevice(m_deviceId);
+    }
+    m_manager = nullptr;
+    m_device = nullptr;
+}
+
+DeviceLease::~DeviceLease()
+{
+    release();
+}
+
+DeviceLease &DeviceLease::operator=(DeviceLease &&other) noexcept
+{
+    if (this != &other) {
+        release();
+        m_manager = other.m_manager;
+        m_deviceId = std::move(other.m_deviceId);
+        m_device = other.m_device;
+        other.m_manager = nullptr;
+        other.m_device = nullptr;
+    }
+    return *this;
+}
+
+DeviceLease OathDeviceManager::acquireDevice(const QString &deviceId)
+{
+    QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+    const auto it = m_devices.find(deviceId);
+    if (it == m_devices.end()) {
+        return {};
+    }
+    DeviceRefState &ref = m_deviceRefs[deviceId];
+    if (ref.removing) {
+        // Device is being torn down — refuse new leases so it can finish erasing.
+        return {};
+    }
+    ++ref.inFlight;
+    return {this, deviceId, it->second.get()};
+}
+
+void OathDeviceManager::releaseDevice(const QString &deviceId)
+{
+    bool deferredErase = false;
+    {
+        QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+        const auto it = m_deviceRefs.find(deviceId);
+        if (it == m_deviceRefs.end()) {
+            return;
+        }
+        if (it->second.inFlight > 0) {
+            --it->second.inFlight;
+        }
+        deferredErase = (it->second.removing && it->second.inFlight == 0);
+    }
+
+    if (deferredErase) {
+        // Last lease on a device pending removal was just released. Erase on the
+        // manager thread (stable, has an event loop). deleteLater() is unusable:
+        // OathDevice is constructed on a PcscWorkerPool worker thread, so its
+        // QObject affinity is a worker thread with no event loop (TASK-021).
+        QMetaObject::invokeMethod(this, [this, deviceId]() {
+            QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+            const auto it = m_deviceRefs.find(deviceId);
+            if (it != m_deviceRefs.end() && it->second.removing && it->second.inFlight == 0) {
+                eraseDeviceLocked(deviceId);
+            }
+        }, Qt::QueuedConnection);
+    }
+}
+
+void OathDeviceManager::requestRemoveLocked(const QString &deviceId)
+{
+    DeviceRefState &ref = m_deviceRefs[deviceId];
+    ref.removing = true;
+    if (ref.inFlight == 0) {
+        // No outstanding leases — erase immediately (pre-TASK-021 behavior).
+        eraseDeviceLocked(deviceId);
+    }
+    // else: the last releaseDevice() erases (deferred to the manager thread).
+}
+
+void OathDeviceManager::eraseDeviceLocked(const QString &deviceId)
+{
+    const auto it = m_devices.find(deviceId);
+    if (it != m_devices.end()) {
+        const QString readerName = it->second->readerName();
+        m_devices.erase(it);  // ~OathDevice runs here (manager thread)
+        m_readerToDeviceMap.remove(readerName);
+    }
+    m_deviceRefs.erase(deviceId);
 }
 
 OathDevice* OathDeviceManager::getDevice(const QString &deviceId)
@@ -572,11 +667,10 @@ void OathDeviceManager::removeDeviceFromMemory(const QString &deviceId)
             qCDebug(OathDeviceManagerLog) << "Device" << deviceId << "not found in cache (likely disconnected)";
             wasInCache = false;
         } else {
-            // Device destructor will handle PC/SC disconnection
-            qCDebug(OathDeviceManagerLog) << "Removing YubiKeyOathDevice instance for" << deviceId << "from memory";
-
-            // Remove from map - unique_ptr destructor automatically deletes device
-            m_devices.erase(deviceId);
+            // Remove the device — erases now if no leases are in flight, otherwise
+            // defers to the last releaseDevice() (TASK-021).
+            qCDebug(OathDeviceManagerLog) << "Removing OathDevice instance for" << deviceId << "from memory";
+            requestRemoveLocked(deviceId);
             remainingDevices = static_cast<int>(m_devices.size());
             wasInCache = true;
 
@@ -613,15 +707,17 @@ void OathDeviceManager::reconnectDeviceAsync(const QString &deviceId, const QStr
     qCDebug(OathDeviceManagerLog) << "reconnectDeviceAsync() called for device" << deviceId
              << "reader:" << readerName << "command length:" << command.length();
 
-    // Set up reconnect function that will be called by coordinator
+    // Set up reconnect function that will be called by the coordinator. It now runs on a
+    // PcscWorkerPool worker (TASK-024), so it must hold a DeviceLease for the duration of
+    // the blocking reconnect instead of using a raw getDevice() pointer (TASK-021).
     m_reconnectCoordinator->setReconnectFunction(
         [this, deviceId](const QString &reader) -> Result<void> {
-            auto *const device = getDevice(deviceId);
-            if (!device) {
+            auto lease = acquireDevice(deviceId);
+            if (!lease) {
                 qCWarning(OathDeviceManagerLog) << "Device" << deviceId << "no longer exists";
                 return Result<void>::error(QStringLiteral("Device no longer exists"));
             }
-            return device->reconnectCardHandle(reader);
+            return lease->reconnectCardHandle(reader);
         });
 
     // Start reconnection (coordinator handles timing and signals)
@@ -788,10 +884,27 @@ void OathDeviceManager::handlePcscServiceLost()
     qCDebug(OathDeviceManagerLog) << "Step 1/6: Stopping card reader monitor";
     m_readerMonitor->stopMonitoring();
 
-    // Step 2: Disconnect all devices (card handles become invalid after pcscd restart)
+    // Step 2a: Drain in-flight PC/SC workers BEFORE clearing devices (TASK-022). This
+    // closes the DeviceLease bypass: without it, m_devices.clear() could free a device
+    // while a PcscWorkerPool worker still holds it (UAF on a pcscd restart that races an
+    // in-flight op). SCardCancel interrupts blocking calls; the bounded waitForDone avoids
+    // hanging forever on a stuck operation. Done WITHOUT m_devicesMutex held, so workers
+    // can take/release their leases and finish (no deadlock). After this returns, no worker
+    // is using a device, so the direct clear below is safe.
+    static constexpr int PCSC_DRAIN_TIMEOUT_MS = 3000;
+    if (m_context) {
+        SCardCancel(m_context);  // interrupt blocking SCardGetStatusChange/SCardConnect in workers
+    }
+    qCDebug(OathDeviceManagerLog) << "Step 2/6: Draining worker pool (bounded) before clearing devices";
+    if (!PcscWorkerPool::instance().waitForDone(PCSC_DRAIN_TIMEOUT_MS)) {
+        qCWarning(OathDeviceManagerLog) << "Worker pool did not fully drain within"
+                                        << PCSC_DRAIN_TIMEOUT_MS << "ms - proceeding (best effort)";
+    }
+
+    // Step 2b: Disconnect all devices (workers are now drained; handles invalid after restart)
     {
         const QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
-        qCDebug(OathDeviceManagerLog) << "Step 2/6: Disconnecting" << m_devices.size() << "devices (invalid handles)";
+        qCDebug(OathDeviceManagerLog) << "Disconnecting" << m_devices.size() << "devices (invalid handles)";
 
         for (auto &device : m_devices) {
             const QString &deviceId = device.first;
@@ -800,6 +913,7 @@ void OathDeviceManager::handlePcscServiceLost()
         }
 
         m_devices.clear();
+        m_deviceRefs.clear();
         m_readerToDeviceMap.clear();
         qCDebug(OathDeviceManagerLog) << "All devices disconnected and cleared from memory";
     }

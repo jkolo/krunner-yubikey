@@ -27,11 +27,11 @@ QByteArray OathProtocol::createSelectCommand()
     QByteArray command;
     command.append(static_cast<char>(CLA));           // CLA
     command.append(static_cast<char>(INS_SELECT));    // INS
-    command.append((char)0x04);                       // P1 = Select by name
-    command.append((char)0x00);                       // P2
+    command.append(static_cast<char>(0x04));                       // P1 = Select by name
+    command.append(static_cast<char>(0x00));                       // P2
     command.append(static_cast<char>(OATH_AID.length())); // Lc
     command.append(OATH_AID);                         // Data = AID
-    command.append((char)0x00);                       // Le = expect response (Nitrokey 3 compatibility)
+    command.append(static_cast<char>(0x00));                       // Le = expect response (Nitrokey 3 compatibility)
 
     return command;
 }
@@ -41,8 +41,8 @@ QByteArray OathProtocol::createListCommand()
     QByteArray command;
     command.append(static_cast<char>(CLA));        // CLA
     command.append(static_cast<char>(INS_LIST));   // INS
-    command.append((char)0x00);                    // P1
-    command.append((char)0x00);                    // P2
+    command.append(static_cast<char>(0x00));                    // P1
+    command.append(static_cast<char>(0x00));                    // P2
     // No Lc or Le per YubiKey OATH spec
 
     return command;
@@ -53,8 +53,8 @@ QByteArray OathProtocol::createCalculateCommand(const QString &name, const QByte
     QByteArray command;
     command.append(static_cast<char>(CLA));           // CLA
     command.append(static_cast<char>(INS_CALCULATE)); // INS
-    command.append((char)0x00);                       // P1
-    command.append((char)0x01);                       // P2 = Request response
+    command.append(static_cast<char>(0x00));                       // P1
+    command.append(static_cast<char>(0x01));                       // P2 = Request response
 
     // Data length: tag + length_byte + data for both NAME and CHALLENGE
     QByteArray const nameBytes = name.toUtf8();
@@ -81,8 +81,8 @@ QByteArray OathProtocol::createCalculateAllCommand(const QByteArray &challenge)
     QByteArray command;
     command.append(static_cast<char>(CLA));               // CLA
     command.append(static_cast<char>(INS_CALCULATE_ALL)); // INS
-    command.append((char)0x00);                           // P1
-    command.append((char)0x01);                           // P2 = Truncate response
+    command.append(static_cast<char>(0x00));                           // P1
+    command.append(static_cast<char>(0x01));                           // P2 = Truncate response
 
     // Data = CHALLENGE tag + length + challenge
     command.append(static_cast<char>(1 + 1 + challenge.length())); // Lc
@@ -102,8 +102,8 @@ QByteArray OathProtocol::createValidateCommand(const QByteArray &response, const
     QByteArray command;
     command.append(static_cast<char>(CLA));           // CLA
     command.append(static_cast<char>(INS_VALIDATE));  // INS
-    command.append((char)0x00);                       // P1
-    command.append((char)0x00);                       // P2
+    command.append(static_cast<char>(0x00));                       // P1
+    command.append(static_cast<char>(0x00));                       // P2
 
     // Data = RESPONSE tag + length + response + CHALLENGE tag + length + challenge
     int const dataLen = static_cast<int>(1 + 1 + response.length() + 1 + 1 + challenge.length());
@@ -129,9 +129,9 @@ QByteArray OathProtocol::createSendRemainingCommand()
     QByteArray command;
     command.append(static_cast<char>(CLA));                  // CLA
     command.append(static_cast<char>(INS_SEND_REMAINING));   // INS = SEND REMAINING (OATH-specific)
-    command.append((char)0x00);                              // P1
-    command.append((char)0x00);                              // P2
-    command.append((char)0x00);                              // Le = 0 (get up to 256 bytes)
+    command.append(static_cast<char>(0x00));                              // P1
+    command.append(static_cast<char>(0x00));                              // P2
+    command.append(static_cast<char>(0x00));                              // Le = 0 (get up to 256 bytes)
 
     return command;
 }
@@ -141,8 +141,8 @@ QByteArray OathProtocol::createPutCommand(const OathCredentialData &data)
     QByteArray command;
     command.append(static_cast<char>(CLA));      // CLA
     command.append(static_cast<char>(INS_PUT));  // INS = PUT
-    command.append((char)0x00);                  // P1
-    command.append((char)0x00);                  // P2
+    command.append(static_cast<char>(0x00));                  // P1
+    command.append(static_cast<char>(0x00));                  // P2
 
     // Build TLV data
     QByteArray tlvData;
@@ -166,7 +166,7 @@ QByteArray OathProtocol::createPutCommand(const OathCredentialData &data)
 
     // Pad to minimum 14 bytes
     while (keyBytes.length() < 14) {
-        keyBytes.append((char)0x00);
+        keyBytes.append(static_cast<char>(0x00));
     }
 
     // Build KEY tag data
@@ -193,13 +193,13 @@ QByteArray OathProtocol::createPutCommand(const OathCredentialData &data)
     // Note: TAG_PROPERTY uses Tag-Value format (not Tag-Length-Value)
     if (data.requireTouch) {
         tlvData.append(static_cast<char>(TAG_PROPERTY));
-        tlvData.append((char)0x02);  // Value = 0x02 (require touch) - NO length byte!
+        tlvData.append(static_cast<char>(0x02));  // Value = 0x02 (require touch) - NO length byte!
     }
 
     // TAG_IMF (0x7a): 4-byte counter (HOTP only)
     if (data.type == OathType::HOTP) {
         tlvData.append(static_cast<char>(TAG_IMF));
-        tlvData.append((char)0x04);  // Length = 4
+        tlvData.append(static_cast<char>(0x04));  // Length = 4
         // Big-endian counter
         tlvData.append(static_cast<char>((data.counter >> 24) & 0xFF));
         tlvData.append(static_cast<char>((data.counter >> 16) & 0xFF));
@@ -230,8 +230,8 @@ QByteArray OathProtocol::createDeleteCommand(const QString &name)
     // APDU header
     command.append(static_cast<char>(CLA));         // CLA = 0x00
     command.append(static_cast<char>(INS_DELETE));  // INS = 0x02
-    command.append((char)0x00);                     // P1 = 0x00
-    command.append((char)0x00);                     // P2 = 0x00
+    command.append(static_cast<char>(0x00));                     // P1 = 0x00
+    command.append(static_cast<char>(0x00));                     // P2 = 0x00
 
     // Build TLV data
     QByteArray tlvData;
@@ -267,8 +267,8 @@ QByteArray OathProtocol::createSetCodeCommand(const QByteArray &key,
     // APDU header
     command.append(static_cast<char>(CLA));          // CLA = 0x00
     command.append(static_cast<char>(INS_SET_CODE)); // INS = 0x03
-    command.append((char)0x00);                      // P1 = 0x00
-    command.append((char)0x00);                      // P2 = 0x00
+    command.append(static_cast<char>(0x00));                      // P1 = 0x00
+    command.append(static_cast<char>(0x00));                      // P2 = 0x00
 
     // Build TLV data
     QByteArray tlvData;
@@ -276,7 +276,7 @@ QByteArray OathProtocol::createSetCodeCommand(const QByteArray &key,
     // TAG_KEY (0x73): algorithm (0x01=HMAC-SHA1) + key (16 bytes)
     tlvData.append(static_cast<char>(TAG_KEY));
     tlvData.append(static_cast<char>(1 + key.length())); // Length: 1 (algo) + 16 (key)
-    tlvData.append((char)0x01); // Algorithm: HMAC-SHA1
+    tlvData.append(static_cast<char>(0x01)); // Algorithm: HMAC-SHA1
     tlvData.append(key);
 
     // TAG_CHALLENGE (0x74): 8-byte challenge for mutual authentication
@@ -314,13 +314,13 @@ QByteArray OathProtocol::createRemoveCodeCommand()
     // APDU header
     command.append(static_cast<char>(CLA));          // CLA = 0x00
     command.append(static_cast<char>(INS_SET_CODE)); // INS = 0x03
-    command.append((char)0x00);                      // P1 = 0x00
-    command.append((char)0x00);                      // P2 = 0x00
-    command.append((char)0x02);                      // Lc = 0x02 (tag + length)
+    command.append(static_cast<char>(0x00));                      // P1 = 0x00
+    command.append(static_cast<char>(0x00));                      // P2 = 0x00
+    command.append(static_cast<char>(0x02));                      // Lc = 0x02 (tag + length)
 
     // Data: TLV with TAG_KEY and length 0
     command.append(static_cast<char>(TAG_KEY));      // TAG = 0x73
-    command.append((char)0x00);                      // Length = 0x00 (remove password)
+    command.append(static_cast<char>(0x00));                      // Length = 0x00 (remove password)
 
     // No Le per YubiKey OATH spec
 
@@ -714,9 +714,9 @@ QByteArray OathProtocol::createSelectOtpCommand()
 {
     QByteArray command;
     command.append(static_cast<char>(CLA));                // CLA = 0x00
-    command.append((char)0xA4);                            // INS = SELECT
-    command.append((char)0x04);                            // P1 = Select by name
-    command.append((char)0x00);                            // P2 = 0x00
+    command.append(static_cast<char>(0xA4));                            // INS = SELECT
+    command.append(static_cast<char>(0x04));                            // P1 = Select by name
+    command.append(static_cast<char>(0x00));                            // P2 = 0x00
     command.append(static_cast<char>(OTP_AID.length()));   // Lc = 8
     command.append(OTP_AID);                               // Data = AID
 
@@ -729,8 +729,8 @@ QByteArray OathProtocol::createOtpGetSerialCommand()
     command.append(static_cast<char>(CLA));                // CLA = 0x00
     command.append(static_cast<char>(INS_OTP_CONFIG));     // INS = 0x01
     command.append(static_cast<char>(CMD_DEVICE_SERIAL));  // P1 = 0x10
-    command.append((char)0x00);                            // P2 = 0x00
-    command.append((char)0x00);                            // Lc = 0 (no data)
+    command.append(static_cast<char>(0x00));                            // P2 = 0x00
+    command.append(static_cast<char>(0x00));                            // Lc = 0 (no data)
 
     return command;
 }
@@ -776,9 +776,9 @@ QByteArray OathProtocol::createSelectPivCommand()
 {
     QByteArray command;
     command.append(static_cast<char>(CLA));                // CLA
-    command.append((char)0xA4);                            // INS = SELECT
-    command.append((char)0x04);                            // P1 = Select by name
-    command.append((char)0x00);                            // P2
+    command.append(static_cast<char>(0xA4));                            // INS = SELECT
+    command.append(static_cast<char>(0x04));                            // P1 = Select by name
+    command.append(static_cast<char>(0x00));                            // P2
     command.append(static_cast<char>(PIV_AID.length()));   // Lc
     command.append(PIV_AID);                               // Data = AID
 
@@ -790,8 +790,8 @@ QByteArray OathProtocol::createGetSerialCommand()
     QByteArray command;
     command.append(static_cast<char>(CLA));               // CLA = 0x00
     command.append(static_cast<char>(INS_GET_SERIAL));    // INS = 0xF8
-    command.append((char)0x00);                           // P1 = 0x00
-    command.append((char)0x00);                           // P2 = 0x00
+    command.append(static_cast<char>(0x00));                           // P1 = 0x00
+    command.append(static_cast<char>(0x00));                           // P2 = 0x00
     // No Lc, no data, no Le
 
     return command;

@@ -38,10 +38,15 @@ static void registerDBusTypes()
     }
 }
 
-OathManagerProxy* OathManagerProxy::instance(QObject *parent)
+OathManagerProxy* OathManagerProxy::instance()
 {
     if (!s_instance) {
-        s_instance = new OathManagerProxy(parent);
+        // Process-lifetime singleton created WITHOUT a parent. It must not be a
+        // QObject child of a transient host (OathRunner/OathConfig) — that host's
+        // destruction would delete the singleton and leave s_instance dangling,
+        // a use-after-free on the next instance() call (TASK-026). Intentional
+        // leak-until-process-exit, the standard pattern for a D-Bus proxy singleton.
+        s_instance = new OathManagerProxy(nullptr);
     }
     return s_instance;
 }
@@ -86,6 +91,11 @@ OathManagerProxy::OathManagerProxy(QObject *parent)
 OathManagerProxy::~OathManagerProxy()
 {
     qCDebug(OathManagerProxyLog) << "Destroying OathManagerProxy singleton";
+    // Reset the static pointer so a later instance() never returns freed memory
+    // (defensive even with the no-parent ownership fix above) — TASK-026.
+    if (s_instance == this) {
+        s_instance = nullptr;
+    }
 }
 
 void OathManagerProxy::setupServiceWatcher()

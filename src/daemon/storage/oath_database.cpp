@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QVariant>
 #include <QRegularExpression>
+#include <QUuid>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -25,7 +26,7 @@ OathDatabase::OathDatabase(QObject *parent)
 
 OathDatabase::~OathDatabase()
 {
-    const QString connectionName = m_db.connectionName();
+    const QString connectionName = m_connectionName;
     if (m_db.isOpen()) {
         qCDebug(OathDatabaseLog) << "OathDatabase: Closing database connection";
         m_db.close();
@@ -100,8 +101,11 @@ bool OathDatabase::initialize()
     QString const dbPath = getDatabasePath();
     qCDebug(OathDatabaseLog) << "OathDatabase: Database path:" << dbPath;
 
-    // Open SQLite database
-    m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("yubikey_devices"));
+    // Open SQLite database with a unique per-instance connection name so that
+    // two coexisting OathDatabase objects never clobber each other (TASK-044).
+    m_connectionName = QStringLiteral("yubikey_devices_")
+                       + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
     m_db.setDatabaseName(dbPath);
 
     if (!m_db.open()) {

@@ -208,6 +208,7 @@ public:
 
 private:
     QSqlDatabase m_db;
+    QString m_connectionName;  ///< Unique SQL connection name per instance (TASK-044)
 
     /**
      * @brief Creates database tables if they don't exist

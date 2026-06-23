@@ -215,6 +215,28 @@ AddCredentialResult OathDeviceProxy::addCredential(const QString &name,
     return result;
 }
 
+void OathDeviceProxy::addCredentialAsync(const QString &name,
+                                         const QString &secret,
+                                         const QString &type,
+                                         const QString &algorithm,
+                                         int digits,
+                                         int period,
+                                         int counter,
+                                         bool requireTouch)
+{
+    if (!m_interface || !m_interface->isValid()) {
+        qCWarning(OathDeviceProxyLog) << "Cannot add credential async: D-Bus interface invalid";
+        return;
+    }
+
+    // Fire-and-forget on the cached, already-introspected interface — no blocking
+    // introspection on the caller's (KRunner activation) thread (TASK-043).
+    m_interface->asyncCall(QStringLiteral("AddCredential"),
+                           name, secret, type, algorithm,
+                           digits, period, counter, requireTouch);
+    qCDebug(OathDeviceProxyLog) << "AddCredential (async, fire-and-forget) issued for" << m_name;
+}
+
 bool OathDeviceProxy::setName(const QString &newName)
 {
     if (!m_interface || !m_interface->isValid()) {

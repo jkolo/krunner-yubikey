@@ -150,6 +150,23 @@ public:
                                       bool requireTouch);
 
     /**
+     * @brief Fire-and-forget AddCredential via the cached D-Bus interface (TASK-043)
+     *
+     * Asynchronous counterpart to addCredential(): issues asyncCall() on the cached,
+     * already-introspected m_interface so the caller (e.g. KRunner activation thread)
+     * never blocks on the interactive daemon dialog. No result/signal is awaited.
+     * Pass empty strings / zeros to trigger the daemon's interactive Add dialog.
+     */
+    void addCredentialAsync(const QString &name,
+                            const QString &secret,
+                            const QString &type,
+                            const QString &algorithm,
+                            int digits,
+                            int period,
+                            int counter,
+                            bool requireTouch);
+
+    /**
      * @brief Sets device name
      * @param newName New friendly name for device
      * @return true on success, false on failure

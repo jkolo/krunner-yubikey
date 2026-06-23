@@ -56,7 +56,9 @@ static NitrokeyGeneration detectUSBVariant(const Version &firmware, [[maybe_unus
 {
     // Nitrokey 3C typically has firmware 1.6.0+
     // This is a heuristic - may need adjustment based on real data
-    if (firmware.major() >= 1 && firmware.minor() >= 6) {
+    // Use full semantic version comparison (a decomposed major>=1 && minor>=6
+    // check would misclassify e.g. 2.0.0 as 3A — see TASK-039).
+    if (firmware >= Version(1, 6, 0)) {
         qCDebug(OathDeviceManagerLog) << "Nitrokey variant detection: firmware" << firmware.toString()
                                          << "-> assuming 3C (heuristic: >=1.6.0)";
         return NitrokeyGeneration::NK3C;
@@ -88,8 +90,8 @@ static bool hasNFC(const Version &firmware, NitrokeyGeneration generation)
         return false;
     }
 
-    // NFC introduced in firmware 1.5.0+
-    return firmware.major() >= 1 && firmware.minor() >= 5;
+    // NFC introduced in firmware 1.5.0+ (full semantic comparison — TASK-039)
+    return firmware >= Version(1, 5, 0);
 }
 
 /**

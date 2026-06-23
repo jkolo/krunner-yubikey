@@ -112,6 +112,7 @@ add_yubikey_test(test_secure_logging
 add_yubikey_test(test_device_reconnect_coordinator
     SOURCES test_device_reconnect_coordinator.cpp
             ../src/daemon/infrastructure/device_reconnect_coordinator.cpp
+            ../src/daemon/infrastructure/pcsc_worker_pool.cpp
             ../src/daemon/logging_categories.cpp
     LIBRARIES KF6::I18n
 )
@@ -159,6 +160,8 @@ add_yubikey_test(test_nitrokey_model_detector
     SOURCES test_nitrokey_model_detector.cpp
             ../src/daemon/oath/nitrokey_model_detector.cpp
             ../src/shared/types/device_brand.cpp
+            ../src/shared/types/device_model.cpp
+            ../src/shared/types/yubikey_model.cpp
             ../src/shared/utils/version.cpp
             ../src/daemon/logging_categories.cpp
     LIBRARIES KF6::I18n Qt6::DBus

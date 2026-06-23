@@ -22,18 +22,21 @@ using namespace YubiKeyOath::Shared;
 class TestableOathDatabase : public OathDatabase
 {
 public:
-    explicit TestableOathDatabase(const QString &tempPath, QObject *parent = nullptr)
+    explicit TestableOathDatabase(const QString &tempPath, QObject *parent = nullptr,
+                                  const QString &fileName = QStringLiteral("test_devices.db"))
         : OathDatabase(parent)
         , m_tempPath(tempPath)
+        , m_fileName(fileName)
     {}
 
 protected:
     QString getDatabasePath() const override {
-        return m_tempPath + QStringLiteral("/test_devices.db");
+        return m_tempPath + QLatin1Char('/') + m_fileName;
     }
 
 private:
     QString m_tempPath;
+    QString m_fileName;
 };
 
 /**
@@ -129,6 +132,35 @@ private Q_SLOTS:
         QVERIFY(QFileInfo::exists(dbPath));
 
         qDebug() << "✓ Database file created";
+    }
+
+    void testConcurrentInstances_NoConnectionCollision()
+    {
+        qDebug() << "\n--- Test: two coexisting instances (TASK-044) ---";
+
+        // Two separate databases, each with its own file path.
+        auto *db1 = new TestableOathDatabase(m_tempDir->path(), this, QStringLiteral("concurrent_a.db"));
+        auto *db2 = new TestableOathDatabase(m_tempDir->path(), this, QStringLiteral("concurrent_b.db"));
+        QVERIFY(db1->initialize());
+        QVERIFY(db2->initialize());
+
+        // With a hardcoded shared connection name, db2's addDatabase() would
+        // replace db1's connection, invalidating db1->m_db. Both must work.
+        QVERIFY(db1->addDevice(QStringLiteral("1111111111111111"), QStringLiteral("Dev A"), false));
+        QVERIFY(db2->addDevice(QStringLiteral("2222222222222222"), QStringLiteral("Dev B"), false));
+
+        // Destroying one instance must not remove the other's connection.
+        delete db1;
+        QVERIFY(db2->hasDevice(QStringLiteral("2222222222222222")));
+        QVERIFY(db2->addDevice(QStringLiteral("3333333333333333"), QStringLiteral("Dev C"), false));
+
+        delete db2;
+
+        // Clean up the extra db files (test isolation).
+        QFile::remove(m_tempDir->path() + QStringLiteral("/concurrent_a.db"));
+        QFile::remove(m_tempDir->path() + QStringLiteral("/concurrent_b.db"));
+
+        qDebug() << "✓ Two OathDatabase instances coexist without connection collision";
     }
 
     void testAddDevice()

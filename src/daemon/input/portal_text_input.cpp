@@ -291,20 +291,21 @@ bool PortalTextInput::createSession()
         }
     };
 
-    // Load restore token from KWallet (via SecretStorage)
+    // Load restore token from KWallet, kept wrapped in SecureString (TASK-033).
     QElapsedTimer tokenTimer;
     tokenTimer.start();
-    QString restoreToken;
+    SecureMemory::SecureString restoreToken;
     if (m_secretStorage) {
         restoreToken = m_secretStorage->loadRestoreToken();
         qCDebug(TextInputLog) << "PortalTextInput: [TIMING] Restore token load took"
                                << tokenTimer.elapsed() << "ms, empty:" << restoreToken.isEmpty()
-                               << "length:" << restoreToken.length();
+                               << "length:" << restoreToken.data().length();
     }
 
-    // Prepare restore token (convert QString to const char*)
-    const QByteArray tokenBytes = restoreToken.toUtf8();
-    const char * const restore_token = restoreToken.isEmpty() ? nullptr : tokenBytes.constData();
+    // Transient UTF-8 copy for the libportal FFI boundary (const char*); wiped right
+    // after the create call has consumed it (below) to shrink the exposure window.
+    QByteArray tokenBytes = restoreToken.isEmpty() ? QByteArray() : restoreToken.data().toUtf8();
+    const char * const restore_token = tokenBytes.isEmpty() ? nullptr : tokenBytes.constData();
 
     if (restore_token) {
         qCDebug(TextInputLog) << "PortalTextInput: Using restore token to skip permission dialog";
@@ -331,6 +332,9 @@ bool PortalTextInput::createSession()
     // Wait for callback with timeout
     QTimer::singleShot(30000, &loop, &QEventLoop::quit);  // 30s timeout
     loop.exec();
+
+    // The token has been consumed by the create call; wipe the transient copy (TASK-033).
+    SecureMemory::wipeByteArray(tokenBytes);
 
     const bool sessionCreated = createState->success;
     const QString errorMessage = createState->error;

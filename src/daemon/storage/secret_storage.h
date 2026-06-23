@@ -62,9 +62,9 @@ public:
 
     /**
      * @brief Loads portal restore token from KWallet
-     * @return Token or empty string if not found
+     * @return SecureString with the token (auto-wiped on destruction), empty if not found
      */
-    QString loadRestoreToken();
+    SecureMemory::SecureString loadRestoreToken();
 
     /**
      * @brief Saves portal restore token to KWallet

@@ -313,37 +313,37 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
         // Set device state to Authenticating (password loading phase)
         device->setState(Shared::DeviceState::Authenticating);
 
-        // Load password asynchronously to avoid blocking daemon startup
-        [[maybe_unused]] auto future = QtConcurrent::run([this, deviceId, device]() {
+        // Load password asynchronously to avoid blocking daemon startup. Hold an RAII
+        // lease so the device can't be freed while the (slow) KWallet load worker and
+        // its main-thread result handler run — a hot-unplug/Forget meanwhile would
+        // otherwise leave a dangling device pointer (TASK-021).
+        auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
+        if (!*lease) {
+            qCWarning(OathDaemonLog) << "DeviceLifecycleService: Device gone before async password load:" << deviceId;
+            return;
+        }
+        OathDevice *dev = lease->get();
+        [[maybe_unused]] auto future = QtConcurrent::run([this, deviceId, lease, dev]() {
             qCDebug(OathDaemonLog) << "[Worker] Loading password from KWallet for device:" << deviceId;
 
             const QString password = m_secretStorage->loadPasswordSync(deviceId);
 
-            // Process result on main thread
-            QMetaObject::invokeMethod(this, [this, deviceId, device, password]() {
+            // Process result on main thread (lease keeps the device alive until then)
+            QMetaObject::invokeMethod(this, [this, deviceId, lease, dev, password]() {
                 if (!password.isEmpty()) {
                     qCDebug(OathDaemonLog) << "DeviceLifecycleService: Password loaded successfully from KWallet";
 
                     // Save password in device for future use
-                    if (device) {
-                        qCDebug(OathDaemonLog) << "DeviceLifecycleService: Calling setPassword() for device:" << deviceId;
-                        device->setPassword(password);
-                    } else {
-                        qCWarning(OathDaemonLog) << "DeviceLifecycleService: ERROR - device pointer is null for:" << deviceId;
-                        return;
-                    }
+                    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Calling setPassword() for device:" << deviceId;
+                    dev->setPassword(password);
 
                     // Trigger credential cache update with password
-                    if (device) {
-                        qCDebug(OathDaemonLog) << "DeviceLifecycleService: Starting async credential fetch with password for device:" << deviceId;
-                        device->updateCredentialCacheAsync(password);
-                    }
+                    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Starting async credential fetch with password for device:" << deviceId;
+                    dev->updateCredentialCacheAsync(password);
                 } else {
                     qCDebug(OathDaemonLog) << "DeviceLifecycleService: No password in KWallet for device:" << deviceId;
                     // Try without password
-                    if (device) {
-                        device->updateCredentialCacheAsync(QString());
-                    }
+                    dev->updateCredentialCacheAsync(QString());
                 }
             }, Qt::QueuedConnection);
         });

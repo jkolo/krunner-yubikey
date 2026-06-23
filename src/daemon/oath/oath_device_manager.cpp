@@ -880,6 +880,12 @@ void OathDeviceManager::handlePcscServiceLost()
     m_readerMonitor->stopMonitoring();
 
     // Step 2: Disconnect all devices (card handles become invalid after pcscd restart)
+    // TODO(TASK-022): this m_devices.clear() bypasses the DeviceLease in-flight refcount
+    // (TASK-021) and can free a device while a PcscWorkerPool worker still holds it (UAF on
+    // a pcscd restart that races an in-flight operation). Fix as part of the 022 bounded
+    // drain: mark devices removing, wait (with timeout) for inFlight==0, then clear here and
+    // before SCardReleaseContext. The everyday disconnect/Forget/hot-unplug paths already go
+    // through requestRemoveLocked and are lease-safe; this recovery path is the remaining gap.
     {
         const QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
         qCDebug(OathDeviceManagerLog) << "Step 2/6: Disconnecting" << m_devices.size() << "devices (invalid handles)";
@@ -891,6 +897,7 @@ void OathDeviceManager::handlePcscServiceLost()
         }
 
         m_devices.clear();
+        m_deviceRefs.clear();
         m_readerToDeviceMap.clear();
         qCDebug(OathDeviceManagerLog) << "All devices disconnected and cleared from memory";
     }

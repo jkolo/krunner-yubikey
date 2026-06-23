@@ -14,24 +14,29 @@
 > marshaluje się do wątku **managera** (główny, ma pętlę) przez `QMetaObject::invokeMethod`, NIE
 > `deleteLater`. (Głębszy, pre-istniejący problem: affinity OathDevice jest złamane — poza zakresem 021.)
 >
-> **ZROBIONE (commit):**
-> - 1/N `feat: DeviceLease/refcount machinery` — RAII `DeviceLease` (move-only), `m_deviceRefs`
->   (inFlight + removing per device), `acquireDevice()`/`releaseDevice()`, deferred erase przez
->   `requestRemoveLocked()`/`eraseDeviceLocked()` w `disconnectDevice`/`removeDeviceFromMemory`.
->   `getDevice()` bez zmian → inFlight zawsze 0 → behavior-preserving. E2E 100%.
-> - 2/N `fix: lease w generateCodeAsync/deleteCredentialAsync` — 2 podręcznikowe miejsca UAF
->   (raw device w QtConcurrent). Lease przez `shared_ptr` przechwytywany do workera. E2E (testGenerateCode) 100%.
+> **ZROBIONE (commit) — fundament + WSZYSTKIE bieżące cross-thread worker-UAF zmigrowane:**
+> - 1/N maszyneria `DeviceLease`/refcount/deferred-erase (additive, behavior-preserving). E2E 100%.
+> - 2/N `generateCodeAsync` + `deleteCredentialAsync` (credential_service) — lease w QtConcurrent. E2E 100%.
+> - 3/N `saveCredentialToDeviceAsync` (credential_service) — lease w worker+watcher. test_credential_service 15/15.
+> - 4/N `onDeviceConnected` password-load worker (device_lifecycle_service) — lease. E2E 100%, test 13/13.
+> - 5/N `touch_workflow_coordinator` generate worker — lease (worker wołał getDeviceOrFirst w środku). build OK.
 >
-> **DO ZROBIENIA (kolejne commity, kontynuacja):**
-> - Migracja pozostałych konsumentów worker-UAF: `saveCredentialToDeviceAsync` (credential_service:705),
->   `device_lifecycle_service` (worker onDeviceConnected), `oath_action_coordinator`/`touch_workflow_coordinator`
->   (ścieżka touch/generate), `oath_service`, `password_service` (po 031 — gdy pójdą off-thread).
-> - `getCredentials()` (aggregation, credential_service + manager) — per-device lease (uwaga: erase
->   jest już marshalowany na wątek główny, więc na wątku głównym jest serializowane; lease dla pewności).
-> - Usunąć/ograniczyć `getDevice()` gdy wszyscy cross-thread konsumenci na lease.
-> - **Test ASAN** (overlap z 008): „Forget/hot-unplug w trakcie generateCodeAsync" — napisać, podpiąć,
->   uruchomić pod `-fsanitize=address` w kontenerze/CI (lokalnie headless niewykonalne) PRZED zaufaniem.
-> - Powiązane: 022 (drain: `sendPostedEvents(DeferredDelete)` przed `SCardReleaseContext`), 023, 024, 031, 032.
+> **AUDYT erase-sites (zalecenie advisora) — wynik:**
+> - `disconnectDevice`/`removeDeviceFromMemory` → `requestRemoveLocked` (lease-safe). ✅
+> - `eraseDeviceLocked` (jedyny `m_devices.erase`) — lease-managed. ✅
+> - **`handlePcscServiceLost` `m_devices.clear()` — OMIJA lease** (UAF gdy restart pcscd ściga się z workerem).
+>   Oznaczone `TODO(TASK-022)` w kodzie; naprawa = bounded drain w 022. Destruktor (auto-clear) = teardown→022.
+>
+> **DO ZROBIENIA (kontynuacja, realnie osobna sesja):**
+> - **Test ASAN** (overlap 008): „Forget/hot-unplug w trakcie generateCodeAsync" — NAPISAĆ + podpiąć;
+>   uruchomić pod `-fsanitize=address` w kontenerze. **021 = „one container run away from done".**
+> - `getDevice()` ZOSTAJE — używany legalnie synchronicznie na wątku głównym (oath_action_coordinator,
+>   oath_service, password_service, getCredentials, buildDeviceInfo). Cross-thread użycia → lease. (getCredentials
+>   bezpieczny bez lease: serializowany z marshalowanym erase na wątku głównym — advisor potwierdza.)
+> - Leasy dla oath_action/oath_service/password_service dojdą gdy 024/031 przeniosą je off-thread.
+> - 022 (drain handlePcscServiceLost + `sendPostedEvents(DeferredDelete)` przed `SCardReleaseContext`), 023, 024, 031, 032.
+> - Edge case (do 022): replug podczas deferred-erase — `m_readerToDeviceMap` trzyma reader do erase →
+>   `onCardInserted` ignoruje „already in use"; po erase brak nowego insert eventu do następnego cyklu monitora.
 
 ## Problem
 

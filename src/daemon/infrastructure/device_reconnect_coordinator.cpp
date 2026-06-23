@@ -5,6 +5,9 @@
 
 #include "device_reconnect_coordinator.h"
 #include "../logging_categories.h"
+#include "pcsc_worker_pool.h"
+
+#include <QMetaObject>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -88,29 +91,38 @@ void DeviceReconnectCoordinator::onTimeout()
         return;
     }
 
-    // Try to reconnect (device has exponential backoff built-in)
-    qCDebug(OathDeviceManagerLog) << "Calling reconnect function for device" << m_deviceId;
-    const auto result = m_reconnectFunc(m_readerName);
+    // Run the blocking PC/SC reconnect on the worker pool, NOT on the timer/D-Bus
+    // thread (TASK-024). The result is delivered back on this coordinator's thread via
+    // a queued invocation. The reconnect function holds a DeviceLease internally (TASK-021).
+    const QString readerName = m_readerName;
+    const QString deviceIdCopy = m_deviceId;
+    const ReconnectFunction func = m_reconnectFunc;
 
-    // Cleanup timer
+    // Stop the polling timer now (we are done waiting). The coordinator itself stays
+    // alive (owned by the manager) until the queued result handler runs.
     if (m_timer) {
         delete m_timer;
         m_timer = nullptr;
     }
 
-    // Emit result
-    const QString deviceIdCopy = m_deviceId;
-    const bool success = result.isSuccess();
-
-    if (success) {
-        qCInfo(OathDeviceManagerLog) << "Reconnect successful for device" << m_deviceId;
-    } else {
-        qCWarning(OathDeviceManagerLog) << "Reconnect failed for device" << m_deviceId
-                                           << "error:" << result.error();
-    }
-
-    cleanup();
-    Q_EMIT reconnectCompleted(deviceIdCopy, success);
+    qCDebug(OathDeviceManagerLog) << "Dispatching reconnect to worker pool for device" << deviceIdCopy;
+    PcscWorkerPool::instance().submit(deviceIdCopy,
+        [this, func, readerName, deviceIdCopy]() {
+            const Result<void> result = func(readerName);
+            const bool success = result.isSuccess();
+            if (success) {
+                qCInfo(OathDeviceManagerLog) << "Reconnect successful for device" << deviceIdCopy;
+            } else {
+                qCWarning(OathDeviceManagerLog) << "Reconnect failed for device" << deviceIdCopy
+                                                   << "error:" << result.error();
+            }
+            // Back to the coordinator thread for cleanup + signal emission.
+            QMetaObject::invokeMethod(this, [this, deviceIdCopy, success]() {
+                cleanup();
+                Q_EMIT reconnectCompleted(deviceIdCopy, success);
+            }, Qt::QueuedConnection);
+        },
+        PcscOperationPriority::UserInteraction);
 }
 
 void DeviceReconnectCoordinator::cleanup()

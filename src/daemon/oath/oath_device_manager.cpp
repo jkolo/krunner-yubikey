@@ -707,15 +707,17 @@ void OathDeviceManager::reconnectDeviceAsync(const QString &deviceId, const QStr
     qCDebug(OathDeviceManagerLog) << "reconnectDeviceAsync() called for device" << deviceId
              << "reader:" << readerName << "command length:" << command.length();
 
-    // Set up reconnect function that will be called by coordinator
+    // Set up reconnect function that will be called by the coordinator. It now runs on a
+    // PcscWorkerPool worker (TASK-024), so it must hold a DeviceLease for the duration of
+    // the blocking reconnect instead of using a raw getDevice() pointer (TASK-021).
     m_reconnectCoordinator->setReconnectFunction(
         [this, deviceId](const QString &reader) -> Result<void> {
-            auto *const device = getDevice(deviceId);
-            if (!device) {
+            auto lease = acquireDevice(deviceId);
+            if (!lease) {
                 qCWarning(OathDeviceManagerLog) << "Device" << deviceId << "no longer exists";
                 return Result<void>::error(QStringLiteral("Device no longer exists"));
             }
-            return device->reconnectCardHandle(reader);
+            return lease->reconnectCardHandle(reader);
         });
 
     // Start reconnection (coordinator handles timing and signals)

@@ -100,6 +100,10 @@ namespace {
     std::vector<KeyboardDevice> g_keyboards;
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     bool g_evdev_initialized = false;
+    // Set when a cached device descriptor goes stale (EVIOCGKEY fails) so the
+    // next modifier check re-enumerates /dev/input and drops the dead fd (TASK-027).
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+    bool g_evdev_needs_refresh = false;
 
     /**
      * @brief Checks if a device is a keyboard using ioctl EVIOCGBIT
@@ -151,10 +155,16 @@ namespace {
      */
     bool initializeEvdevDevices()
     {
-        if (g_evdev_initialized) {
-            return !g_keyboards.empty();
+        // Treat the cache as valid only if it actually holds keyboards. An empty
+        // result (no /dev/input permission yet, or a keyboard that appears later)
+        // must NOT be cached permanently — otherwise the modifier-release safety
+        // check is silently disabled forever once it first finds zero keyboards
+        // and X11 is unavailable (TASK-027). Re-enumerate on the next call.
+        if (g_evdev_initialized && !g_keyboards.empty()) {
+            return true;
         }
 
+        g_keyboards.clear();  // drop any stale descriptors before re-enumerating (RAII closes fds)
         qCDebug(TextInputLog) << "Initializing evdev keyboard devices...";
 
         // Enumerate /dev/input/event0 through event1023 (supports hot-plug USB devices with high numbers)
@@ -195,9 +205,9 @@ namespace {
     }
 
     /**
-     * @brief Cleanup all evdev keyboard devices
+     * @brief Cleanup all evdev keyboard devices (forces re-enumeration next call)
      */
-    [[maybe_unused]] void cleanupEvdevDevices()
+    void cleanupEvdevDevices()
     {
         qCDebug(TextInputLog) << "Cleaning up evdev keyboard devices...";
         g_keyboards.clear();  // RAII destructors handle cleanup
@@ -221,6 +231,9 @@ namespace {
             unsigned char key_states[(KEY_MAX + 7) / 8] = {};
 
             if (ioctl(kbd.fd, EVIOCGKEY(sizeof(key_states)), key_states) < 0) {
+                // Device went away (e.g. unplugged): flag for re-enumeration so the
+                // dead fd is dropped on the next check instead of leaking (TASK-027).
+                g_evdev_needs_refresh = true;
                 continue;
             }
 
@@ -330,6 +343,13 @@ namespace {
      */
     Qt::KeyboardModifiers getCurrentModifiers()
     {
+        // Drop a stale cache (an unplugged device was detected last time) so the
+        // descriptors are re-enumerated below (TASK-027).
+        if (g_evdev_needs_refresh) {
+            g_evdev_needs_refresh = false;
+            cleanupEvdevDevices();
+        }
+
         // 1. Try evdev ioctl first (works on Wayland and X11)
         if (initializeEvdevDevices()) {
             qCDebug(TextInputLog) << "Using evdev ioctl for modifier detection";
@@ -377,11 +397,13 @@ bool ModifierKeyChecker::waitForModifierRelease(int timeoutMs, int pollIntervalM
         return true;
     }
 
-    // Poll until timeout or release
+    // Poll until timeout or release.
+    // Do NOT pump the Qt event loop here. Modifier state is read on demand
+    // (evdev EVIOCGKEY / X11 XQueryKeymap) and needs no Qt event processing.
+    // Pumping AllEvents would dispatch the daemon's NoReply D-Bus calls
+    // (TypeCode/CopyToClipboard) reentrantly, starting a second typing operation
+    // while this one is still waiting for modifier release (TASK-027).
     while (timer.elapsed() < timeoutMs) {
-        // Process events to keep UI responsive and update keyboard state
-        QCoreApplication::processEvents(QEventLoop::AllEvents, pollIntervalMs);
-
         // Wait for poll interval
         QThread::msleep(pollIntervalMs);
 

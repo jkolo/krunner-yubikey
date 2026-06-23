@@ -295,20 +295,20 @@ QString OathDeviceManager::connectToDevice(const QString &readerName) {
         }
     });
 
-    // Critical section: add to device map
+    // Critical section: add to device map AND register the reader. This runs on a
+    // PcscWorkerPool worker thread, so m_readerToDeviceMap (coupled with m_devices)
+    // must be mutated under m_devicesMutex, not lock-free (TASK-022).
     {
         QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
         m_devices[deviceId] = std::move(devicePtr);  // Move ownership to map
+        m_readerToDeviceMap.insert(readerName, deviceId);
         qCDebug(OathDeviceManagerLog) << "Added device" << deviceId << "to map, total devices:" << m_devices.size();
     }
 
-    // Emit device connected signal
+    // Emit device connected signal (outside the lock)
     Q_EMIT deviceConnected(deviceId);
-    qCDebug(OathDeviceManagerLog) << "Emitted deviceConnected signal for" << deviceId;
-
-    // Register reader as in use to prevent duplicate connections
-    m_readerToDeviceMap.insert(readerName, deviceId);
-    qCDebug(OathDeviceManagerLog) << "Registered reader" << readerName << "for device" << deviceId;
+    qCDebug(OathDeviceManagerLog) << "Emitted deviceConnected signal for" << deviceId
+                                  << "(reader" << readerName << "registered)";
 
     qCDebug(OathDeviceManagerLog) << "=== connectToDevice() SUCCESS ===" << deviceId << "on reader:" << readerName;
 
@@ -471,15 +471,19 @@ void OathDeviceManager::onCardInserted(const QString &readerName)
 {
     qCDebug(OathDeviceManagerLog) << "onCardInserted() - reader:" << readerName;
 
-    // Check if reader is already in use to prevent duplicate connections
-    if (m_readerToDeviceMap.contains(readerName)) {
-        const QString existingDeviceId = m_readerToDeviceMap.value(readerName);
-        qCDebug(OathDeviceManagerLog) << "Reader" << readerName << "already in use by device"
-                                         << existingDeviceId << "- ignoring duplicate cardInserted signal";
-        return;
+    // Check if reader is already in use to prevent duplicate connections. The reader
+    // map is mutated on PcscWorkerPool workers, so read it under m_devicesMutex (TASK-022).
+    {
+        QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+        if (m_readerToDeviceMap.contains(readerName)) {
+            const QString existingDeviceId = m_readerToDeviceMap.value(readerName);
+            qCDebug(OathDeviceManagerLog) << "Reader" << readerName << "already in use by device"
+                                             << existingDeviceId << "- ignoring duplicate cardInserted signal";
+            return;
+        }
     }
 
-    // ASYNC: Connect to device asynchronously to avoid blocking main thread
+    // ASYNC: Connect to device asynchronously to avoid blocking main thread (outside the lock)
     connectToDeviceAsync(readerName);
     // Result will be signaled via deviceConnected() and deviceStateChanged()
 
@@ -489,13 +493,12 @@ void OathDeviceManager::onCardRemoved(const QString &readerName)
 {
     qCDebug(OathDeviceManagerLog) << "onCardRemoved() - reader:" << readerName;
 
-    // NEW: Multi-device support - find and disconnect specific device by reader name
+    // Resolve the device for this reader under m_devicesMutex via the reader map —
+    // do NOT iterate m_devices lock-free while workers may mutate it (TASK-022).
     QString deviceIdToRemove;
-    for (const auto &[deviceId, device] : m_devices) {
-        if (device->readerName() == readerName) {
-            deviceIdToRemove = deviceId;
-            break;
-        }
+    {
+        QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+        deviceIdToRemove = m_readerToDeviceMap.value(readerName);
     }
 
     if (!deviceIdToRemove.isEmpty()) {

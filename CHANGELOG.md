@@ -12,6 +12,11 @@ KRunner plugin and KCM.
 
 ### Fixed
 
+- **No reconnect prompt on offline activation** — activating a credential while its device was
+  unplugged (or still initializing right after re-plugging) failed silently with no notification.
+  The reconnect workflow (insert-device prompt + deferred auto-execute once the device is Ready)
+  was unreachable from the KRunner activation path; it is now armed via a device-readiness gate in
+  the credential D-Bus object, so the code is delivered automatically without a second attempt.
 - **Device use-after-free** on hot-unplug / "Forget" during async operations — devices are now
   reference-counted via an RAII `DeviceLease`, with destruction deferred to the manager thread.
 - **Portal RemoteDesktop session** use-after-free and memory leak on the 30s create/start timeout

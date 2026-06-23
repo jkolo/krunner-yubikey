@@ -217,6 +217,19 @@ private:
     void executeWithCodeGeneration(bool handleTouch, const CodeResultCallback &onResult);
 
     /**
+     * @brief Defers the action via the reconnect workflow if the device is not Ready.
+     * @param actionType "copy" or "type"
+     * @return true if the action was deferred (caller must return); false if the
+     *         device is Ready and the caller should proceed normally.
+     *
+     * When the device is offline or still initializing, generating a code now
+     * fails silently with no notification. Instead this emits ReconnectRequired
+     * and arms the reconnect workflow (notification + wait + auto-execute on
+     * reconnect). See shouldDeferActionUntilReady().
+     */
+    bool deferIfDeviceNotReady(const QString &actionType);
+
+    /**
      * @brief Disconnects any pending one-shot signal connection
      *
      * Called before connecting a new operation (to cancel previous)

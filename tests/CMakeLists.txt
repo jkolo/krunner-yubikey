@@ -58,6 +58,13 @@ add_yubikey_test(test_async_result
     LIBRARIES Qt6::Concurrent
 )
 
+# Test: shouldDeferActionUntilReady() — defer-action-until-device-Ready policy
+add_yubikey_test(test_action_readiness
+    SOURCES test_action_readiness.cpp
+            ../src/shared/types/device_state.cpp
+    LIBRARIES Qt6::DBus KF6::I18n
+)
+
 # Test: PcscWorkerPool (thread pool with rate limiting)
 add_yubikey_test(test_pcsc_worker_pool
     SOURCES test_pcsc_worker_pool.cpp

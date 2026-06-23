@@ -194,6 +194,20 @@ int OathActionCoordinator::touchTimeout() const
     return m_config->touchTimeout();
 }
 
+void OathActionCoordinator::deferActionUntilDeviceReady(
+    const QString &deviceId,
+    const QString &credentialName,
+    const QString &actionType)
+{
+    qCDebug(OathActionCoordinatorLog)
+        << "OathActionCoordinator: Deferring" << actionType << "for" << credentialName
+        << "until device ready:" << deviceId;
+
+    // deviceId + credentialName are already known (from the cached credential
+    // D-Bus object), so arm the workflow directly — no cache search needed.
+    m_reconnectWorkflowCoordinator->startReconnectWorkflow(deviceId, credentialName, actionType);
+}
+
 bool OathActionCoordinator::tryStartReconnectWorkflow(
     const QString &deviceId,
     const QString &credentialName,

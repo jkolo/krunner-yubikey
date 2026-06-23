@@ -8,6 +8,7 @@
 #include "services/credential_service.h"
 #include "actions/oath_action_coordinator.h"
 #include "actions/action_executor.h"  // For ActionExecutor::ActionResult
+#include "actions/action_readiness.h"  // For shouldDeferActionUntilReady()
 #include "oath/oath_device.h"  // For OathDevice::touchRequired() signal
 #include "logging_categories.h"
 #include "credentialadaptor.h"  // Auto-generated D-Bus adaptor
@@ -218,6 +219,31 @@ void OathCredentialObject::executeWithCodeGeneration(bool handleTouch, const Cod
     m_service->getCredentialService()->generateCodeAsync(m_deviceId, m_credential.originalName);
 }
 
+bool OathCredentialObject::deferIfDeviceNotReady(const QString &actionType)
+{
+    const OathDevice *const device = m_service->getDevice(m_deviceId);
+    const Shared::DeviceState state =
+        device ? device->state() : Shared::DeviceState::Disconnected;
+
+    if (!shouldDeferActionUntilReady(state)) {
+        return false; // Device is Ready (or in Error) — proceed normally.
+    }
+
+    qCDebug(OathDaemonLog) << "YubiKeyCredentialObject:" << actionType
+                              << "on not-ready device (" << deviceStateToString(state)
+                              << ") — deferring until reconnect:" << m_credential.originalName;
+
+    // Tell D-Bus clients a reconnect/wait is in progress for this credential.
+    const Shared::DeviceModel deviceModel = device ? device->deviceModel() : Shared::DeviceModel{};
+    Q_EMIT ReconnectRequired(deviceModel.modelString);
+
+    // Arm the reconnect workflow: shows the reconnect notification and executes
+    // the action once the device becomes Ready and authenticated.
+    m_service->getActionCoordinator()->deferActionUntilDeviceReady(
+        m_deviceId, m_credential.originalName, actionType);
+    return true;
+}
+
 void OathCredentialObject::GenerateCode()
 {
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: GenerateCode (async) for credential:"
@@ -232,6 +258,12 @@ void OathCredentialObject::CopyToClipboard()
 {
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: CopyToClipboard (async) for credential:"
                               << m_credential.originalName << "on device:" << m_deviceId;
+
+    // If the device is offline or still initializing, defer via the reconnect
+    // workflow (notification + wait + auto-execute) instead of failing silently.
+    if (deferIfDeviceNotReady(QStringLiteral("copy"))) {
+        return;
+    }
 
     // Capture the timer by value so its lifetime is tied to the callback lambda.
     // If the operation is abandoned (disconnectPending) the lambda — and the timer
@@ -273,6 +305,12 @@ void OathCredentialObject::TypeCode(bool fallbackToCopy)
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: TypeCode (async) for credential:"
                               << m_credential.originalName << "on device:" << m_deviceId
                               << "fallbackToCopy:" << fallbackToCopy;
+
+    // If the device is offline or still initializing, defer via the reconnect
+    // workflow (notification + wait + auto-execute) instead of failing silently.
+    if (deferIfDeviceNotReady(QStringLiteral("type"))) {
+        return;
+    }
 
     // Timer captured by value — tied to the callback lambda's lifetime (TASK-041).
     QElapsedTimer typeCodeTimer;

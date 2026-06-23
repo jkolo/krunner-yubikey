@@ -81,6 +81,22 @@ public:
      */
     bool typeCode(const QString &deviceId, const QString &credentialName);
 
+    /**
+     * @brief Defers a credential action until the device becomes Ready, then runs it.
+     * @param deviceId Target device ID (known from the cached credential object)
+     * @param credentialName Credential to act on
+     * @param actionType "copy" or "type"
+     *
+     * Arms the reconnect workflow: shows the reconnect notification, waits for
+     * deviceConnectedAndAuthenticated, and executes the copy/type action once the
+     * device is Ready. Used when a credential is activated while its device is
+     * offline or still initializing (see shouldDeferActionUntilReady), which would
+     * otherwise fail silently with no notification.
+     */
+    void deferActionUntilDeviceReady(const QString &deviceId,
+                                     const QString &credentialName,
+                                     const QString &actionType);
+
     // Note: addCredentialFromScreen() removed - not yet implemented
     // Use addCredential() in OathService for direct credential adding
 

@@ -123,13 +123,16 @@ public:
      * @brief Gets cached credentials
      * @return List of OATH credentials
      */
-    QList<OathCredential> credentials() const override { return m_credentials; }
+    QList<OathCredential> credentials() const override {
+        QMutexLocker locker(&m_cardMutex);  // guard the cache read (TASK-023)
+        return m_credentials;
+    }
 
     /**
      * @brief Checks if credential cache update is in progress
      * @return true if async update running
      */
-    bool isUpdateInProgress() const override { return m_updateInProgress; }
+    bool isUpdateInProgress() const override { return m_updateInProgress.load(); }
 
     // NOTE: All OATH operations (generateCode, authenticateWithPassword, addCredential,
     // deleteCredential, changePassword, setPassword, hasPassword,

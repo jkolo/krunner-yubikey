@@ -345,12 +345,11 @@ void OathDevice::updateCredentialCacheAsync(const QString& password)
 {
     qCDebug(YubiKeyOathDeviceLog) << "updateCredentialCacheAsync() for device" << m_deviceId;
 
-    if (m_updateInProgress) {
+    // Atomic test-and-set (TOCTOU-safe): if it was already true, a fetch is running.
+    if (m_updateInProgress.exchange(true)) {
         qCDebug(YubiKeyOathDeviceLog) << "Update already in progress";
         return;
     }
-
-    m_updateInProgress = true;
 
     // Set state to FetchingCredentials if not already in error state
     if (state() != Shared::DeviceState::Error) {
@@ -380,13 +379,17 @@ void OathDevice::updateCredentialCacheAsync(const QString& password)
             qCWarning(YubiKeyOathDeviceLog) << "NOT transitioning to Ready - state is" << Shared::deviceStateToString(currentState);
         }
 
-        // Update credentials cache BEFORE emitting signal
-        // This ensures cache is populated when signal handlers execute and when getCredentials() is called
-        m_credentials = credentials;
+        // Update credentials cache BEFORE emitting signal. Guard the write with
+        // m_cardMutex (consistent with generateCode()'s read and the getters) so the
+        // QList is never written on a worker while read elsewhere (TASK-023).
+        {
+            QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
+            m_credentials = credentials;
+        }
         qCDebug(YubiKeyOathDeviceLog) << "Updated credentials cache with" << credentials.size() << "credentials";
 
-        // Clear the update-in-progress flag
-        m_updateInProgress = false;
+        // Clear the update-in-progress flag (atomic)
+        m_updateInProgress.store(false);
         qCDebug(YubiKeyOathDeviceLog) << "Cleared updateInProgress flag";
 
         // Emit signal AFTER cache is updated

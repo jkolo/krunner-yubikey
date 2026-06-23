@@ -9,6 +9,7 @@
 #include <QString>
 #include <QList>
 #include <QMutex>
+#include <atomic>
 #include <memory>
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
@@ -164,17 +165,17 @@ protected:
     bool m_requiresPassword{false};
     SecureMemory::SecureString m_password;  // Secure storage, auto-wiped on destruction
 
-    // Credential cache
+    // Credential cache (m_credentials guarded by m_cardMutex; m_updateInProgress is atomic) — TASK-023
     QList<OathCredential> m_credentials;
-    bool m_updateInProgress{false};
+    std::atomic<bool> m_updateInProgress{false};
 
     // Device state machine
     Shared::DeviceState m_state{Shared::DeviceState::Disconnected};
     QString m_lastError;
     mutable QMutex m_stateMutex;  // Protects m_state and m_lastError
 
-    // Thread safety
-    QMutex m_cardMutex;
+    // Thread safety (mutable so const getters like credentials() can lock — TASK-023)
+    mutable QMutex m_cardMutex;
 
     // OATH session (polymorphic base type)
     // Each derived class provides brand-specific session implementation

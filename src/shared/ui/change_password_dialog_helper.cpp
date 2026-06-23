@@ -10,7 +10,10 @@
 #include "../dbus/oath_device_proxy.h"
 
 #include <QPointer>
+#include <QtConcurrent/QtConcurrent>
+#include <QFutureWatcher>
 #include <KLocalizedString>
+#include <utility>
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -35,7 +38,7 @@ void showDialog(
 
     // Connect password change requested signal
     QObject::connect(dlg, &ChangePasswordDialog::passwordChangeRequested, parent,
-            [dlg, deviceId, manager, onPasswordChangeSuccess](
+            [dlg, deviceId, manager, parent, onPasswordChangeSuccess](
                 const QString &devId,
                 const QString &oldPassword,
                 const QString &newPassword) {
@@ -56,47 +59,43 @@ void showDialog(
                     return;
                 }
 
-                // Change password via device proxy (blocking call) - get detailed error message
-                QString errorMessage;
-                const bool success = device->changePassword(oldPassword, newPassword, errorMessage);
+                // Run the blocking ChangePassword D-Bus call OFF the GUI thread so the
+                // KCM stays responsive during hardware verification / touch (TASK-032).
+                // The detailed error message is carried back with the bool result.
+                QFuture<std::pair<bool, QString>> const future =
+                    QtConcurrent::run([device, oldPassword, newPassword]() -> std::pair<bool, QString> {
+                        QString err;
+                        const bool ok = device->changePassword(oldPassword, newPassword, err);
+                        return {ok, err};
+                    });
 
-                // Check if dialog still exists before accessing it
-                if (!dialogPtr) {
-                    qCDebug(YubiKeyUILog) << "Change password dialog was closed before operation completed";
-                    return;
-                }
-
-                if (success) {
-                    if (newPassword.isEmpty()) {
-                        qCDebug(YubiKeyUILog) << "Password removed successfully for device:" << devId;
-                    } else {
-                        qCDebug(YubiKeyUILog) << "Password changed successfully for device:" << devId;
+                auto *watcher = new QFutureWatcher<std::pair<bool, QString>>(parent);
+                QObject::connect(watcher, &QFutureWatcher<std::pair<bool, QString>>::finished, parent,
+                        [watcher, dialogPtr, devId, newPassword, onPasswordChangeSuccess]() {
+                    watcher->deleteLater();
+                    if (!dialogPtr) {
+                        qCDebug(YubiKeyUILog) << "Change password dialog was closed before operation completed";
+                        return;
                     }
-
-                    // Success - close dialog
-                    QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr, onPasswordChangeSuccess]() {
-                        if (dialogPtr) {
-                            dialogPtr->accept();
-                        }
-                        // Invoke success callback (e.g., notification, model refresh)
+                    const auto [success, errorMessage] = watcher->result();
+                    if (success) {
+                        qCDebug(YubiKeyUILog) << (newPassword.isEmpty()
+                            ? "Password removed successfully for device:"
+                            : "Password changed successfully for device:") << devId;
+                        dialogPtr->accept();
                         if (onPasswordChangeSuccess) {
                             onPasswordChangeSuccess();
                         }
-                    }, Qt::QueuedConnection);
-                } else {
-                    // Failed - show detailed error in dialog, keep it open
-                    qCWarning(YubiKeyUILog) << "Password change failed for device:" << devId << "Error:" << errorMessage;
-                    QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr, errorMessage]() {
-                        if (dialogPtr) {
-                            // Use detailed error message if available, otherwise use generic message
-                            const QString displayError = errorMessage.isEmpty()
-                                ? i18n("Failed to change password.\n"
-                                       "The current password may be incorrect, or the YubiKey may not be accessible.")
-                                : errorMessage;
-                            dialogPtr->showError(displayError);
-                        }
-                    }, Qt::QueuedConnection);
-                }
+                    } else {
+                        qCWarning(YubiKeyUILog) << "Password change failed for device:" << devId << "Error:" << errorMessage;
+                        const QString displayError = errorMessage.isEmpty()
+                            ? i18n("Failed to change password.\n"
+                                   "The current password may be incorrect, or the YubiKey may not be accessible.")
+                            : errorMessage;
+                        dialogPtr->showError(displayError);
+                    }
+                });
+                watcher->setFuture(future);
             });
 
     // Show dialog (non-modal)

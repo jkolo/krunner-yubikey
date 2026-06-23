@@ -11,6 +11,8 @@
 #include "../dbus/oath_device_session_proxy.h"
 
 #include <QPointer>
+#include <QtConcurrent/QtConcurrent>
+#include <QFutureWatcher>
 #include <KLocalizedString>
 
 namespace YubiKeyOath {
@@ -48,7 +50,7 @@ void showDialog(
     // Note: Dialog already shows spinner before emitting this signal
     // Signal emits (deviceId, password), we ignore first param and use second
     QObject::connect(dlg, &PasswordDialog::passwordEntered, parent,
-            [dlg, deviceId, manager, onPasswordSuccess](const QString &devId, const QString &password) {
+            [dlg, deviceId, manager, parent, onPasswordSuccess](const QString &devId, const QString &password) {
                 // Use QPointer to safely check if dialog still exists
                 const QPointer<PasswordDialog> dialogPtr(dlg);
 
@@ -80,40 +82,36 @@ void showDialog(
                     return;
                 }
 
-                // Test and save password via session proxy (blocking call)
-                const bool success = session->savePassword(password);
+                // Run the blocking SavePassword D-Bus call OFF the GUI thread so the
+                // KCM stays responsive to input during hardware verification (and a
+                // possible touch wait) — TASK-032. The result is handled on the GUI
+                // thread in the watcher's finished slot (lives on parent's thread).
+                QFuture<bool> const future = QtConcurrent::run([session, password]() -> bool {
+                    return session->savePassword(password);
+                });
 
-                // Check if dialog still exists before accessing it
-                if (!dialogPtr) {
-                    qCDebug(YubiKeyUILog) << "Password dialog was closed before verification completed";
-                    return;
-                }
-
-                if (success) {
-                    qCDebug(YubiKeyUILog) << "Password saved successfully for device:" << devId;
-
-                    // Success - close dialog (queued to ensure execution in GUI thread)
-                    // Note: Device name is already updated via deviceNameChanged signal
-                    QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr, onPasswordSuccess]() {
-                        if (dialogPtr) {
-                            dialogPtr->accept();
-                        }
-                        // Invoke success callback (e.g., notification, model refresh)
+                auto *watcher = new QFutureWatcher<bool>(parent);
+                QObject::connect(watcher, &QFutureWatcher<bool>::finished, parent,
+                        [watcher, dialogPtr, devId, onPasswordSuccess]() {
+                    watcher->deleteLater();
+                    if (!dialogPtr) {
+                        qCDebug(YubiKeyUILog) << "Password dialog was closed before verification completed";
+                        return;
+                    }
+                    if (watcher->result()) {
+                        qCDebug(YubiKeyUILog) << "Password saved successfully for device:" << devId;
+                        // Device name is already updated via the deviceNameChanged signal.
+                        dialogPtr->accept();
                         if (onPasswordSuccess) {
                             onPasswordSuccess();
                         }
-                    }, Qt::QueuedConnection);
-                } else {
-                    // Invalid password - show error in dialog, keep it open
-                    // Use QueuedConnection to ensure UI manipulation happens in GUI thread
-                    qCWarning(YubiKeyUILog) << "Password test failed for device:" << devId;
-                    QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr]() {
-                        if (dialogPtr) {
-                            dialogPtr->showError(i18n("Invalid password. Please try again."));
-                            // showError() calls setVerifying(false) internally
-                        }
-                    }, Qt::QueuedConnection);
-                }
+                    } else {
+                        qCWarning(YubiKeyUILog) << "Password test failed for device:" << devId;
+                        dialogPtr->showError(i18n("Invalid password. Please try again."));
+                        // showError() calls setVerifying(false) internally
+                    }
+                });
+                watcher->setFuture(future);
             });
 
     QObject::connect(dlg, &QDialog::rejected, parent,

@@ -283,7 +283,7 @@ void OathRunner::run(const KRunner::RunnerContext &context, const KRunner::Query
 
         // Find the device proxy
         const QList<OathDeviceProxy*> devices = m_manager->devices();
-        const OathDeviceProxy *targetDevice = nullptr;
+        OathDeviceProxy *targetDevice = nullptr;
 
         for (auto *device : devices) {
             if (device->deviceId() == deviceId) {
@@ -297,21 +297,13 @@ void OathRunner::run(const KRunner::RunnerContext &context, const KRunner::Query
             return;
         }
 
-        // Delegate to device with empty parameters to trigger interactive mode (dialog)
-        // Dialog will handle waiting for device connection if needed
-        // Use async call to prevent blocking KRunner UI
+        // Delegate to the device proxy with empty parameters to trigger interactive
+        // mode (the daemon shows the Add dialog and waits for connection if needed).
+        // Fire-and-forget via the cached proxy interface so the KRunner activation
+        // thread never blocks (no inline QDBusInterface introspection) — TASK-043.
         qCDebug(OathRunnerLog) << "Calling AddCredential asynchronously on device:" << targetDevice->name();
 
-        QDBusInterface interface(
-            QStringLiteral("pl.jkolo.yubikey.oath.daemon"),
-            targetDevice->objectPath(),
-            QStringLiteral("pl.jkolo.yubikey.oath.Device"),
-            QDBusConnection::sessionBus()
-        );
-
-        // Fire-and-forget async call - don't wait for response
-        interface.asyncCall(
-            QStringLiteral("AddCredential"),
+        targetDevice->addCredentialAsync(
             QString(),  // name - empty triggers dialog
             QString(),  // secret - empty triggers dialog
             QString(),  // type - will default to TOTP

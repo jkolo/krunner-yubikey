@@ -62,6 +62,7 @@ private Q_SLOTS:
     void testVeryOldFirmware();
     void testVeryNewFirmware();
     void testFutureFirmware_2_0_0();
+    void testDeviceModelToString_YubiKey5FIPS_NotNitrokey();
 };
 
 // ========== Valid Nitrokey 3 Detection ==========
@@ -337,6 +338,22 @@ void TestNitrokeyModelDetector::testFutureFirmware_2_0_0()
     QVERIFY(model.modelString.contains(QStringLiteral("3C")));
     QVERIFY(!model.modelString.contains(QStringLiteral("3A")));
     QVERIFY(model.modelString.contains(QStringLiteral("NFC")));
+}
+
+void TestNitrokeyModelDetector::testDeviceModelToString_YubiKey5FIPS_NotNitrokey()
+{
+    // Regression (TASK-038): YubiKey 5 FIPS shares the top byte 0x02 with Nitrokey 3C.
+    // 0x02000AFF (YubiKey 5C NFC FIPS, caps byte 0xFF) must NOT decode as "Nitrokey 3C";
+    // the capability byte (0xFF vs Nitrokey's 0x0F) disambiguates them.
+    const QString fips = deviceModelToString(0x02000AFF);
+    QVERIFY(fips.contains(QStringLiteral("YubiKey")));
+    QVERIFY(fips.contains(QStringLiteral("FIPS")));
+    QVERIFY(!fips.contains(QStringLiteral("Nitrokey")));
+
+    // A real Nitrokey 3C code (caps byte 0x0F) still decodes correctly.
+    const QString nk = deviceModelToString(0x02000A0F);
+    QVERIFY(nk.contains(QStringLiteral("Nitrokey 3C")));
+    QVERIFY(nk.contains(QStringLiteral("NFC")));
 }
 
 QTEST_MAIN(TestNitrokeyModelDetector)

@@ -25,30 +25,27 @@ QString deviceModelToString(quint32 modelCode)
 
     const quint8 generationByte = (modelCode >> 24) & 0xFF;
 
-    // Nitrokey detection: generation byte 0x02 with specific patterns
-    // Nitrokey 3C: 0x02000A0F (gen=0x02, ver=0x00, patch=0x0A, fw=0x0F)
-    // YubiKey 5 FIPS: 0x02XXXXXX but different version patterns
+    // The top byte 0x02 is ambiguous: it is both YubiKeySeries::YubiKey5FIPS and
+    // NitrokeyGeneration::NK3C. Disambiguate by the capability (FF) byte, since
+    // NitrokeyModelDetector always encodes the full set 0x0F (FIDO2|OATH|OpenPGP|PIV),
+    // whereas YubiKey FIPS codes use a different capability byte (e.g. 0x02000AFF).
+    // (Heuristic — the cache stores only the numeric code, not the brand; persisting
+    //  a brand column would be the robust fix. See TASK-038.)
     if (generationByte == 0x02) {
-        const quint8 versionByte = (modelCode >> 16) & 0xFF;
-
-        // Nitrokey 3 has version byte 0x00 in most cases
-        // YubiKey 5 FIPS has version byte in range 0x04-0x07
-        if (versionByte == 0x00) {
-            // This is Nitrokey 3
-            // Decode generation to model name
+        const quint8 versionByte = (modelCode >> 16) & 0xFF;  // Nitrokey variant byte: 0x00
+        const quint8 capByte = modelCode & 0xFF;              // Nitrokey capability signature: 0x0F
+        if (versionByte == 0x00 && capByte == 0x0F) {
+            // Nitrokey 3C — decode NFC from the ports/patch byte.
             QString base = QStringLiteral("Nitrokey 3C");
-
-            // Check for NFC capability (encoded in patch/fw bytes)
             const quint8 patchByte = (modelCode >> 8) & 0xFF;
             if (patchByte >= 0x0A) {  // 0x0A and above indicate NFC
                 base += QStringLiteral(" NFC");
             }
-
             return base;
         }
     }
 
-    // For all other cases (YubiKey or unknown), use existing YubiKey converter
+    // For all other cases (YubiKey, incl. 0x02 FIPS, or unknown), use the YubiKey converter
     return modelToString(modelCode);
 }
 

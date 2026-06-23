@@ -159,6 +159,8 @@ add_yubikey_test(test_nitrokey_model_detector
     SOURCES test_nitrokey_model_detector.cpp
             ../src/daemon/oath/nitrokey_model_detector.cpp
             ../src/shared/types/device_brand.cpp
+            ../src/shared/types/device_model.cpp
+            ../src/shared/types/yubikey_model.cpp
             ../src/shared/utils/version.cpp
             ../src/daemon/logging_categories.cpp
     LIBRARIES KF6::I18n Qt6::DBus

@@ -16,6 +16,7 @@
 // STL includes
 #include <memory>
 #include <unordered_map>
+#include <utility>
 
 // Local includes
 #include "types/oath_credential.h"
@@ -41,6 +42,45 @@ namespace Daemon {
     class YkOathSession;  // Forward declaration
     class OathDevice;     // Forward declaration (already in oath_device.h but needed here)
     class DeviceReconnectCoordinator;  // Forward declaration
+    class OathDeviceManager;           // Forward declaration (for DeviceLease)
+
+/**
+ * @brief RAII lease for an OathDevice borrowed from OathDeviceManager (TASK-021).
+ *
+ * While a lease is alive the manager will not destroy the underlying OathDevice,
+ * even if the device is hot-unplugged or "Forget"-ten mid-operation — the actual
+ * erase is deferred until the last lease is released (in-flight refcount). This
+ * prevents the use-after-free where a worker thread dereferences a device that the
+ * D-Bus/main thread already erased. Move-only; obtain via OathDeviceManager::acquireDevice().
+ */
+class DeviceLease {
+public:
+    DeviceLease() = default;
+    DeviceLease(OathDeviceManager *manager, QString deviceId, OathDevice *device)
+        : m_manager(manager), m_deviceId(std::move(deviceId)), m_device(device) {}
+    ~DeviceLease();
+
+    DeviceLease(const DeviceLease &) = delete;
+    DeviceLease &operator=(const DeviceLease &) = delete;
+
+    DeviceLease(DeviceLease &&other) noexcept
+        : m_manager(other.m_manager), m_deviceId(std::move(other.m_deviceId)), m_device(other.m_device) {
+        other.m_manager = nullptr;
+        other.m_device = nullptr;
+    }
+    DeviceLease &operator=(DeviceLease &&other) noexcept;
+
+    [[nodiscard]] OathDevice *operator->() const { return m_device; }
+    [[nodiscard]] OathDevice *get() const { return m_device; }
+    [[nodiscard]] explicit operator bool() const { return m_device != nullptr; }
+
+private:
+    void release();
+
+    OathDeviceManager *m_manager = nullptr;
+    QString m_deviceId;
+    OathDevice *m_device = nullptr;
+};
 
 /**
  * @brief Manages multiple YubiKey devices for OATH (TOTP/HOTP) operations
@@ -166,6 +206,29 @@ public:
      * Virtual to allow mocking in tests.
      */
     virtual OathDevice* getDeviceOrFirst(const QString &deviceId);
+
+    /**
+     * @brief Acquires an RAII lease on a device, safe to use across thread boundaries (TASK-021)
+     * @param deviceId Device ID to borrow
+     * @return A valid DeviceLease, or an empty lease if the device is absent or being removed
+     *
+     * Increments the device's in-flight refcount under m_devicesMutex. The device will
+     * not be destroyed until the returned lease (and any others) is released. Capture the
+     * lease into a worker lambda for the WHOLE operation — not just the lookup — so the
+     * device cannot be erased while a worker still holds it. Replaces raw getDevice() for
+     * cross-thread use.
+     */
+    DeviceLease acquireDevice(const QString &deviceId);
+
+    /**
+     * @brief Releases a device lease (called by ~DeviceLease) — internal use
+     * @param deviceId Device ID previously acquired
+     *
+     * Decrements the in-flight refcount. If the device was marked for removal while
+     * leases were outstanding, the last release triggers the deferred erase, marshaled
+     * to the manager thread.
+     */
+    void releaseDevice(const QString &deviceId);
 
     /**
      * @brief Removes device from memory (called when device is forgotten)
@@ -403,6 +466,24 @@ private:
         }
     };
     std::unordered_map<QString, std::unique_ptr<OathDevice>, QStringHash> m_devices;  ///< deviceId → device instance mapping for multi-device support
+
+    /// Per-device in-flight lease refcount + pending-removal flag (TASK-021).
+    /// Guarded by m_devicesMutex. Keyed by deviceId, parallel to m_devices.
+    struct DeviceRefState {
+        int inFlight = 0;     ///< number of live DeviceLease handles
+        bool removing = false; ///< device scheduled for removal; no new leases granted
+    };
+    std::unordered_map<QString, DeviceRefState, QStringHash> m_deviceRefs;
+
+    /// Marks a device for removal and erases it immediately if no leases are
+    /// outstanding, otherwise defers the erase to the last releaseDevice(). Caller
+    /// MUST hold m_devicesMutex (TASK-021).
+    void requestRemoveLocked(const QString &deviceId);
+
+    /// Erases the device + its refstate + reader mapping. Caller MUST hold
+    /// m_devicesMutex. Runs ~OathDevice on the calling thread, so it is only ever
+    /// invoked on the manager thread (directly, or via a queued release) (TASK-021).
+    void eraseDeviceLocked(const QString &deviceId);
 
     SCARDCONTEXT m_context = 0;  ///< PC/SC context (shared by all devices)
     bool m_initialized = false;  ///< Tracks initialization state

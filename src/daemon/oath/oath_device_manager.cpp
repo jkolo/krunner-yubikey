@@ -327,20 +327,15 @@ void OathDeviceManager::disconnectDevice(const QString &deviceId) {
             return;
         }
 
-        // Get reader name before deleting device
-        const QString readerName = m_devices[deviceId]->readerName();
+        // Remove the device (and its reader mapping) — erases now if no leases are
+        // in flight, otherwise defers the erase to the last releaseDevice() so a
+        // worker thread can never dereference a freed device (TASK-021).
+        qCDebug(OathDeviceManagerLog) << "Removing OathDevice instance for" << deviceId
+                                      << "(deferred if leases are in flight)";
+        requestRemoveLocked(deviceId);
 
-        // Device destructor will handle PC/SC disconnection
-        qCDebug(OathDeviceManagerLog) << "Deleting YubiKeyOathDevice instance for" << deviceId;
-
-        // Remove from map - unique_ptr destructor automatically deletes device
-        m_devices.erase(deviceId);
-
-        // Remove reader from mapping
-        m_readerToDeviceMap.remove(readerName);
-        qCDebug(OathDeviceManagerLog) << "Unregistered reader" << readerName << "for device" << deviceId;
-
-        qCDebug(OathDeviceManagerLog) << "Removed device" << deviceId << "from map, remaining devices:" << m_devices.size();
+        qCDebug(OathDeviceManagerLog) << "disconnectDevice processed for" << deviceId
+                                      << "remaining devices:" << m_devices.size();
     }
     // Lock released here, device already deleted by unique_ptr
 
@@ -531,6 +526,103 @@ void OathDeviceManager::onCredentialCacheFetchedForDevice(const QString &deviceI
     Q_EMIT credentialsChanged();
 }
 
+// ===== DeviceLease (RAII) + lease/refcount machinery (TASK-021) =====
+
+void DeviceLease::release()
+{
+    if (m_manager && m_device) {
+        m_manager->releaseDevice(m_deviceId);
+    }
+    m_manager = nullptr;
+    m_device = nullptr;
+}
+
+DeviceLease::~DeviceLease()
+{
+    release();
+}
+
+DeviceLease &DeviceLease::operator=(DeviceLease &&other) noexcept
+{
+    if (this != &other) {
+        release();
+        m_manager = other.m_manager;
+        m_deviceId = std::move(other.m_deviceId);
+        m_device = other.m_device;
+        other.m_manager = nullptr;
+        other.m_device = nullptr;
+    }
+    return *this;
+}
+
+DeviceLease OathDeviceManager::acquireDevice(const QString &deviceId)
+{
+    QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+    const auto it = m_devices.find(deviceId);
+    if (it == m_devices.end()) {
+        return {};
+    }
+    DeviceRefState &ref = m_deviceRefs[deviceId];
+    if (ref.removing) {
+        // Device is being torn down — refuse new leases so it can finish erasing.
+        return {};
+    }
+    ++ref.inFlight;
+    return {this, deviceId, it->second.get()};
+}
+
+void OathDeviceManager::releaseDevice(const QString &deviceId)
+{
+    bool deferredErase = false;
+    {
+        QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+        const auto it = m_deviceRefs.find(deviceId);
+        if (it == m_deviceRefs.end()) {
+            return;
+        }
+        if (it->second.inFlight > 0) {
+            --it->second.inFlight;
+        }
+        deferredErase = (it->second.removing && it->second.inFlight == 0);
+    }
+
+    if (deferredErase) {
+        // Last lease on a device pending removal was just released. Erase on the
+        // manager thread (stable, has an event loop). deleteLater() is unusable:
+        // OathDevice is constructed on a PcscWorkerPool worker thread, so its
+        // QObject affinity is a worker thread with no event loop (TASK-021).
+        QMetaObject::invokeMethod(this, [this, deviceId]() {
+            QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+            const auto it = m_deviceRefs.find(deviceId);
+            if (it != m_deviceRefs.end() && it->second.removing && it->second.inFlight == 0) {
+                eraseDeviceLocked(deviceId);
+            }
+        }, Qt::QueuedConnection);
+    }
+}
+
+void OathDeviceManager::requestRemoveLocked(const QString &deviceId)
+{
+    DeviceRefState &ref = m_deviceRefs[deviceId];
+    ref.removing = true;
+    if (ref.inFlight == 0) {
+        // No outstanding leases — erase immediately (pre-TASK-021 behavior).
+        eraseDeviceLocked(deviceId);
+    }
+    // else: the last releaseDevice() erases (deferred to the manager thread).
+}
+
+void OathDeviceManager::eraseDeviceLocked(const QString &deviceId)
+{
+    const auto it = m_devices.find(deviceId);
+    if (it != m_devices.end()) {
+        const QString readerName = it->second->readerName();
+        m_devices.erase(it);  // ~OathDevice runs here (manager thread)
+        m_readerToDeviceMap.remove(readerName);
+    }
+    m_deviceRefs.erase(deviceId);
+}
+
 OathDevice* OathDeviceManager::getDevice(const QString &deviceId)
 {
     QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
@@ -572,11 +664,10 @@ void OathDeviceManager::removeDeviceFromMemory(const QString &deviceId)
             qCDebug(OathDeviceManagerLog) << "Device" << deviceId << "not found in cache (likely disconnected)";
             wasInCache = false;
         } else {
-            // Device destructor will handle PC/SC disconnection
-            qCDebug(OathDeviceManagerLog) << "Removing YubiKeyOathDevice instance for" << deviceId << "from memory";
-
-            // Remove from map - unique_ptr destructor automatically deletes device
-            m_devices.erase(deviceId);
+            // Remove the device — erases now if no leases are in flight, otherwise
+            // defers to the last releaseDevice() (TASK-021).
+            qCDebug(OathDeviceManagerLog) << "Removing OathDevice instance for" << deviceId << "from memory";
+            requestRemoveLocked(deviceId);
             remainingDevices = static_cast<int>(m_devices.size());
             wasInCache = true;
 

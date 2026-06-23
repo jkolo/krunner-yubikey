@@ -20,6 +20,7 @@
 #include <QTimer>
 #include <QtConcurrent/QtConcurrent>
 #include <QFutureWatcher>
+#include <memory>
 #include <QDebug>
 
 namespace YubiKeyOath {
@@ -99,6 +100,23 @@ void TouchWorkflowCoordinator::startTouchWorkflow(const QString &credentialName,
     // Start asynchronous code generation via DeviceManager
     qCDebug(TouchWorkflowCoordinatorLog) << "Starting async code generation for:" << credentialName << "device:" << deviceId;
 
+    // Resolve and lease the device on the manager thread BEFORE the worker, so a
+    // hot-unplug/Forget during touch-wait cannot free the device under the worker
+    // (the worker previously called getDeviceOrFirst itself, a UAF) — TASK-021.
+    auto *resolved = m_deviceManager->getDeviceOrFirst(deviceId);
+    if (!resolved) {
+        qCWarning(TouchWorkflowCoordinatorLog) << "Device not found:" << deviceId;
+        onCodeGenerationFailed(credentialName, i18n("Failed to generate code"));
+        return;
+    }
+    auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(resolved->deviceId()));
+    if (!*lease) {
+        qCWarning(TouchWorkflowCoordinatorLog) << "Device not found (lease):" << deviceId;
+        onCodeGenerationFailed(credentialName, i18n("Failed to generate code"));
+        return;
+    }
+    OathDevice *dev = lease->get();
+
     auto *watcher = new QFutureWatcher<QString>(this);
     connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, credentialName]() {
         QString const code = watcher->result();
@@ -110,20 +128,14 @@ void TouchWorkflowCoordinator::startTouchWorkflow(const QString &credentialName,
         watcher->deleteLater();
     });
 
-    QFuture<QString> const future = QtConcurrent::run([this, deviceId, credentialName]() -> QString {
-        auto *device = m_deviceManager->getDeviceOrFirst(deviceId);
-        if (!device) {
-            qCWarning(TouchWorkflowCoordinatorLog) << "Device not found:" << deviceId;
-            return {};
-        }
-
-        auto result = device->generateCode(credentialName);
+    // The lease (captured by value) keeps the device alive for the whole worker.
+    QFuture<QString> const future = QtConcurrent::run([lease, dev, credentialName]() -> QString {
+        auto result = dev->generateCode(credentialName);
         if (result.isSuccess()) {
             return result.value();
-        } else {
-            qCWarning(TouchWorkflowCoordinatorLog) << "Code generation failed:" << result.error();
-            return {};
         }
+        qCWarning(TouchWorkflowCoordinatorLog) << "Code generation failed:" << result.error();
+        return {};
     });
     watcher->setFuture(future);
 }

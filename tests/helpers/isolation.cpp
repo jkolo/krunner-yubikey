@@ -33,6 +33,7 @@ struct Isolation {
         qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
         qputenv("PCSCLITE_CSOCK_NAME", "/nonexistent");
         qputenv("QT_QPA_PLATFORM", "offscreen");
+        qputenv("QT_FORCE_STDERR_LOGGING", "1");  // otherwise the daemon may write to the journal
         // The tests compare the texts of the program
         qputenv("LANGUAGE", "en");
         qputenv("LC_ALL", "C.UTF-8");

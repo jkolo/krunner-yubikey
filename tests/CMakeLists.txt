@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Network Test)
 include(ECMAddTests)
 
 # Tests may be written less strictly than the program
@@ -36,12 +36,18 @@ add_library(test_mocks STATIC
 )
 target_link_libraries(test_mocks PUBLIC yubikey_oath_core)
 
-# Base class for tests of the whole daemon
-add_library(daemon_test STATIC
+# Other services that the daemon uses over D-Bus
+add_library(test_fakes STATIC
+    fakes/fake_kwin.cpp
     fakes/fake_notifications.h
-    helpers/daemon_test.cpp
+    fakes/fake_wallet.h
 )
-target_link_libraries(daemon_test PUBLIC yubikey_oath_core Qt6::Test)
+target_link_libraries(test_fakes PUBLIC Qt6::DBus Qt6::Gui PRIVATE ZXing::ZXing)
+set_source_files_properties(fakes/fake_kwin.cpp PROPERTIES COMPILE_OPTIONS -fexceptions)
+
+# Base class for tests of the whole daemon
+add_library(daemon_test STATIC helpers/daemon_test.cpp)
+target_link_libraries(daemon_test PUBLIC yubikey_oath_core test_fakes Qt6::Test)
 
 ecm_add_tests(
     test_action_executor.cpp
@@ -69,7 +75,6 @@ ecm_add_tests(
     test_pcsc_worker_pool.cpp
     test_result.cpp
     test_secret_storage.cpp
-    test_secret_storage_wallet.cpp
     test_secure_logging.cpp
     test_secure_memory.cpp
     test_touch_handler.cpp
@@ -86,8 +91,46 @@ ecm_add_test(test_clipboard_manager.cpp
 ecm_add_tests(
     test_add_credential.cpp
     test_oath_dbus_service.cpp
+    test_secret_storage_wallet.cpp
     LINK_LIBRARIES test_environment daemon_test
 )
+
+# The finished daemon in a process of its own, with this module instead of pcscd
+add_library(fake_pcsc MODULE
+    fakes/fake_pcsc.cpp
+    mocks/virtual_oath_device.cpp
+    mocks/virtual_pcsc.cpp
+    mocks/virtual_yubikey.cpp
+)
+target_include_directories(fake_pcsc PRIVATE ${PCSCLITE_INCLUDE_DIRS})
+target_link_libraries(fake_pcsc PRIVATE yubikey_oath_shared)
+set_target_properties(fake_pcsc PROPERTIES CXX_VISIBILITY_PRESET default)
+
+add_library(daemon_process STATIC helpers/daemon_process.cpp)
+target_compile_definitions(daemon_process PRIVATE
+    DAEMON="$<TARGET_FILE:yubikey-oath-daemon>"
+    FAKE_PCSC="$<TARGET_FILE:fake_pcsc>"
+)
+target_link_libraries(daemon_process PUBLIC yubikey_oath_shared Qt6::Test)
+add_dependencies(daemon_process yubikey-oath-daemon fake_pcsc)
+
+ecm_add_test(test_daemon_process.cpp
+    LINK_LIBRARIES test_environment daemon_process test_fakes
+)
+
+# Checks with the real pcscd and the real KWallet. They need more than ctest can expect, see TEST_IMPLEMENTATION.md.
+add_library(fake_reader MODULE
+    manual/fake_reader.cpp
+    mocks/virtual_oath_device.cpp
+    mocks/virtual_yubikey.cpp
+)
+target_include_directories(fake_reader PRIVATE ${PCSCLITE_INCLUDE_DIRS})
+target_link_libraries(fake_reader PRIVATE yubikey_oath_shared)
+set_target_properties(fake_reader PROPERTIES CXX_VISIBILITY_PRESET default)
+add_executable(check_pcscd helpers/isolation.cpp manual/check_pcscd.cpp)
+target_link_libraries(check_pcscd PRIVATE daemon_process PkgConfig::PCSCLITE)
+add_executable(check_kwallet helpers/isolation.cpp manual/check_kwallet.cpp)
+target_link_libraries(check_kwallet PRIVATE daemon_process Qt6::Network)
 
 # Parts of the KRunner plugin and of the settings module
 ecm_add_test(test_action_manager.cpp
@@ -104,6 +147,9 @@ ecm_add_test(test_match_builder.cpp
 )
 ecm_add_test(test_proxy_unit.cpp
     LINK_LIBRARIES test_environment yubikey_dbus_client Qt6::Test
+)
+ecm_add_test(test_yubikey_proxy.cpp
+    LINK_LIBRARIES test_environment daemon_process yubikey_dbus_client
 )
 ecm_add_test(test_device_card_layout.cpp
     ../src/config/device_card_layout.cpp
@@ -125,13 +171,3 @@ target_compile_definitions(test_translations PRIVATE
     SETTINGS="$<TARGET_FILE:kcm_krunner_yubikey>"
 )
 add_dependencies(test_translations krunner_yubikey kcm_krunner_yubikey)
-
-# These start the installed daemon, which would use the real key, so they skip themselves outside of a sandbox
-add_library(test_dbus_session STATIC helpers/test_dbus_session.cpp)
-target_link_libraries(test_dbus_session PUBLIC Qt6::DBus Qt6::Test)
-ecm_add_tests(
-    test_e2e_device_lifecycle.cpp
-    test_yubikey_proxy.cpp
-    LINK_LIBRARIES test_dbus_session yubikey_dbus_client
-)
-set_tests_properties(test_e2e_device_lifecycle test_yubikey_proxy PROPERTIES RESOURCE_LOCK pcsc_daemon TIMEOUT 120)

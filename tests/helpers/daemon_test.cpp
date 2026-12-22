@@ -10,6 +10,7 @@
 #include <QDBusConnection>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QRegularExpression>
 #include <QTest>
 
 #include "daemon/oath/oath_device.h"
@@ -31,13 +32,20 @@ void DaemonTest::initTestCase()
     QVERIFY(QDBusConnection::connectToBus(m_session.busAddress(), "client").isConnected());
     m_notifications = std::make_unique<FakeNotifications>(QDBusConnection::sessionBus());
     QVERIFY(m_notifications->isRegistered());
+    m_wallet = m_session.offer<FakeWallet>();
+    QVERIFY(m_wallet);
+    m_kwin = m_session.offer<FakeKWin>();
+    QVERIFY(m_kwin);
 }
 
 void DaemonTest::init()
 {
+    QTest::failOnWarning(QRegularExpression("thread"));  // from Qt, about objects that are used in the wrong one
     VirtualPcsc::reset();
     QApplication::clipboard()->clear();
     m_notifications->clear();
+    m_wallet->clear();
+    m_kwin->setScreen({});
     OathDatabase database;
     QVERIFY(database.initialize());
     QVERIFY(!database.hasDevice(KEY_ID) || database.removeDevice(KEY_ID));
@@ -73,9 +81,13 @@ OathDevice *DaemonTest::device() const
     return service()->getDevice(KEY_ID);
 }
 
-void DaemonTest::connectKey(const QList<VirtualAccount> &accounts)
+void DaemonTest::connectKey(const QList<VirtualAccount> &accounts, const QString &password)
 {
     m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+    if (!password.isEmpty()) {
+        m_key->setPassword(password);
+        m_wallet->setPassword(QStringLiteral("yubikey_") + KEY_ID, password);
+    }
     for (const VirtualAccount &account : accounts) {
         m_key->addAccount(account);
     }

@@ -14,8 +14,10 @@
 #include <QPushButton>
 #include <QTest>
 #include <QThread>
+#include <QThreadPool>
 
 #include <algorithm>
+#include <optional>
 
 #include "daemon/oath/oath_device_manager.h"
 #include "daemon/services/oath_service.h"
@@ -33,6 +35,7 @@ const QString NAME = QStringLiteral("GitHub:user");
 const QString SECRET = QStringLiteral("JBSWY3DPEHPK3PXP");
 const QString WAITING = QStringLiteral("Waiting for device connection");
 const QStringList SAVED = {QStringLiteral("Credential 'GitHub:user' has been added successfully")};
+const QString PASSWORD = QStringLiteral("a password only for this test");
 
 // How commands of the YKOATH protocol begin
 const QByteArray PUT = QByteArray::fromHex("0001");
@@ -85,15 +88,19 @@ private Q_SLOTS:
     void testDialogWritesOnceKeyIsReady_data()
     {
         QTest::addColumn<bool>("pluggedInBeforeSubmitting");
-        QTest::newRow("offline when submitted") << false;
-        QTest::newRow("still initializing when submitted") << true;
+        QTest::addColumn<QString>("password");
+        QTest::newRow("offline when submitted") << false << QString();
+        QTest::newRow("still initializing when submitted") << true << QString();
+        QTest::newRow("offline when submitted, with password") << false << PASSWORD;
+        QTest::newRow("still initializing when submitted, with password") << true << PASSWORD;
     }
 
     /// A key that has just been plugged in cannot be written yet: its password is still being loaded
     void testDialogWritesOnceKeyIsReady()
     {
         QFETCH(const bool, pluggedInBeforeSubmitting);
-        connectKey({});
+        QFETCH(const QString, password);
+        connectKey({}, password);
         unplugKey();
         HeldAnswers accounts(CALCULATE_ALL);
         if (pluggedInBeforeSubmitting) {
@@ -280,8 +287,7 @@ private Q_SLOTS:
 
         pressEnter(dialog);
 
-        const auto *const message = dialog->findChild<KMessageWidget *>();
-        QTRY_VERIFY2(message->text().contains(QStringLiteral("already exists")), qPrintable(message->text()));
+        QTRY_VERIFY2(messageText(dialog).contains(QStringLiteral("already exists")), qPrintable(messageText(dialog)));
         QCOMPARE(writes(), 0);
 
         // The dialog stays usable: typing goes to the first field, so another name can be tried
@@ -290,6 +296,72 @@ private Q_SLOTS:
         pressEnter(dialog);
         QTRY_VERIFY(!openDialog());
         QCOMPARE(writes(), 1);
+    }
+
+    void testFillsFieldsFromQrCode()
+    {
+        connectKey({});
+        m_kwin->setScreen(FakeKWin::screenWithQrCode(
+            "otpauth://hotp/Shop:alice?secret=JBSWY3DPEHPK3PXP&issuer=Shop&digits=8&counter=5"));
+        add({}, {});
+        const AddCredentialDialog *const dialog = openDialog();
+        QVERIFY(dialog);
+
+        scanButton(dialog)->click();
+
+        QTRY_VERIFY2(messageText(dialog).contains(QStringLiteral("scanned successfully")), qPrintable(messageText(dialog)));
+        pressEnter(dialog);
+        QTRY_VERIFY(!openDialog());
+        const std::optional<VirtualAccount> account = m_key->account("Shop:alice");
+        QVERIFY(account);
+        QCOMPARE(account->type, OathType::HOTP);
+        QCOMPARE(account->digits, 8);
+        QCOMPARE(account->counter, 5U);
+    }
+
+    void testExplainsWhyThereIsNoQrCode_data()
+    {
+        QTest::addColumn<QImage>("screen");
+        QTest::addColumn<QString>("explanation");
+        QImage empty(800, 600, QImage::Format_RGBA8888_Premultiplied);
+        empty.fill(Qt::darkBlue);
+        QTest::newRow("nothing on the screen") << empty << QStringLiteral("No QR code found");
+        QTest::newRow("not allowed to see the screen") << QImage() << QStringLiteral("Screenshot capture failed");
+    }
+
+    void testExplainsWhyThereIsNoQrCode()
+    {
+        QFETCH(const QImage, screen);
+        QFETCH(const QString, explanation);
+        connectKey({});
+        m_kwin->setScreen(screen);
+        const AddCredentialDialog *const dialog = openFilledDialog();
+        QVERIFY(dialog);
+
+        scanButton(dialog)->click();
+
+        QTRY_VERIFY2(messageText(dialog).contains(explanation), qPrintable(messageText(dialog)));
+        pressEnter(dialog);
+        QTRY_VERIFY(!openDialog());
+        QCOMPARE(writes(), 1);
+    }
+
+    void testCanBeClosedDuringScan()
+    {
+        connectKey({});
+        m_kwin->setScreen(FakeKWin::screenWithQrCode("otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP"));
+        add({}, {});
+        AddCredentialDialog *const dialog = openDialog();
+        QVERIFY(dialog);
+        m_kwin->restOfPicture.lock();
+        scanButton(dialog)->click();
+
+        dialog->close();
+
+        QTRY_VERIFY(!openDialog());
+        m_kwin->restOfPicture.unlock();
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
+        QCoreApplication::processEvents();
     }
 
     void testShowsOnlyFieldsOfChosenType()
@@ -436,6 +508,11 @@ private:
         return *std::ranges::find_if(buttons, [](const QPushButton *button) {
             return button->text().contains(QStringLiteral("QR"));
         });
+    }
+
+    static QString messageText(const AddCredentialDialog *dialog)
+    {
+        return dialog->findChild<KMessageWidget *>()->text();
     }
 
     /// Which of the texts can be seen in the dialog

@@ -15,7 +15,9 @@
 
 #include <memory>
 
+#include "fakes/fake_kwin.h"
 #include "fakes/fake_notifications.h"
+#include "fakes/fake_wallet.h"
 #include "helpers/private_session.h"
 #include "mocks/virtual_yubikey.h"
 
@@ -28,8 +30,9 @@ class OathService;
 /**
  * @brief Base class for tests of the whole daemon except main()
  *
- * Each test function starts with a running daemon that knows no key yet. The daemon has a message bus of its own and
- * runs in the thread of the test, so nothing may block that thread while it waits for an answer.
+ * Each test function starts with a running daemon that knows no key yet. The daemon has a message bus of its own, with
+ * stand-ins for the parts of the desktop that it needs. It runs in the thread of the test, so nothing may block that
+ * thread while it waits for an answer.
  */
 class DaemonTest : public QObject
 {
@@ -58,8 +61,8 @@ protected:
     /// @return nullptr if the key is not plugged in
     [[nodiscard]] YubiKeyOath::Daemon::OathDevice *device() const;
 
-    /// Plugs in a new key and waits until the daemon has read these accounts
-    void connectKey(const QList<VirtualAccount> &accounts = {{.name = "GitHub:user"}});
+    /// Plugs in a new key and waits until the daemon has read these accounts. KWallet knows the password.
+    void connectKey(const QList<VirtualAccount> &accounts = {{.name = "GitHub:user"}}, const QString &password = {});
     /// Pulls the key out and waits until the daemon has noticed. It still knows the key then.
     void unplugKey();
     /// Plugs in the same key again, without waiting
@@ -80,6 +83,8 @@ protected:
 
     std::shared_ptr<VirtualYubiKey> m_key;
     std::unique_ptr<FakeNotifications> m_notifications;
+    FakeWallet *m_wallet = nullptr;
+    FakeKWin *m_kwin = nullptr;
 
 private Q_SLOTS:
     // QtTest calls these

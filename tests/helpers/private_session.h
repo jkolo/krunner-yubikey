@@ -6,10 +6,16 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDBusConnection>
 #include <QFile>
+#include <QObject>
 #include <QProcess>
 #include <QString>
 #include <QTemporaryDir>
+#include <QThread>
+
+#include <memory>
+#include <vector>
 
 /**
  * @brief A message bus for the test alone
@@ -22,6 +28,8 @@ public:
     PrivateSession() = default;
     ~PrivateSession()
     {
+        m_serviceThread.quit();
+        m_serviceThread.wait();
         m_bus.kill();
         m_bus.waitForFinished();
     }
@@ -49,7 +57,30 @@ public:
 
     [[nodiscard]] const QString &busAddress() const { return m_busAddress; }
 
+    /**
+     * @brief Offers another service on the bus
+     *
+     * Its slots are called in a thread of their own, because the daemon may block the thread of the test until it has
+     * the answer.
+     *
+     * @return The service, or nullptr if that did not work
+     */
+    template<class Service>
+    [[nodiscard]] Service *offer()
+    {
+        auto *const service = new Service;
+        m_services.emplace_back(service);
+        service->moveToThread(&m_serviceThread);
+        m_serviceThread.start();
+        QDBusConnection bus = QDBusConnection::connectToBus(m_busAddress, Service::SERVICE);
+        return bus.registerObject(Service::PATH, service, QDBusConnection::ExportAllSlots) && bus.registerService(Service::SERVICE)
+            ? service
+            : nullptr;
+    }
+
 private:
+    std::vector<std::unique_ptr<QObject>> m_services;
+    QThread m_serviceThread;
     QTemporaryDir m_directory;
     QProcess m_bus;
     QString m_busAddress;

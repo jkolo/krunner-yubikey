@@ -12,11 +12,15 @@
 #include <QDBusMessage>
 #include <QDBusPendingCall>
 #include <QDBusVariant>
+#include <QDeadlineTimer>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
+#include <QThreadPool>
 #include <QWidget>
 #include <QtEndian>
 
@@ -118,6 +122,74 @@ private Q_SLOTS:
         stopDaemon();
 
         QVERIFY(!database.requiresPassword(KEY_ID));
+    }
+
+    void testAnswersWhileKeyIsBusy_data()
+    {
+        testFinishesRequestBeforeItStops_data();
+    }
+
+    /// Only what needs the key may wait for it. The main thread does not.
+    void testAnswersWhileKeyIsBusy()
+    {
+        QFETCH(const QDBusMessage, request);
+        connectKey();
+        HeldAnswers answers;
+        call(CREDENTIAL_PATH, CREDENTIAL, "GenerateCode", {});
+        QTRY_COMPARE(answers.count(), 1);
+        QSemaphore answered;
+        const std::jthread emergencyExit([&answers, &answered] {
+            if (!answered.tryAcquire(1, 5000)) {
+                answers.release();
+            }
+        });
+
+        const QDBusPendingCall reply = QDBusConnection("client").asyncCall(request);
+
+        const QDBusPendingCall state = call(DEVICE_PATH, PROPERTIES, "Get", {DEVICE_SESSION, "State"});
+        QTRY_VERIFY(state.isFinished());
+        const int answersUntilThen = answers.count();
+        answered.release();
+        answers.release();
+        QCOMPARE(answersUntilThen, 1);
+        QTRY_VERIFY(reply.isFinished());
+        QVERIFY2(!reply.isError(), qPrintable(reply.error().message()));
+    }
+
+    /// Different every time, so it can only show that something is wrong
+    void testSurvivesUnpluggingDuringRequests()
+    {
+        connectKey();
+        VirtualPcsc::setCommandHook([] { QThread::msleep(5); });
+        const QList<QDBusMessage> requests = {
+            message(CREDENTIAL_PATH, CREDENTIAL, "GenerateCode", {}),
+            message(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {}),
+            message(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {"password"}),
+            message(DEVICE_PATH, DEVICE, "ChangePassword", {"", ""}),
+            message(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false}),
+        };
+        auto *const random = QRandomGenerator::global();
+        bool pluggedIn = true;
+
+        for (const QDeadlineTimer end(2000); !end.hasExpired();) {
+            if (random->bounded(3) == 0) {
+                pluggedIn = !pluggedIn;
+                pluggedIn ? plugInKey() : VirtualPcsc::unplug(READER);
+            } else {
+                QDBusConnection("client").asyncCall(requests.at(random->bounded(requests.size())));
+            }
+            QTest::qWait(random->bounded(30));
+        }
+
+        if (!pluggedIn) {
+            plugInKey();
+        }
+        QTRY_VERIFY(isReady());
+        const auto codes = [this] { return m_key->commands(0xA2).size(); };
+        QThreadPool::globalInstance()->waitForDone();
+        const qsizetype codesBefore = codes();
+        call(CREDENTIAL_PATH, CREDENTIAL, "GenerateCode", {});
+        QTRY_VERIFY(codes() > codesBefore);
     }
 
     void testKeyCanBeForgottenWhileItWorks_data()

@@ -179,7 +179,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 - **D-Bus objects and dialogs** can be gone when a worker finishes: capture a `QPointer` and use it in the main thread only.
 - **`OathDatabase`:** main thread only (a Qt rule for SQL connections). Workers hand their writes over with `QMetaObject::invokeMethod(m_database, …)`.
 - **`SecretStorage`:** any thread; calls wait for each other.
-- **Shutdown** (`QCoreApplication::quit()`): `OathDBusService` destroys the D-Bus objects, then `OathService`, whose destructor calls `OathDeviceManager::cleanup()`. That stops the monitor, disconnects all devices and waits for all workers, before any service that they use is destroyed. `main()` ends the process if this takes longer than 3 seconds, because `SCardCancel()` cannot interrupt a command or the wait for a transaction. SIGTERM (`systemctl stop`) ends the process without any of this.
+- **Shutdown** (`QCoreApplication::quit()`): `OathDBusService` destroys the D-Bus objects, then `OathService`, whose destructor calls `OathDeviceManager::cleanup()`. That stops the monitor, disconnects all devices and waits for all workers, before any service that they use is destroyed. `main()` ends the process if this takes longer than 3 seconds, because `SCardCancel()` cannot interrupt a command or the wait for a transaction. SIGTERM (`systemctl stop`, logout) calls `quit()`, too.
 
 ### Domain Models
 
@@ -254,9 +254,11 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 **Isolation:** every test links the object library `test_environment`. `tests/helpers/isolation.cpp` runs before `main()` and gives the test directories of its own, no screen, no message bus and no `pcscd`, and `tests/mocks/virtual_pcsc.cpp` contains its PC/SC functions. So `ctest` never touches the session, the wallet or the key of whoever runs it. A test that needs a message bus starts one with `PrivateSession` (`tests/helpers/private_session.h`).
 
-**Whole daemon in a test:** derive from `DaemonTest` (`tests/helpers/daemon_test.h`), as `test_oath_dbus_service` and `test_add_credential` do. Each test function starts with a running daemon; `connectKey({{.name = "GitHub:user"}})` plugs in an emulated key, `call()` sends D-Bus calls like a client, `m_notifications->texts()` tells what the user has seen, and `HeldAnswers` keeps back the answers of a key so that something can happen in the meantime.
+**Whole daemon in a test:** derive from `DaemonTest` (`tests/helpers/daemon_test.h`), as `test_oath_dbus_service` and `test_add_credential` do. Each test function starts with a running daemon; `connectKey({{.name = "GitHub:user"}})` plugs in an emulated key, `call()` sends D-Bus calls like a client, `m_notifications->texts()` tells what the user has seen, `m_wallet` and `m_kwin` stand in for KWallet and KWin, and `HeldAnswers` keeps back the answers of a key so that something can happen in the meantime.
 
-**Other tests:** the emulated keys themselves (`test_virtual_key`, with the bytes of RFC 4226, RFC 6238 and the specifications) · `OathDevice` with emulated keys (`test_oath_device`: codes, passwords, reset cards) · `test_oath_device_manager` (keys that come and go, busy cards, restart of `pcscd`) · services, storage, formatting and the like · the installed daemon (`test_e2e_device_lifecycle`, `test_yubikey_proxy`: only with `YUBIKEY_OATH_SANDBOX=1`, because elsewhere they would use the real key and wallet).
+**Finished daemon in a process of its own:** `DaemonProcess` (`tests/helpers/daemon_process.h`), with the module `tests/fakes/fake_pcsc.cpp` in place of `pcscd`. For start and end of the program (`test_daemon_process`) and for its clients (`test_yubikey_proxy`).
+
+**Real `pcscd` and real KWallet:** `check_pcscd` and `check_kwallet` (`tests/manual/`), also isolated from the keys and the wallet of the user. `ctest` does not run them: run them after changes to `src/daemon/pcsc/`, to `SecretStorage` or to the stand-ins.
 
 **Emulators** (`tests/mocks/`): `VirtualYubiKey` and `VirtualNitrokey` on the common base `VirtualOathDevice`. They follow the YKOATH specification and the source of the Nitrokey secrets app, calculate real codes and passwords, and split long answers. The version decides what they can do, as with real keys.
 

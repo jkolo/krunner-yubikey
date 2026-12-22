@@ -103,7 +103,7 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 └── NitrokeyOathDevice                 └── NitrokeyOathSession (LIST 0xA1 + CALCULATE 0xA2)
 ```
 
-`OathDevice` (`src/daemon/oath/oath_device.{h,cpp}`) implements all shared device ops (connect/disconnect, password ops, credential ops, `fetchCredentialsSync`, `reconnectCardHandle`) over a polymorphic `std::unique_ptr<YkOathSession> m_session`. Derived classes only supply the pure-virtual `createTempSession()` factory; the YubiKey path uses the `YkOathSession` base directly (there is no `YubiKeyOathSession`), while Nitrokey overrides it with `NitrokeyOathSession`.
+`OathDevice` (`src/daemon/oath/oath_device.{h,cpp}`) owns the card handle and implements all shared device ops (password ops, credential ops, `fetchCredentialsSync`, `reconnectCardHandle`) over a polymorphic `std::unique_ptr<YkOathSession> m_session`. Derived classes only supply the pure-virtual `createTempSession()` factory; the YubiKey path uses the `YkOathSession` base directly (there is no `YubiKeyOathSession`), while Nitrokey overrides it with `NitrokeyOathSession`.
 
 **Protocol differences:**
 
@@ -127,7 +127,8 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 | Component | Location | Role |
 |-----------|----------|------|
 | `OathRunner` | `src/krunner/oathrunner.{h,cpp}` | KRunner plugin entry; uses `OathManagerProxy` |
-| `OathDeviceManager` | `src/daemon/oath/oath_device_manager.{h,cpp}` | multi-device, PC/SC, hot-plug, brand factories, config injection |
+| `OathDeviceManager` | `src/daemon/oath/oath_device_manager.{h,cpp}` | multi-device, hot-plug, lifetime of devices (`DeviceLease`), brand factories, config injection |
+| `CardReaderMonitor` | `src/daemon/pcsc/card_reader_monitor.{h,cpp}` | thread that watches the readers; signals `cardInserted()`, `cardRemoved()`, `pcscServiceLost()` |
 | `IOathSelector` | `src/daemon/pcsc/i_oath_selector.h` | OATH-applet-select interface (DIP); implemented by `YkOathSession` |
 | `YkOathSession` | `src/daemon/oath/yk_oath_session.{h,cpp}` | OATH protocol base, PC/SC I/O, PBKDF2, configurable rate limiting. **NOT thread-safe** |
 | `OathProtocol` | `src/daemon/oath/oath_protocol.{h,cpp}` | constants, TLV parsing, APDU builders, credential parsing |
@@ -138,12 +139,14 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 
 Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), so other apps (GnuPG, ykman) can access the card between operations.
 
+**One PC/SC context for each user:** every `OathDevice` and the `CardReaderMonitor` establish their own. pcsc-lite locks a context for as long as a call that uses it lasts, also while `SCardGetStatusChange()` waits for a change or a key for a touch, so a shared context would make all other devices wait, too.
+
 - **`IOathSelector`** abstracts `selectOathApplication()` and lives in the `pcsc/` layer; `YkOathSession` (oath/ layer) implements it. This inverts the dependency so `CardTransaction` (pcsc/) never depends on the oath/ layer.
 - **`CardTransaction`** (`src/daemon/pcsc/card_transaction.{h,cpp}`): ctor does `SCardBeginTransaction()` + automatic `SELECT OATH` (via `IOathSelector`, unless `skipOathSelect=true`); dtor does `SCardEndTransaction(SCARD_LEAVE_CARD)`. Move-only; `isValid()`/`errorMessage()` report transaction/SELECT failures.
 
 **Transaction scope:** one transaction per D-Bus operation — `BeginTransaction → SELECT OATH → authenticate (if needed) → operation → EndTransaction`. Managed at the `OathDevice` level (each public method creates a `CardTransaction`); `YkOathSession`/`NitrokeyOathSession` methods are **pure protocol** (send APDUs only, no transaction management).
 
-**Touch timing:** `CardTransaction`'s CALCULATE blocks the worker thread while waiting for the user's touch (status 0x6985/0x6982). So `OathDevice::generateCode()` emits `touchRequired()` **before** calling the session's `calculateCode()`, letting the UI show the touch prompt immediately.
+**Touch timing:** `CardTransaction`'s CALCULATE blocks the worker thread while waiting for the user's touch (status 0x6985/0x6982). So `OathDevice::generateCode()` emits `touchRequired()` **before** calling the session's `calculateCode()`, letting the UI show the touch prompt immediately. Sessions have no such signal.
 
 `skipOathSelect=true` is used when a method does its own SELECT (e.g. `getExtendedDeviceInfo()` SELECTs the Management applet).
 
@@ -155,9 +158,19 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 - **`DeviceState`** (`src/shared/types/`): enum `Disconnected → Connecting → Authenticating → FetchingCredentials → Ready ↔ Error`; helpers `deviceStateToString()`, `isDeviceStateTransitional()`, `isDeviceStateReady()`; D-Bus marshaling + Qt metatype.
 - **`AsyncResult<T>`** (`src/shared/common/async_result.h`): `operationId` (UUID) + `QFuture<Result<T>>`; `void` specialization; `AsyncResult<T>::create(future)`. Standalone utility (tested by `test_async_result`); currently used narrowly (e.g. `PortalTextInput`), **not** the service-layer return type.
 - **State machine:** `OathDevice::setState()` emits D-Bus `PropertiesChanged`; transitions happen on worker threads.
-- **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` exposes sync ops (`generateCode()`, `addCredential()`, `deleteCredential()`) plus fire-and-forget `*Async()` variants (`generateCodeAsync()`, `deleteCredentialAsync()`, `copyCodeToClipboardAsync()`, `typeCodeAsync()`) that emit `codeGenerated()`/`credentialDeleted()`. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool`.
+- **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` exposes sync ops (`generateCode()`, `addCredential()`, `deleteCredential()`) plus fire-and-forget `*Async()` variants (`generateCodeAsync()`, `deleteCredentialAsync()`, `copyCodeToClipboardAsync()`, `typeCodeAsync()`) that emit `codeGenerated()`/`credentialDeleted()`. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool` or `QtConcurrent::run()`.
 - **Fire-and-forget D-Bus** (`Credential.xml`): methods `GenerateCode()` / `Delete()` are **NoReply**; results arrive via signals `CodeGenerated(string code, int64 validUntil, string error)` / `Deleted(bool success, string error)`. `OathCredentialProxy::generateCode()`/`deleteCredential()` issue these and cache codes to avoid redundant calls.
 - **KRunner filtering:** `OathRunner::match()` skips devices in transitional states and shows "X device(s) initializing" instead of stale data; only `Ready` devices contribute credentials.
+
+### Threads and Lifetime
+
+- **Devices** can disappear at any time. A worker needs a `DeviceLease` from `OathDeviceManager::acquireDevice()` for the **whole** operation. In the main thread, the pointer from `getDevice()` is only valid until control returns to an event loop, also a nested one as in `PortalTextInput`. A key that comes back gets a **new** `OathDevice` with the same ID, so compare instances, not IDs, to find out if it is still the same one.
+- **Main thread:** never waits for a card, because another application can hold it for any length of time. `OathDevice::credentials()` and the other getters do not wait for the card. What it still waits for is KWallet, which can ask the user to unlock the wallet: in `DeviceLifecycleService::listDevices()` and `forgetDevice()`, and for the restore token of `PortalTextInput`.
+- **Lock order:** `OathDevice::m_cardMutex` before `OathDeviceManager::m_devicesMutex`, never the other way round.
+- **D-Bus objects and dialogs** can be gone when a worker finishes: capture a `QPointer` and use it in the main thread only.
+- **`OathDatabase`:** main thread only (a Qt rule for SQL connections). Workers hand their writes over with `QMetaObject::invokeMethod(m_database, …)`.
+- **`SecretStorage`:** any thread; calls wait for each other.
+- **Shutdown** (`QCoreApplication::quit()`): `OathDBusService` destroys the D-Bus objects, then `OathService`, whose destructor calls `OathDeviceManager::cleanup()`. That stops the monitor, disconnects all devices and waits for all workers, before any service that they use is destroyed. `main()` ends the process if this takes longer than 3 seconds, because `SCardCancel()` cannot interrupt a command or the wait for a transaction. SIGTERM (`systemctl stop`) ends the process without any of this.
 
 ### Domain Models
 
@@ -176,16 +189,16 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ### Storage
 
-- **`OathDatabase`** (`src/daemon/storage/oath_database.{h,cpp}`): SQLite at `~/.local/share/krunner-yubikey/devices.db`; tables `devices`, `credentials` (CASCADE FK); `TransactionGuard` RAII. `CredentialCacheSearcher` does offline cache search.
+- **`OathDatabase`** (`src/daemon/storage/oath_database.{h,cpp}`): SQLite at `~/.local/share/krunner-yubikey/devices.db`; tables `devices`, `credentials` (CASCADE FK); `TransactionGuard` RAII. **Main thread only.** `CredentialCacheSearcher` does offline cache search.
 - **`SecretStorage`** (`src/daemon/storage/secret_storage.{h,cpp}`): KWallet, per-device, folder "YubiKey OATH Application"; uses `SecureMemory::SecureString`.
 
 ### Security Features
 
 - **`OathErrorCodes`** (`oath_error_codes.h`): translation-independent error constants — never compare `result.error()` against a translated string (breaks in non-English locales).
 - **`Result<T>`** (`src/shared/common/result.h`): Rust-style monad, `[[nodiscard]]` on all methods.
-- **`SecureMemory::SecureString`** (`src/daemon/utils/secure_memory.h`): `OathDevice::m_password` (declared in `oath_device.h`) wipes memory on destruction.
+- **`SecureMemory::SecureString`** (`src/daemon/utils/secure_memory.h`): `OathDevice::m_password` (declared in `oath_device.h`) wipes memory on destruction. Read it with `password()`, which returns a copy, because another thread can set a new one at any time.
 - **Configurable rate limiting** (`YkOathSession`): optional delay between APDUs (default 0). Set `PcscRateLimitMs=50` for flaky readers.
-- **Automatic PC/SC service recovery** (v2.4.0+): `CardReaderMonitor::checkAndHandlePcscServiceLoss()` detects `SCARD_E_NO_SERVICE` (0x8010001D) and emits `pcscServiceLost()` once (guarded against spam). `OathDeviceManager::handlePcscServiceLost()` then: stop monitoring → disconnect all devices → release PC/SC context → wait 500ms → re-establish context → restart monitoring → **re-enumerate devices** (critical: devices that stayed plugged in during a `pcscd` restart are otherwise missed).
+- **Automatic PC/SC service recovery** (v2.4.0+): when `pcscd` stops, `CardReaderMonitor` emits `pcscServiceLost()` once, and `OathDeviceManager` disconnects all devices. The monitor then tries to get a new context every second and emits `cardInserted()` for every card it finds, so keys that stayed plugged in are connected to again. It waits in the same way if `pcscd` does not run yet when the daemon starts.
 
 ### Input System
 
@@ -221,20 +234,22 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ## i18n & Logging
 
-- **i18n:** KDE `i18n()` NOT Qt `tr()` — `i18n("text")`, `i18n("Device %1", name)`, `i18np("1 item", "%1 items", n)`. Catalogs in `src/shared/po/` (Polish: 144/144 messages, 100%).
+- **i18n:** KDE `i18n()` NOT Qt `tr()` — `i18n("text")`, `i18n("Device %1", name)`, `i18np("1 item", "%1 items", n)`. Catalogs in `src/shared/po/`; the Polish one is complete, also for the texts in `oath_config.ui` (check it with `msgfmt -c --statistics`).
 - **Logging:** per-module Qt categories with a "Log" suffix to avoid name clashes (`OathDaemonLog`, `OathRunnerLog`, `TextInputLog`, …). Daemon categories share the `pl.jkolo.yubikey.oath.daemon.*` prefix; KRunner-process categories (`OathRunnerLog`, `MatchBuilderLog`, `ActionExecutorLog`) use `pl.jkolo.yubikey.oath.runner.*`. Filter each process independently, e.g. `QT_LOGGING_RULES="pl.jkolo.yubikey.oath.runner.*=true"`.
 
 ## Testing
 
-**Framework:** Qt Test + virtual device emulators + `dbus-run-session` isolation. 41 `test_*.cpp` files, 39 registered CTest targets (some conditional on dependencies). Coverage ~85% lines / ~87% functions (`cmake -DENABLE_COVERAGE=ON`). See `TEST_IMPLEMENTATION.md`.
+**Framework:** Qt Test + virtual device emulators + `dbus-run-session` isolation. 46 `test_*.cpp` files, 44 of them registered as CTest targets (some conditional on dependencies). Coverage ~85% lines / ~87% functions (`cmake -DENABLE_COVERAGE=ON`). See `TEST_IMPLEMENTATION.md`.
 
 **Run:** `cd build-clang-debug && ctest --output-on-failure` (single: `ctest -R test_result`). Container flow is the recommended path (see above).
 
-**Categories:** unit tests (e.g. `test_async_result` 9, `test_pcsc_worker_pool` 10) · service tests (`test_password_service`, `test_device_lifecycle_service`, `test_credential_service`) · storage tests (`test_oath_database` 17 cases, `test_secret_storage` 10 cases) · E2E (`test_e2e_device_lifecycle`, 7 cases: init + `testDeviceDetection`/`StateTransitions`/`CredentialList`/`GenerateCode`/`MultiDevice` + cleanup). D-Bus object unit tests are intentionally skipped — they are thin marshaling layers covered by the E2E test.
+**Categories:** unit tests (e.g. `test_async_result` 9, `test_pcsc_worker_pool` 10) · service tests (`test_password_service`, `test_device_lifecycle_service`, `test_credential_service`) · storage tests (`test_oath_database` 18 cases, `test_secret_storage` 10 cases) · E2E (`test_e2e_device_lifecycle`, 7 cases: init + `testDeviceDetection`/`StateTransitions`/`CredentialList`/`GenerateCode`/`MultiDevice` + cleanup) · device tests on emulated keys (`test_oath_device`, `test_oath_device_manager`: keys that come and go, busy cards, restart of `pcscd`) · D-Bus objects (`test_oath_device_object`: `AddCredential` and its dialog; `test_oath_dbus_service`: the whole daemon, mainly its shutdown); the other D-Bus methods are thin marshaling layers covered by the E2E test.
 
 **Emulators** (`tests/mocks/`): `VirtualOathDevice` base (full OATH APDU: SELECT/LIST/CALCULATE/CALCULATE_ALL/PUT/DELETE/VALIDATE/SET_CODE, PBKDF2, touch simulation; OATH AID `A0 00 00 05 27 21 01`), `VirtualYubiKey` (CALCULATE_ALL 0xA4, touch 0x6985, LIST-bug emulation), `VirtualNitrokey` (CALCULATE 0xA2, touch 0x6982, TAG_PROPERTY 0x78 as Tag-Value, TAG_SERIAL_NUMBER 0x8F in SELECT).
 
-**D-Bus isolation:** `TestDbusSession` (`tests/helpers/test_dbus_session.{h,cpp}`) — RAII bus+daemon; CMake wraps E2E in `dbus-run-session`.
+**PC/SC in tests:** `tests/mocks/virtual_pcsc.{h,cpp}` replaces the PC/SC functions with virtual readers, into which a test plugs a `VirtualOathDevice`.
+
+**D-Bus isolation:** `PrivateSession` (`tests/helpers/private_session.h`) — private bus and XDG directories for a test that runs daemon code in its own process. `TestDbusSession` (`tests/helpers/test_dbus_session.{h,cpp}`) — RAII bus+daemon; CMake wraps E2E in `dbus-run-session`.
 
 ```cpp
 TestDbusSession testBus; testBus.start();

@@ -5,6 +5,51 @@ All notable changes to KRunner YubiKey OATH Plugin will be documented in this fi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Dead "Add OATH to…" dialog and daemon crash** — since 2.6.0 the dialog was created on a PC/SC
+  worker thread, which has no event loop. It showed up late, its fields did not react, "Scan QR" and
+  "Cancel" did nothing, and the daemon crashed once that thread had expired. The dialog is created on
+  the GUI thread again; writing to the key stays in the background.
+- **"Add OATH to…" for a disconnected device** silently did nothing, although KRunner promises to wait
+  for the connection. It opens the dialog again.
+- **Pressing Enter again while a credential was being saved** crashed the daemon and wrote the
+  credential twice. The fields could still be changed at that time as well, but the changes were lost;
+  now they are locked.
+- **Closing the "Add OATH to…" dialog** now cancels the save, unless writing has already started. The
+  dialog was only hidden, so one that was waiting for a device wrote the credential as soon as the
+  device was plugged in. "Cancel" can now be clicked while the dialog is waiting, too.
+- **Existing credential silently overwritten** by a new one of the same name if the device was plugged in
+  after clicking "Add to YubiKey", if its credentials could not be read, if the period was not
+  30 seconds, or if the name was longer than the 64 bytes that a device stores. The dialog now asks the
+  device right before writing and refuses to overwrite.
+- **Password-protected device plugged in after clicking "Add to YubiKey"** was refused with
+  "Authentication required". The dialog now waits until the password has been loaded.
+- **Daemon frozen while another application used a device** — this happened while a new credential waited
+  for the device, right after it had been written, and while a code was generated after a reconnect. Now
+  nothing in the main thread waits for a device, and devices do not wait for each other any more.
+- **Crash or wrong device after a quick replug** — a device that was removed and plugged in again during an
+  operation was replaced while the operation still used it. It could also stay connected without working
+  until it was plugged in once more, because the daemon had missed that it was replaced.
+- **Device not noticed** if it was plugged in at the moment between two checks of the readers, or if `pcscd`
+  started after the daemon. Devices are also ready sooner after the daemon has started, because their
+  commands no longer wait for the thread that checks the readers.
+- **Crash or unusable device if it was plugged in while the daemon started**, because the daemon could
+  connect to it twice at the same time.
+- **Crash on shutdown** with a connected device, for example on logout from an X11 session. The daemon now
+  waits up to 3 seconds for requests that still use a device.
+- **Crashes when several things happened at once**: "Forget" while a password was being checked, a password
+  that was replaced during a request, KWallet used by two requests, and a password change that was stored
+  while the device list was read. "Forget" now also removes a password that is being saved at that moment.
+- **Stored device password not found** after KWallet had closed the wallet, until the daemon was restarted.
+- **`AddCredential` returned a path that did not exist** for the new credential's D-Bus object.
+- "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
+  "Waiting for device connection......" had twice as many dots as intended.
+- The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.
+- Polish translation: the settings window and many error messages were still in English.
+
 ## [2.6.0] - 2026-06-23
 
 Code-review round 2: correctness, thread-safety and security hardening across the daemon,

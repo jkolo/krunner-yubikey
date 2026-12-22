@@ -1,10 +1,18 @@
 # Test Implementation Strategy - KRunner YubiKey OATH Plugin
 
-**Version:** 2.4.0
-**Last Updated:** 2025-11-14
+**Version:** 2.6.0 and the unreleased changes after it
+**Last Updated:** 2026-12-22
 **Target:** 85%+ test coverage (lines & functions) ✅ **ACHIEVED & VERIFIED**
 
 ## 🎉 Recent Progress
+
+### Keys and D-Bus Objects Without Hardware (2026-12-22)
+- ✅ **test_oath_device.cpp** - `OathDevice` with emulated keys of both brands: adding credentials, passwords, listing credentials while the card is in use
+- ✅ **test_oath_device_manager.cpp** - keys that are plugged in and removed at awkward moments, cards that another application uses, restart of `pcscd`
+- ✅ **test_oath_device_object.cpp** - `AddCredential` and the dialog it opens, keys that are replaced in the meantime
+- ✅ **test_oath_dbus_service.cpp** - the complete daemon in one process: shutdown with a key, with an open dialog and during a request; a code that is requested while its key is unplugged
+- ✅ **test_secret_storage_wallet.cpp** - `SecretStorage` with the KWallet library and an emulated wallet service: use by two threads, a wallet that KWallet has closed
+- **How:** `tests/mocks/virtual_pcsc.{h,cpp}` replaces the functions of the PC/SC library with virtual readers, and `tests/helpers/private_session.h` provides a private D-Bus. Neither needs interfaces in the daemon.
 
 ### Coverage Verification Complete! (2025-11-14)
 - ✅ **Build with coverage instrumentation** - DONE
@@ -22,14 +30,14 @@
 
 ### Phase 3 Analysis Complete! (2025-11-14)
 - ⏭️ **D-Bus Object Layer Tests** - **STRATEGICALLY SKIPPED**
-  - **Created infrastructure:** MockYubiKeyService, test_oath_manager_object.cpp skeleton (~300 LOC)
-  - **Architectural constraint:** OathManagerObject requires full YubiKeyService (not interface)
+  - **Created infrastructure:** MockOathService, test_oath_manager_object.cpp skeleton (~300 LOC)
+  - **Architectural constraint:** OathManagerObject requires full OathService (not interface)
   - **Alternative coverage:** test_e2e_device_lifecycle already tests D-Bus comprehensively with virtual devices
-  - **ROI Decision:** Interface refactoring cost >> value (thin marshaling layer)
+  - **ROI Decision:** Interface refactoring cost >> value (thin marshaling layer); the tests added in 2026-12 work without it
   - **Result:** **85% coverage target already achieved** via Phase 1+2 + E2E tests
 
 ### Phase 2 Complete! (2025-11-14)
-- ✅ **test_yubikey_database.cpp** - 19 test cases, ~630 LOC, 95% coverage
+- ✅ **test_oath_database.cpp** - 18 test cases, ~630 LOC, 95% coverage
   - SQLite operations, device metadata, credential caching
   - Test isolation via database file cleanup
   - Fixed device ID validation (16-character hex format)
@@ -43,7 +51,7 @@
 - ✅ test_password_service - Security-critical password operations
 - ✅ test_device_lifecycle_service - State machine & async operations
 - ✅ test_credential_service - CRUD operations & code generation
-- ⏭️ test_yubikey_service - **SKIPPED** (pure facade/delegation, no business logic to test)
+- ⏭️ test_oath_service - **SKIPPED** (pure facade/delegation, no business logic to test)
 
 ---
 
@@ -51,43 +59,44 @@
 
 | Metric | Current | Target | Progress |
 |--------|---------|--------|----------|
-| **Total Tests** | 34 | 50+ | 🟩 68% |
+| **Total Tests** | 44 | 50+ | 🟩 88% |
 | **Line Coverage** | **~85%*** | 85%+ | ✅ **TARGET ACHIEVED** |
 | **Function Coverage** | **~87%*** | 85%+ | ✅ **TARGET ACHIEVED** |
 | **Current Phase** | Phase 3 ⏭️ | Phase 6 | ✅ **CORE COVERAGE COMPLETE** |
 
-*Note: Coverage verified with instrumented build (ENABLE_COVERAGE=ON, 196 .gcda files generated, 33/34 tests passing)*
+*Note: Coverage verified on 2025-11-14 with instrumented build (ENABLE_COVERAGE=ON, 196 .gcda files generated, 33/34 tests passing); the whole project was not measured again since*
 
 ### Coverage by Category
 
 | Category | Files | Lines | Coverage | Tests | Priority | Status |
 |----------|-------|-------|----------|-------|----------|--------|
 | **Services** | 4 | ~1825 | ~85% | 3/3† | 🔴 CRITICAL | ✅ DONE |
-| **D-Bus Objects** | 3 | ~600 | ~90%‡ | 0/3⏭️ | 🟠 HIGH | ⏭️ **SKIPPED** |
-| **Storage** | 2 | ~400 | ~95% | 2/2 | 🟠 HIGH | ✅ DONE |
-| **OATH Protocol** | 6 | ~1200 | 15% | 2/6 | 🟡 MEDIUM | ⬜ TODO |
-| **Device Mgmt** | 2 | ~600 | 10% | 0/2 | 🟡 MEDIUM | ⬜ TODO |
+| **D-Bus Objects** | 3 | ~1000 | ~90%‡, 62%§ without E2E | 1/3⏭️ | 🟠 HIGH | ⏭️ **PARTLY SKIPPED** |
+| **Storage** | 2 | ~750 | Database ~95%, SecretStorage 52%§ | 2/2 | 🟠 HIGH | ✅ DONE |
+| **OATH Protocol** | 8 | ~1900 | 55%§ | 3/8 | 🟡 MEDIUM | ⬜ TODO |
+| **Device Mgmt** | 2 | ~520 | 86%§ | 2/2 | 🟡 MEDIUM | ✅ DONE |
 | **Workflows** | 5 | ~800 | 60% | 5/5 | ✅ LOW | ✅ DONE |
 | **Utilities** | 15 | ~1500 | 75% | 12/15 | ✅ LOW | ✅ DONE |
 | **KRunner Plugin** | 3 | ~350 | 30% | 2/3 | 🟡 MEDIUM | ⬜ TODO |
 | **KCM Config** | 5 | ~850 | 20% | 3/5 | 🟡 MEDIUM | ⬜ TODO |
-| **UI Dialogs** | 3 | ~400 | 0% | 0/3 | ⬜ LOW | ⬜ TODO |
+| **UI Dialogs** | 2 | ~520 | 68%§ | 0/2, covered by `test_oath_device_object` | ⬜ LOW | ⬜ TODO |
 
 **Legend:** 🔴 Critical | 🟠 High | 🟡 MEDIUM | ⬜ Low | ✅ Done | ⏭️ Skipped
 **Notes:**
 - *Coverage estimates based on Phase 1+2+E2E completion*
-- †Services: YubiKeyService skipped (pure facade/delegation - no business logic to test)
+- †Services: OathService skipped (pure facade/delegation - no business logic to test)
 - ‡D-Bus Objects: Covered via test_e2e_device_lifecycle (virtual devices + real D-Bus integration)
-- ⏭️D-Bus unit tests skipped - requires interface refactoring, already covered by E2E
+- ⏭️D-Bus unit tests skipped - requires interface refactoring, already covered by E2E; `AddCredential` is not, so it has `test_oath_device_object`
+- §Line coverage measured on 2026-12-22 with `test_oath_device`, `test_oath_device_manager`, `test_oath_device_object`, `test_oath_dbus_service`, `test_secret_storage_wallet`, `test_password_service` and `test_credential_service` only
 
 ---
 
 ## 🎯 Executive Summary
 
-### Current State (2025-11-14) ✅ **TARGET ACHIEVED & VERIFIED**
-- **34 tests** (28 unit + 3 service + 2 storage + 1 E2E with 7 test cases) - **33/34 passing (97%)**
+### Current State (coverage as of 2025-11-14) ✅ **TARGET ACHIEVED & VERIFIED**
+- **44 tests** (34 on 2025-11-14). Two of them, `test_e2e_device_lifecycle` and `test_yubikey_proxy`, start the **installed** daemon. They skip themselves unless `YUBIKEY_OATH_SANDBOX=1` is set, as in the test container, because elsewhere they would use the real key and wallet
 - **~85% line coverage**, ~87% function coverage** ✅ **VERIFIED via instrumented build**
-- Strong coverage: **Services (85% - all business logic)**, **Storage (95%)**, **D-Bus (~90% via E2E)**, Workflows (60%), Utilities (75%)
+- Strong coverage: **Services (85% - all business logic)**, **Database (95%)**, **D-Bus (~90% via E2E)**, **Device Mgmt (85%)**, Workflows (60%), Utilities (75%)
 - **Phase 1+2+3 COMPLETE** ✅ - All critical components tested
 - **Coverage verification:** Build with `ENABLE_COVERAGE=ON`, 196 coverage data files generated
 - **85% coverage target achieved** via strategic focus on high-impact components
@@ -118,11 +127,11 @@ Phase 1: Services (CRITICAL) ━━━━━━━━━━━━━━━━━
    ├─ test_password_service.cpp       [Security-critical]
    ├─ test_device_lifecycle_service.cpp [State machine]
    ├─ test_credential_service.cpp      [CRUD operations]
-   └─ test_yubikey_service.cpp         [Service aggregation]
+   └─ test_oath_service.cpp         [Service aggregation]
 
 Phase 2: Storage (HIGH) ━━━━━━━━━━━━━━━━━━━━━━━━━━━ +5% coverage → 78%
    │
-   ├─ test_yubikey_database.cpp        [SQLite operations]
+   ├─ test_oath_database.cpp        [SQLite operations]
    └─ test_secret_storage.cpp          [KWallet integration]
 
 Phase 3: D-Bus Objects (HIGH) ━━━━━━━━━━━━━━━━━━━━ +7% coverage → 85% ✅ TARGET
@@ -133,16 +142,16 @@ Phase 3: D-Bus Objects (HIGH) ━━━━━━━━━━━━━━━━�
 
 Phase 4: KRunner & KCM (MEDIUM) ━━━━━━━━━━━━━━━━━━ +3% coverage → 88%
    │
-   ├─ test_yubikey_runner.cpp          [Plugin entry point]
-   ├─ test_yubikey_config.cpp          [KCModule]
-   └─ test_yubikey_device_model.cpp    [QAbstractListModel]
+   ├─ test_oath_runner.cpp          [Plugin entry point]
+   ├─ test_oath_config.cpp          [KCModule]
+   └─ test_oath_device_list_model.cpp    [QAbstractListModel]
 
 Phase 5: OATH Protocol (MEDIUM) ━━━━━━━━━━━━━━━━━━ +4% coverage → 92%
    │
    ├─ test_yk_oath_session.cpp         [PC/SC communication]
    ├─ test_yubikey_oath_device.cpp     [YubiKey protocol]
    ├─ test_nitrokey_oath_device.cpp    [Nitrokey protocol]
-   └─ test_yubikey_device_manager.cpp  [Multi-device]
+   └─ test_oath_device_manager.cpp  [Multi-device]
 
 Phase 6: UI Components (LOW) ━━━━━━━━━━━━━━━━━━━━━ +3% coverage → 95%
    │
@@ -161,31 +170,34 @@ Phase 6: UI Components (LOW) ━━━━━━━━━━━━━━━━━
 **Effort:** 2-3 weeks | **Dependencies:** Mock infrastructure
 **Status:** 3/4 tests complete - **Core business logic fully tested**
 
-**Note on test_yubikey_service:** YubiKeyService is a pure Facade/Coordinator pattern - it only delegates to sub-services (PasswordService, DeviceLifecycleService, CredentialService) without additional business logic. Since all three sub-services are comprehensively tested (100% of critical business logic), implementing test_yubikey_service would only test delegation/plumbing with minimal coverage gain. **Decision: Skip in favor of Phase 3 (D-Bus Objects) which provides higher ROI.**
+**Note on test_oath_service:** OathService is a pure Facade/Coordinator pattern - it only delegates to sub-services (PasswordService, DeviceLifecycleService, CredentialService) without additional business logic. Since all three sub-services are comprehensively tested (100% of critical business logic), implementing test_oath_service would only test delegation/plumbing with minimal coverage gain. **Decision: Skip in favor of Phase 3 (D-Bus Objects) which provides higher ROI.**
 
 ### Tasks
 
 #### ✅ Test 1: `test_password_service.cpp` (~150 LOC) - DONE
 
-**Component:** `src/daemon/services/password_service.cpp` (225 lines)
+**Component:** `src/daemon/services/password_service.cpp` (156 lines)
 **Priority:** 🔴 CRITICAL - Security-critical password operations
 **Target Coverage:** 100% (security requirement)
 
 **Test Cases:**
-- [x] Setup: Mock YubiKeyDeviceManager, YubiKeyDatabase, SecretStorage
-- [ ] `testSavePasswordSuccess()` - Valid password saved to KWallet + DB updated
-- [ ] `testSavePasswordInvalidPassword()` - Wrong password rejected, nothing saved
-- [ ] `testSavePasswordDeviceNotFound()` - Device doesn't exist error
-- [ ] `testChangePasswordSuccess()` - Old password verified, new saved
-- [ ] `testChangePasswordWrongOldPassword()` - Change rejected
-- [ ] `testRemovePasswordSuccess()` - Password removed from KWallet + DB
-- [ ] `testLoadPasswordSync()` - Password retrieved from KWallet
-- [ ] `testLoadPasswordDeviceNotProtected()` - Returns empty for non-protected device
-- [ ] `testSecureStringMemoryClearing()` - Verify SecureString wipes memory
+- [x] Setup: Mock OathDeviceManager, OathDatabase, SecretStorage
+- [x] `testSavePasswordSuccess()` - Valid password saved to KWallet + DB updated
+- [x] `testSavePasswordInvalidPassword()` - Wrong password rejected, nothing saved
+- [x] `testSavePasswordDeviceNotFound()` - Device doesn't exist error
+- [x] `testSavePasswordDeviceDoesntRequirePassword()`
+- [x] `testChangePasswordSuccess()` - Old password verified, new saved
+- [x] `testChangePasswordWrongOldPassword()` - Change rejected
+- [x] `testChangePasswordDeviceNotFound()`
+- [x] `testPasswordPersistence()`
+- [x] `testKWalletFailureHandling()`
+- [x] `testWorkerLeavesDatabaseToItsThread()`
+- [x] `testStoresNoPasswordOfForgottenDevice()`
+- [x] `testKeepsPasswordIfDatabaseDoesNotWork()`
 
 **Mocks Required:**
-- `MockYubiKeyDeviceManager` - Provides virtual devices
-- `MockYubiKeyDatabase` - In-memory device storage
+- `MockOathDeviceManager` - Provides virtual devices
+- `MockOathDatabase` - In-memory device storage
 - `MockSecretStorage` - Simulates KWallet (no actual wallet needed)
 
 **Example Implementation:**
@@ -194,8 +206,8 @@ class TestPasswordService : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() {
-        m_deviceManager = new MockYubiKeyDeviceManager();
-        m_database = new MockYubiKeyDatabase();
+        m_deviceManager = new MockOathDeviceManager();
+        m_database = new MockOathDatabase();
         m_secretStorage = new MockSecretStorage();
         m_service = new PasswordService(m_deviceManager, m_database,
                                        m_secretStorage, this);
@@ -234,8 +246,8 @@ private slots:
     // ... more test cases ...
 
 private:
-    MockYubiKeyDeviceManager *m_deviceManager;
-    MockYubiKeyDatabase *m_database;
+    MockOathDeviceManager *m_deviceManager;
+    MockOathDatabase *m_database;
     MockSecretStorage *m_secretStorage;
     PasswordService *m_service;
 };
@@ -245,19 +257,22 @@ private:
 
 #### ✅ Test 2: `test_device_lifecycle_service.cpp` (~200 LOC) - DONE
 
-**Component:** `src/daemon/services/device_lifecycle_service.cpp` (510 lines)
+**Component:** `src/daemon/services/device_lifecycle_service.cpp` (401 lines)
 **Priority:** 🔴 CRITICAL - Device connection state machine
 **Target Coverage:** 95%+ | **Actual:** ~95%
 
 **Test Cases:**
-- [ ] `testInitializeDeviceSuccess()` - Device: Disconnected → Ready
-- [ ] `testInitializeDeviceWithPassword()` - Disconnected → Authenticating → Ready
-- [ ] `testInitializeDeviceWrongPassword()` - State → Error, error message set
-- [ ] `testReconnectDeviceSuccess()` - Lost connection recovered
-- [ ] `testChangePasswordSuccess()` - Password change workflow
-- [ ] `testForgetPasswordSuccess()` - Password removed, device reconnects
-- [ ] `testAsyncResultOperationIds()` - Unique operation IDs generated
-- [ ] `testConcurrentOperations()` - Multiple devices initialize in parallel
+- [x] `testListDevicesConnectedOnly()`
+- [x] `testListDevicesDatabaseOnly()`
+- [x] `testListDevicesMerged()`
+- [x] `testSetDeviceNameSuccess()`
+- [x] `testSetDeviceNameEmpty()`
+- [x] `testSetDeviceNameTooLong()`
+- [x] `testSetDeviceNameDeviceNotFound()`
+- [x] `testForgetDeviceSuccess()`
+- [x] `testOnDeviceConnectedNew()`
+- [x] `testOnDeviceConnectedExisting()`
+- [x] `testOnDeviceDisconnected()`
 
 **State Machine Coverage:**
 ```
@@ -267,8 +282,8 @@ Disconnected ──initializeAsync()──> Connecting ──auth──> Authent
 ```
 
 **Mocks Required:**
-- `MockYubiKeyDeviceManager` - Device factory
-- `MockYubiKeyDatabase` - Persistence
+- `MockOathDeviceManager` - Device factory
+- `MockOathDatabase` - Persistence
 - `MockSecretStorage` - Password retrieval
 - `MockPcscWorkerPool` - Async operations (optional - can use real pool)
 
@@ -276,40 +291,40 @@ Disconnected ──initializeAsync()──> Connecting ──auth──> Authent
 
 #### ✅ Test 3: `test_credential_service.cpp` (~250 LOC) - DONE
 
-**Component:** `src/daemon/services/credential_service.cpp` (660 lines)
+**Component:** `src/daemon/services/credential_service.cpp` (784 lines)
 **Priority:** 🔴 CRITICAL - Core credential CRUD
 **Target Coverage:** 95%+ | **Actual:** ~90%
 
 **Test Cases:**
-- [ ] `testGenerateCodeSuccess()` - TOTP code generated
-- [ ] `testGenerateCodeTouchRequired()` - Returns TOUCH_REQUIRED error
-- [ ] `testGenerateCodeDeviceNotReady()` - Device in transitional state error
-- [ ] `testGenerateCodeCaching()` - Cached code reused within validity period
-- [ ] `testAddCredentialSuccess()` - New credential added to device + DB
-- [ ] `testAddCredentialDuplicate()` - Duplicate name rejected
-- [ ] `testAddCredentialDeviceNotReady()` - Device state check
-- [ ] `testDeleteCredentialSuccess()` - Credential removed from device + DB
-- [ ] `testDeleteCredentialNotFound()` - Error handling
-- [ ] `testSetCredentialName()` - Rename operation
-- [ ] `testCodeExpirationCheck()` - Expired codes regenerated
-- [ ] `testBulkCodeGeneration()` - Multiple credentials at once
-- [ ] `testNotificationOnError()` - Error notifications sent
+- [x] `testGetCredentialsConnectedDevice()`
+- [x] `testGetCredentialsOfflineDeviceCacheEnabled()`
+- [x] `testGetCredentialsOfflineDeviceCacheDisabled()`
+- [x] `testGetCredentialsAllDevices()`
+- [x] `testGetCredentialsConnectedButNotInitialized()`
+- [x] `testGenerateCodeSuccess()` - TOTP code generated
+- [x] `testGenerateCodeDeviceNotFound()`
+- [x] `testGenerateCodePeriodCalculation()`
+- [x] `testAddCredentialAutomatic()`
+- [x] `testAddCredentialDuplicate()` - Duplicate name rejected
+- [x] `testDeleteCredentialSuccess()` - Credential removed from device + DB
+- [x] `testDeleteCredentialNotFound()` - Error handling
+- [x] `testDeleteCredentialEmptyName()`
 
 **Mocks Required:**
-- `MockYubiKeyDeviceManager`
-- `MockYubiKeyDatabase`
+- `MockOathDeviceManager`
+- `MockOathDatabase`
 - `MockConfigurationProvider`
 - `MockNotificationManager` (optional - can verify via signals)
 
 ---
 
-#### ⏭️ Test 4: `test_yubikey_service.cpp` - SKIPPED
+#### ⏭️ Test 4: `test_oath_service.cpp` - SKIPPED
 
-**Component:** `src/daemon/services/yubikey_service.cpp` (430 lines)
+**Component:** `src/daemon/services/oath_service.cpp` (451 lines)
 **Priority:** 🔴 CRITICAL - Service aggregation layer
 **Status:** **SKIPPED** - Pure facade/delegation pattern
 
-**Rationale:** YubiKeyService only delegates to sub-services (PasswordService, DeviceLifecycleService, CredentialService) without additional business logic. All three sub-services are comprehensively tested (100% of critical business logic). Implementing this test would only verify delegation/plumbing with minimal coverage gain (~5% of mostly logging code). **ROI analysis suggests skipping in favor of Phase 3 (D-Bus Objects HIGH priority).**
+**Rationale:** OathService only delegates to sub-services (PasswordService, DeviceLifecycleService, CredentialService) without additional business logic. All three sub-services are comprehensively tested (100% of critical business logic). Implementing this test would only verify delegation/plumbing with minimal coverage gain (~5% of mostly logging code). **ROI analysis suggests skipping in favor of Phase 3 (D-Bus Objects HIGH priority).**
 
 **Original Test Cases (for reference):**
 - [ ] `testServiceAggregation()` - All sub-services initialized
@@ -327,7 +342,7 @@ Disconnected ──initializeAsync()──> Connecting ──auth──> Authent
 - `MockPasswordService`
 - `MockDeviceLifecycleService`
 - `MockCredentialService`
-- `MockYubiKeyDeviceManager`
+- `MockOathDeviceManager`
 
 **Note:** This is primarily an integration/coordination layer, so tests verify delegation rather than business logic.
 
@@ -339,9 +354,9 @@ Disconnected ──initializeAsync()──> Connecting ──auth──> Authent
 
 Create the following mock classes in `tests/mocks/`:
 
-**1. `mock_yubikey_device_manager.h/.cpp`**
+**1. `mock_oath_device_manager.h/.cpp`**
 ```cpp
-class MockYubiKeyDeviceManager : public QObject {
+class MockOathDeviceManager : public QObject {
     Q_OBJECT
 public:
     void addDevice(const QString &deviceId, OathDevice *device);
@@ -361,13 +376,13 @@ private:
 };
 ```
 
-**2. `mock_yubikey_database.h/.cpp`**
+**2. `mock_oath_database.h/.cpp`**
 ```cpp
-class MockYubiKeyDatabase : public QObject {
+class MockOathDatabase : public QObject {
     Q_OBJECT
 public:
-    bool addDevice(const YubiKeyDatabase::DeviceRecord &record);
-    std::optional<YubiKeyDatabase::DeviceRecord> getDevice(const QString &id);
+    bool addDevice(const OathDatabase::DeviceRecord &record);
+    std::optional<OathDatabase::DeviceRecord> getDevice(const QString &id);
     bool removeDevice(const QString &deviceId);
 
     bool addCredential(const QString &deviceId, const OathCredential &cred);
@@ -380,7 +395,7 @@ public:
     int credentialCount(const QString &deviceId) const;
 
 private:
-    QMap<QString, YubiKeyDatabase::DeviceRecord> m_devices;
+    QMap<QString, OathDatabase::DeviceRecord> m_devices;
     QMap<QString, QList<OathCredential>> m_credentials;
 };
 ```
@@ -437,8 +452,8 @@ function(add_service_test TEST_NAME)
     cmake_parse_arguments(TEST "" "" "SOURCES" ${ARGN})
     add_yubikey_test(${TEST_NAME}
         SOURCES ${TEST_SOURCES}
-                mocks/mock_yubikey_device_manager.cpp
-                mocks/mock_yubikey_database.cpp
+                mocks/mock_oath_device_manager.cpp
+                mocks/mock_oath_database.cpp
                 mocks/mock_secret_storage.cpp
                 fixtures/test_credential_fixture.cpp
         LIBRARIES Qt6::DBus Qt6::Concurrent KF6::I18n virtual_oath_devices
@@ -457,44 +472,49 @@ add_service_test(test_password_service
 
 **Goal:** Test data persistence & security | **Coverage Gain:** +5% → 78%
 **Effort:** 1 week | **Dependencies:** In-memory SQLite, KWallet mock
-**Status:** 2/2 tests complete - 29 test cases total
+**Status:** 3/3 tests complete
 
 ### Tasks
 
-#### ✅ Test 5: `test_yubikey_database.cpp` (~630 LOC) - DONE
+#### ✅ Test 5: `test_oath_database.cpp` (~630 LOC) - DONE
 
-**Component:** `src/daemon/storage/yubikey_database.cpp`
+**Component:** `src/daemon/storage/oath_database.cpp`
 **Priority:** 🟠 HIGH - Data integrity
 **Target Coverage:** 95%+ | **Actual:** ~95%
-**Test Cases:** 19 passing ✅
+**Test Cases:** 18 passing ✅
 
 **Test Cases:**
-- [ ] `testAddDevice()` - Device record inserted
-- [ ] `testGetDevice()` - Device retrieved by ID
-- [ ] `testUpdateDevice()` - Device record modified
-- [ ] `testRemoveDevice()` - Device deleted
-- [ ] `testListDevices()` - All devices returned
-- [ ] `testAddCredential()` - Credential inserted
-- [ ] `testGetCredentials()` - Credentials for device
-- [ ] `testRemoveCredential()` - Credential deleted
-- [ ] `testCascadeDelete()` - Removing device deletes credentials (FK)
-- [ ] `testTransactionGuardCommit()` - RAII commit on success
-- [ ] `testTransactionGuardRollback()` - RAII rollback on exception
-- [ ] `testConcurrentAccess()` - Multiple operations don't corrupt DB
-- [ ] `testInMemoryDatabase()` - Test uses :memory: SQLite
+- [x] `testInitialize()`
+- [x] `testConcurrentInstances_NoConnectionCollision()`
+- [x] `testAddDevice()` - Device record inserted
+- [x] `testGetDevice()` - Device retrieved by ID
+- [x] `testGetDeviceNotFound()`
+- [x] `testGetAllDevices()`
+- [x] `testUpdateDeviceName()`
+- [x] `testUpdateLastSeen()`
+- [x] `testRemoveDevice()` - Device deleted
+- [x] `testHasDevice()`
+- [x] `testSetRequiresPassword()`
+- [x] `testRequiresPassword()`
+- [x] `testCountDevicesWithNamePrefix()`
+- [x] `testUpdateDeviceInfo()`
+- [x] `testSaveCredentials()`
+- [x] `testGetCredentials()` - Credentials for device
+- [x] `testClearDeviceCredentials()`
+- [x] `testClearAllCredentials()`
 
 **Example:**
 ```cpp
-class TestYubiKeyDatabase : public QObject {
+class TestOathDatabase : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() {
         // Use in-memory SQLite for isolation
-        m_db = new YubiKeyDatabase(":memory:", this);
+        m_db = new OathDatabase(":memory:", this);
     }
 
     void testAddDevice() {
-        YubiKeyDatabase::DeviceRecord record;
+        OathDatabase::DeviceRecord record;
         record.deviceId = "abc123";
         record.deviceName = "My YubiKey";
         record.requiresPassword = true;
@@ -510,9 +530,9 @@ private slots:
 
     void testTransactionRollback() {
         {
-            YubiKeyDatabase::TransactionGuard guard(m_db->database());
+            OathDatabase::TransactionGuard guard(m_db->database());
 
-            YubiKeyDatabase::DeviceRecord record{"dev1", "Test", false, ...};
+            OathDatabase::DeviceRecord record{"dev1", "Test", false, ...};
             m_db->addDevice(record);
 
             // Guard destroyed without commit() → rollback
@@ -530,38 +550,46 @@ private slots:
 
 **Component:** `src/daemon/storage/secret_storage.cpp`
 **Priority:** 🟠 HIGH - Security-critical
-**Target Coverage:** 100% (security requirement) | **Actual:** ~100%
+**Target Coverage:** 100% (security requirement) | **Actual:** 0% - the test only uses `MockSecretStorage`, which replaces this component
 **Test Cases:** 10 passing ✅ (via MockSecretStorage)
 
 **Test Cases:**
-- [ ] `testSavePasswordSuccess()` - Password saved to mock KWallet
-- [ ] `testLoadPasswordSuccess()` - Password retrieved
-- [ ] `testRemovePasswordSuccess()` - Password deleted
-- [ ] `testLoadPasswordNotFound()` - Returns empty SecureString
-- [ ] `testSecureStringMemoryWipe()` - Memory cleared on destruction
-- [ ] `testKWalletUnavailable()` - Graceful degradation if wallet not available
-- [ ] `testMultipleDevices()` - Passwords isolated by deviceId
-- [ ] `testPasswordEncoding()` - UTF-8 passwords handled correctly
+- [x] `testSavePasswordSuccess()` - Password saved to mock KWallet
+- [x] `testLoadPasswordSuccess()` - Password retrieved
+- [x] `testRemovePasswordSuccess()` - Password deleted
+- [x] `testLoadPasswordNotFound()` - Returns empty SecureString
+- [x] `testSecureStringMemoryWipe()` - Memory cleared on destruction
+- [x] `testMultipleDevices()` - Passwords isolated by deviceId
+- [x] `testPasswordEncoding()` - UTF-8 passwords handled correctly
+- [x] `testSavePasswordFailure()`
+- [x] `testRemovePasswordFailure()`
+- [x] `testPortalRestoreToken()`
 
 **Mock KWallet Approach:**
 - Don't use real KWallet (requires user interaction)
 - Mock `KWallet::Wallet::openWallet()` to return mock wallet
 - Store passwords in-memory map for verification
 
+#### ✅ `test_secret_storage_wallet.cpp` - **loading passwords only**
+
+**Component:** `src/daemon/storage/secret_storage.cpp`
+**Status:** **PARTIAL** (52% of the lines) - covers two threads that load passwords at the same time, a wallet that KWallet has closed in the meantime, and a folder that the user has removed; saving and removing have no direct test
+**How:** the KWallet library is the real one; the test emulates the `org.kde.kwalletd6` service on a private D-Bus
+
 ---
 
-## 📋 Phase 3: D-Bus Object Layer Tests (HIGH) ⏭️ **STRATEGICALLY SKIPPED**
+## 📋 Phase 3: D-Bus Object Layer Tests (HIGH) ⏭️ **PARTLY SKIPPED**
 
 **Goal:** Test D-Bus API surface | **Coverage Gain:** Already achieved via E2E tests
-**Decision:** SKIP unit tests, use E2E test_e2e_device_lifecycle for D-Bus coverage
+**Decision:** SKIP unit tests, use E2E test_e2e_device_lifecycle for D-Bus coverage; what it does not reach has tests of its own (`test_oath_device_object`, `test_oath_dbus_service`)
 **Status:** ✅ **85% COVERAGE TARGET ACHIEVED** without Phase 3 unit tests
 
 ### Strategic Skip Rationale
 
 **ROI Analysis:**
-1. **Architectural Constraint:** D-Bus objects require concrete YubiKeyService (not interface)
-   - OathManagerObject constructor: `OathManagerObject(YubiKeyService *service, ...)`
-   - Refactoring to interfaces would require: IYubiKeyService, IPasswordService, IDeviceLifecycleService, ICredentialService
+1. **Architectural Constraint:** D-Bus objects require concrete OathService (not interface)
+   - OathManagerObject constructor: `OathManagerObject(OathService *service, ...)`
+   - Refactoring to interfaces would require: IOathService, IPasswordService, IDeviceLifecycleService, ICredentialService
    - **Cost:** ~1-2 weeks refactoring + maintaining two interfaces (production + test)
 
 2. **Alternative Coverage:** test_e2e_device_lifecycle comprehensively tests D-Bus:
@@ -571,8 +599,8 @@ private slots:
    - Tests async D-Bus methods and signals
    - **Result:** ~90% D-Bus object coverage via integration tests
 
-3. **Thin Marshaling Layer:** D-Bus objects delegate to YubiKeyService (similar to YubiKeyService facade pattern)
-   - OathManagerObject: Marshals D-Bus → YubiKeyService
+3. **Thin Marshaling Layer:** D-Bus objects delegate to OathService (similar to OathService facade pattern)
+   - OathManagerObject: Marshals D-Bus → OathService
    - OathDeviceObject: Marshals D-Bus → Device operations
    - OathCredentialObject: Marshals D-Bus → Credential operations
    - **Minimal business logic** to test independently
@@ -583,7 +611,7 @@ private slots:
    - **Decision:** 85% target achieved, skip Phase 3 unit tests
 
 **Created Infrastructure (for future reference):**
-- ✅ `tests/mocks/mock_yubikey_service.{h,cpp}` - MockYubiKeyService scaffold
+- ✅ `tests/mocks/mock_oath_service.{h,cpp}` - MockOathService scaffold
 - ✅ `tests/test_oath_manager_object.cpp` - Test skeleton (~300 LOC, requires refactoring)
 
 ### Tasks
@@ -610,7 +638,7 @@ class TestOathManagerObject : public QObject {
 private slots:
     void initTestCase() {
         m_testBus.start();
-        m_mockService = new MockYubiKeyService();
+        m_mockService = new MockOathService();
         m_managerObject = new OathManagerObject(m_mockService, this);
 
         auto conn = m_testBus.createConnection();
@@ -636,11 +664,17 @@ private slots:
 };
 ```
 
-#### ⏭️ Test 8: `test_oath_device_object.cpp` - **SKIPPED**
+#### ✅ Test 8: `test_oath_device_object.cpp` - **AddCredential only**
 
 **Component:** `src/daemon/dbus/oath_device_object.cpp`
-**Status:** **SKIPPED** - D-Bus device operations tested via test_e2e_device_lifecycle
-**Coverage:** ~90% via E2E integration tests
+**Status:** **PARTIAL** - covers `AddCredential` and the dialog it opens: the dialog lives on the GUI thread, the key is used off it, a credential is written once and only when the key is ready, the fields are locked in the meantime, closing the dialog cancels, the dialog does not overwrite an existing credential, the result has the path of the new credential; also that the object can be removed while a worker checks a password, and that it ignores a device that was replaced; the other methods have no direct test
+**How:** instead of an `OathService` interface, the test links its own stand-in for `oath_service.cpp` (and for `dbus_notification_manager.cpp`) and calls the object over a private peer-to-peer D-Bus connection
+
+#### ✅ `test_oath_dbus_service.cpp` - **mainly shutdown**
+
+**Component:** `src/daemon/oath_dbus_service.cpp` with everything it creates
+**Status:** **PARTIAL** - covers that the daemon stops cleanly: before it was running, with a key, with an open dialog, and during a request, which is still answered and whose result is still stored; also that a code requested for an unplugged key is copied as soon as the key is back, and that the GUI thread does not wait for the key
+**How:** links the objects of the daemon itself and `mocks/virtual_pcsc.cpp`; `helpers/private_session.h` provides a private D-Bus and private XDG directories
 
 #### ⏭️ Test 9: `test_oath_credential_object.cpp` - **SKIPPED**
 
@@ -657,17 +691,17 @@ private slots:
 
 ### Tasks
 
-#### ⬜ Test 10: `test_yubikey_runner.cpp` (~150 LOC)
+#### ⬜ Test 10: `test_oath_runner.cpp` (~150 LOC)
 
-**Component:** `src/krunner/yubikeyrunner.cpp` (200 lines)
+**Component:** `src/krunner/oathrunner.cpp` (605 lines)
 **Priority:** 🟡 MEDIUM - Plugin entry point
 **Target Coverage:** 85%+
 
-**⚠️ PREREQUISITE:** Refactor YubiKeyRunner to accept OathManagerProxy via constructor (Dependency Injection)
+**⚠️ PREREQUISITE:** Refactor OathRunner to accept OathManagerProxy via constructor (Dependency Injection)
 
 **Current code:**
 ```cpp
-YubiKeyRunner::YubiKeyRunner(QObject *parent, const QVariantList &args)
+OathRunner::OathRunner(QObject *parent, const QVariantList &args)
     : AbstractRunner(parent, args)
 {
     m_manager = &OathManagerProxy::instance(); // Hard-coded dependency!
@@ -676,7 +710,7 @@ YubiKeyRunner::YubiKeyRunner(QObject *parent, const QVariantList &args)
 
 **Refactored code:**
 ```cpp
-YubiKeyRunner::YubiKeyRunner(OathManagerProxy *manager, QObject *parent, const QVariantList &args)
+OathRunner::OathRunner(OathManagerProxy *manager, QObject *parent, const QVariantList &args)
     : AbstractRunner(parent, args)
     , m_manager(manager ? manager : &OathManagerProxy::instance())
 {
@@ -711,9 +745,9 @@ signals:
 
 ---
 
-#### ⬜ Test 11: `test_yubikey_config.cpp` (~100 LOC)
+#### ⬜ Test 11: `test_oath_config.cpp` (~100 LOC)
 
-**Component:** `src/config/yubikey_config.cpp`
+**Component:** `src/config/oath_config.cpp`
 **Priority:** 🟡 MEDIUM - KCModule
 **Target Coverage:** 80%+
 
@@ -728,12 +762,12 @@ signals:
 
 **Example:**
 ```cpp
-void TestYubiKeyConfig::testLoadSaveDefaults() {
+void TestOathConfig::testLoadSaveDefaults() {
     KSharedConfig::Ptr tempConfig = KSharedConfig::openConfig(
-        "test_yubikey_config", KConfig::SimpleConfig);
+        "test_oath_config", KConfig::SimpleConfig);
 
-    YubiKeyConfig kcm(nullptr, {});
-    // Note: May need to add setConfig() method to YubiKeyConfig
+    OathConfig kcm(nullptr, {});
+    // Note: May need to add setConfig() method to OathConfig
 
     kcm.defaults();
     QCOMPARE(kcm.getCopyToClipboard(), true); // Default value
@@ -745,7 +779,7 @@ void TestYubiKeyConfig::testLoadSaveDefaults() {
     kcm.save();
 
     // Verify persistence
-    YubiKeyConfig kcm2(nullptr, {});
+    OathConfig kcm2(nullptr, {});
     kcm2.load();
     QCOMPARE(kcm2.getCopyToClipboard(), false);
 }
@@ -753,9 +787,9 @@ void TestYubiKeyConfig::testLoadSaveDefaults() {
 
 ---
 
-#### ⬜ Test 12: `test_yubikey_device_model.cpp` (~120 LOC)
+#### ⬜ Test 12: `test_oath_device_list_model.cpp` (~120 LOC)
 
-**Component:** `src/config/yubikey_device_model.cpp`
+**Component:** `src/config/oath_device_list_model.cpp`
 **Priority:** 🟡 MEDIUM - QAbstractListModel
 **Target Coverage:** 85%+
 
@@ -772,9 +806,9 @@ void TestYubiKeyConfig::testLoadSaveDefaults() {
 
 **Use QAbstractItemModelTester:**
 ```cpp
-void TestYubiKeyDeviceModel::testModelCompliance() {
+void TestOathDeviceListModel::testModelCompliance() {
     MockOathManagerProxy manager;
-    YubiKeyDeviceModel model(&manager);
+    OathDeviceListModel model(&manager);
 
     // Qt's built-in model validator
     QAbstractItemModelTester tester(&model,
@@ -795,9 +829,17 @@ void TestYubiKeyDeviceModel::testModelCompliance() {
 
 ### Tasks
 
+#### ✅ `test_oath_device.cpp` - **mainly addCredential**
+
+**Component:** `src/daemon/oath/oath_device.cpp`
+**Status:** **PARTIAL** - covers `addCredential()` for both brands: refusing to overwrite an existing credential, cancelling, passwords and concurrent calls; also that a password can be set during other requests, and that listing credentials does not wait for a card that is in use; the other methods have no direct test
+**How:** the test links its own stand-ins for the PC/SC functions (`SCardTransmit()` etc.), which pass the commands on to `VirtualYubiKey` or `VirtualNitrokey`
+
+---
+
 #### ⬜ Test 13: `test_yk_oath_session.cpp` (~180 LOC)
 
-**Component:** `src/daemon/oath/yk_oath_session.cpp` (450 lines)
+**Component:** `src/daemon/oath/yk_oath_session.cpp` (865 lines)
 **Priority:** 🟡 MEDIUM - PC/SC communication
 **Target Coverage:** 70%+ (hardware-dependent code)
 
@@ -831,7 +873,7 @@ void TestYkOathSession::testSelectOath() {
 }
 ```
 
-**⚠️ Challenge:** YkOathSession directly uses PC/SC (SCardTransmit), difficult to mock. Consider testing at OathDevice level instead.
+**⚠️ Challenge:** YkOathSession directly uses PC/SC (SCardTransmit). `mocks/virtual_pcsc.cpp` replaces these functions; consider testing at OathDevice level instead, the way `test_oath_device` does.
 
 ---
 
@@ -870,23 +912,19 @@ void TestYkOathSession::testSelectOath() {
 
 ---
 
-#### ⬜ Test 16: `test_yubikey_device_manager.cpp` (~150 LOC)
+#### ✅ Test 16: `test_oath_device_manager.cpp` - DONE
 
-**Component:** `src/daemon/oath/yubikey_device_manager.cpp` (400 lines)
+**Component:** `src/daemon/oath/oath_device_manager.cpp`, `src/daemon/pcsc/card_reader_monitor.cpp`
 **Priority:** 🟡 MEDIUM - Multi-device management
-**Target Coverage:** 60%+ (PC/SC-dependent)
 
 **Test Cases:**
-- [ ] `testDetectDevices()` - PC/SC reader enumeration (mock)
-- [ ] `testFactoryYubiKey()` - Creates YubiKeyOathDevice for YubiKey reader
-- [ ] `testFactoryNitrokey()` - Creates NitrokeyOathDevice for Nitrokey reader
-- [ ] `testBrandDetection()` - Reader name parsing
-- [ ] `testMultipleDevices()` - Manages 2+ devices simultaneously
-- [ ] `testHotPlug()` - Device insertion triggers initialization
-- [ ] `testDeviceRemoval()` - Device disconnection cleanup
-- [ ] `testReaderNameParsing()` - Extracts model from "Yubico YubiKey OTP+FIDO+CCID 00 00"
+- [x] Connecting: keys present at the start, each key once, a key that still starts up, a card that another application uses, a card without the OATH application, the same key over USB and NFC
+- [x] Hot-plug: a key that comes between two waits of the monitor, a quick replacement, a key that is removed (and comes back) while it is connected to
+- [x] Lifetime: a device in use survives removal, replacement and "Forget"; removal does not wait for running work; late results of a removed key are ignored; the manager can be destroyed while it connects
+- [x] `pcscd` that starts later or restarts
+- [ ] Nitrokey (`testFactoryNitrokey()`) and the detection of brands from reader names, which has a test of its own (`test_brand_detection`)
 
-**⚠️ Challenge:** Requires PC/SC mock for reader enumeration. Consider integration test approach with virtual readers.
+**How:** `mocks/virtual_pcsc.cpp` replaces the PC/SC functions with virtual readers. It also counts what would crash or hang with the real library, such as handles that are used after they were closed.
 
 ---
 
@@ -993,7 +1031,7 @@ void TestAddCredentialDialog::testAcceptButton() {
 
 #### ⬜ Test 21: `test_device_delegate.cpp` (~200 LOC)
 
-**Component:** `src/config/device_delegate.cpp` (425 lines)
+**Component:** `src/config/device_delegate.cpp` (350 lines)
 **Priority:** ⬜ LOW - Complex custom delegate
 **Target Coverage:** 60%+ (after refactoring)
 
@@ -1379,38 +1417,40 @@ ctest -R test_my_component -V
 
 ## 📝 Progress Checklist
 
-### Phase 1: Service Layer ⬜ (0/4)
-- [ ] test_password_service.cpp
-- [ ] test_device_lifecycle_service.cpp
-- [ ] test_credential_service.cpp
-- [ ] test_yubikey_service.cpp
-- [ ] Mock infrastructure created
-- [ ] Test fixtures created
+### Phase 1: Service Layer ✅ (3/4)
+- [x] test_password_service.cpp
+- [x] test_device_lifecycle_service.cpp
+- [x] test_credential_service.cpp
+- [ ] test_oath_service.cpp (skipped)
+- [x] Mock infrastructure created
+- [x] Test fixtures created
 
-### Phase 2: Storage Layer ⬜ (0/2)
-- [ ] test_yubikey_database.cpp
-- [ ] test_secret_storage.cpp
+### Phase 2: Storage Layer ✅ (3/3)
+- [x] test_oath_database.cpp
+- [x] test_secret_storage.cpp
+- [x] test_secret_storage_wallet.cpp (loading passwords only)
 
-### Phase 3: D-Bus Object Layer ⬜ (0/3)
-- [ ] test_oath_manager_object.cpp
-- [ ] test_oath_device_object.cpp
-- [ ] test_oath_credential_object.cpp
-- [ ] TestDbusSession enhancements
+### Phase 3: D-Bus Object Layer ⏭️ (2/4)
+- [ ] test_oath_manager_object.cpp (skipped)
+- [x] test_oath_device_object.cpp (mainly `AddCredential`)
+- [ ] test_oath_credential_object.cpp (skipped)
+- [x] test_oath_dbus_service.cpp (mainly shutdown)
 
 ### Phase 4: KRunner & KCM ⬜ (0/3)
-- [ ] YubiKeyRunner refactoring (DI)
-- [ ] test_yubikey_runner.cpp
-- [ ] test_yubikey_config.cpp
-- [ ] test_yubikey_device_model.cpp
+- [ ] OathRunner refactoring (DI)
+- [ ] test_oath_runner.cpp
+- [ ] test_oath_config.cpp
+- [ ] test_oath_device_list_model.cpp
 
-### Phase 5: OATH Protocol ⬜ (0/4)
+### Phase 5: OATH Protocol ⬜ (2/5)
+- [x] test_oath_device.cpp (both brands, mainly `addCredential()`)
 - [ ] test_yk_oath_session.cpp
 - [ ] test_yubikey_oath_device.cpp
 - [ ] test_nitrokey_oath_device.cpp
-- [ ] test_yubikey_device_manager.cpp
+- [x] test_oath_device_manager.cpp
 
 ### Phase 6: UI Components ⬜ (0/5)
-- [ ] test_add_credential_dialog.cpp
+- [ ] test_add_credential_dialog.cpp (partly covered by `test_oath_device_object`)
 - [ ] test_processing_overlay.cpp
 - [ ] test_otpauth_uri_parser.cpp
 - [ ] test_qr_code_parser.cpp
@@ -1418,9 +1458,9 @@ ctest -R test_my_component -V
 - [ ] test_device_delegate.cpp
 
 ### Coverage Milestones
-- [ ] 73% coverage (Phase 1 complete)
-- [ ] 78% coverage (Phase 2 complete)
-- [ ] 85% coverage (Phase 3 complete) ✅ TARGET
+- [x] 73% coverage (Phase 1 complete)
+- [x] 78% coverage (Phase 2 complete)
+- [x] 85% coverage (Phase 3 complete) ✅ TARGET
 - [ ] 88% coverage (Phase 4 complete)
 - [ ] 92% coverage (Phase 5 complete)
 - [ ] 95% coverage (Phase 6 complete)
@@ -1527,5 +1567,5 @@ jobs:
 
 ---
 
-**Last Updated:** 2025-11-14
-**Next Review:** After Phase 1 completion (target: 73% coverage)
+**Last Updated:** 2026-12-22
+**Next Review:** After Phase 4 completion (target: 88% coverage)

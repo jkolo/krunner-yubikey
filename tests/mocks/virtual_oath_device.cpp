@@ -4,283 +4,232 @@
  */
 
 #include "virtual_oath_device.h"
-#include <QDateTime>
+
+#include <QCryptographicHash>
 #include <QMessageAuthenticationCode>
+#include <QtEndian>
 
-void VirtualOathDevice::setPassword(const QString& password)
+#include <algorithm>
+#include <array>
+#include <utility>
+
+using namespace YubiKeyOath::Shared;
+
+namespace {
+
+quint8 byteAt(const QByteArray &data, qsizetype index)
 {
-    if (password.isEmpty()) {
-        m_passwordKey.clear();
-        m_authenticated = true; // No password = always authenticated
-        return;
-    }
-
-    // Generate random salt (8 bytes)
-    QByteArray salt = QByteArray::fromHex("0102030405060708"); // Mock salt for testing
-
-    // Derive key using PBKDF2
-    m_passwordKey = derivePasswordKey(password, salt);
-    m_authenticated = false;
+    return static_cast<quint8>(data.at(index));
 }
 
-void VirtualOathDevice::addCredential(const OathCredential& cred)
+QCryptographicHash::Algorithm hashFunction(OathAlgorithm algorithm)
 {
-    QString fullName = cred.originalName;
-    m_credentials[fullName] = cred;
+    switch (algorithm) {
+    case OathAlgorithm::SHA256:
+        return QCryptographicHash::Sha256;
+    case OathAlgorithm::SHA512:
+        return QCryptographicHash::Sha512;
+    case OathAlgorithm::SHA1:
+        break;
+    }
+    return QCryptographicHash::Sha1;
 }
 
-void VirtualOathDevice::removeCredential(const QString& name)
+} // namespace
+
+QByteArray VirtualOathDevice::processApdu(const QByteArray &apdu)
 {
-    m_credentials.remove(name);
-}
-
-QList<OathCredential> VirtualOathDevice::credentials() const
-{
-    return m_credentials.values();
-}
-
-bool VirtualOathDevice::hasCredential(const QString& name) const
-{
-    return m_credentials.contains(name);
-}
-
-QByteArray VirtualOathDevice::handlePut(const QByteArray& apdu)
-{
-    // Check authentication
-    if (!m_passwordKey.isEmpty() && !m_authenticated) {
-        return createErrorResponse(OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED);
+    const QMutexLocker oneAtATime(&m_executing);
+    {
+        const QMutexLocker locker(&m_mutex);
+        m_commands.append(apdu);
     }
 
-    // Parse APDU data (skip CLA, INS, P1, P2, Lc)
-    if (apdu.size() < 6) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    // CLA INS P1 P2 [length data] [length of the longest answer], where 0 stands for 256 bytes
+    if (apdu.size() < 4) {
+        return statusWord(0x6700);
     }
-
-    QByteArray data = apdu.mid(5);
-
-    // Parse TAG_NAME
-    QByteArray nameBytes = OathProtocol::findTlvTag(data, OathProtocol::TAG_NAME);
-    if (nameBytes.isEmpty()) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    if (byteAt(apdu, 0) != 0x00) {
+        return statusWord(0x6E00);
     }
-    QString name = QString::fromUtf8(nameBytes);
-
-    // Parse TAG_KEY (secret)
-    QByteArray keyTag = OathProtocol::findTlvTag(data, OathProtocol::TAG_KEY);
-    if (keyTag.size() < 2) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    quint8 typeAndAlgo = static_cast<quint8>(keyTag[0]);
-    quint8 digits = static_cast<quint8>(keyTag[1]);
-    QByteArray secret = keyTag.mid(2);
-
-    // Determine type
-    OathType type = (typeAndAlgo & 0x20) ? OathType::TOTP : OathType::HOTP;
-    OathAlgorithm algorithm = static_cast<OathAlgorithm>(typeAndAlgo & 0x0F);
-
-    // Parse TAG_PROPERTY (optional - touch required)
-    QByteArray propertyTag = OathProtocol::findTlvTag(data, OathProtocol::TAG_PROPERTY);
-    bool touch = !propertyTag.isEmpty() && (static_cast<quint8>(propertyTag[0]) & 0x02);
-
-    // Create credential
-    OathCredential cred;
-    cred.originalName = name;
-    cred.type = type;
-    cred.algorithm = algorithm;
-    cred.digits = digits;
-    cred.requiresTouch = touch;
-    cred.period = 30; // Default TOTP period
-
-    // Store credential
-    addCredential(cred);
-
-    return createSuccessResponse();
-}
-
-QByteArray VirtualOathDevice::handleDelete(const QByteArray& apdu)
-{
-    // Check authentication
-    if (!m_passwordKey.isEmpty() && !m_authenticated) {
-        return createErrorResponse(OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED);
-    }
-
-    // Parse credential name
-    if (apdu.size() < 6) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    QByteArray data = apdu.mid(5);
-    QByteArray nameBytes = OathProtocol::findTlvTag(data, OathProtocol::TAG_NAME);
-    if (nameBytes.isEmpty()) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    QString name = QString::fromUtf8(nameBytes);
-
-    // Check if credential exists
-    if (!hasCredential(name)) {
-        return createErrorResponse(OathProtocol::SW_NO_SUCH_OBJECT);
-    }
-
-    // Remove credential
-    removeCredential(name);
-
-    return createSuccessResponse();
-}
-
-QByteArray VirtualOathDevice::handleValidate(const QByteArray& apdu)
-{
-    // Parse challenge and response from client
-    if (apdu.size() < 6) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    QByteArray data = apdu.mid(5);
-    QByteArray challenge = OathProtocol::findTlvTag(data, OathProtocol::TAG_CHALLENGE);
-    QByteArray clientResponse = OathProtocol::findTlvTag(data, OathProtocol::TAG_RESPONSE);
-
-    if (challenge.isEmpty() || clientResponse.isEmpty()) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    // Calculate expected response: HMAC-SHA1(password_key, challenge)
-    QByteArray expectedResponse = QMessageAuthenticationCode::hash(
-        challenge,
-        m_passwordKey,
-        QCryptographicHash::Sha1
-    );
-
-    // Verify client response
-    if (clientResponse != expectedResponse) {
-        m_authenticated = false;
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    // Authentication successful
-    m_authenticated = true;
-
-    // Generate server challenge and response
-    QByteArray serverChallenge = QByteArray::fromHex("AABBCCDDEEFF0011");
-    QByteArray serverResponse = QMessageAuthenticationCode::hash(
-        serverChallenge,
-        m_passwordKey,
-        QCryptographicHash::Sha1
-    );
-
-    // Build response
-    QByteArray response;
-    response.append(static_cast<char>(OathProtocol::TAG_RESPONSE));
-    response.append(static_cast<char>(serverResponse.size()));
-    response.append(serverResponse);
-
-    return createSuccessResponse(response);
-}
-
-QByteArray VirtualOathDevice::handleSetCode(const QByteArray& apdu)
-{
-    // Parse new password
-    if (apdu.size() < 6) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    QByteArray data = apdu.mid(5);
-    QByteArray newKeyTag = OathProtocol::findTlvTag(data, OathProtocol::TAG_KEY);
-
-    if (newKeyTag.size() < 16) { // PBKDF2 derived key should be >= 16 bytes
-        // Empty = remove password
-        if (newKeyTag.isEmpty()) {
-            m_passwordKey.clear();
-            m_authenticated = true;
-            return createSuccessResponse();
+    Command command{.instruction = byteAt(apdu, 1), .p1 = byteAt(apdu, 2), .p2 = byteAt(apdu, 3)};
+    qsizetype end = 4;
+    if (apdu.size() > 5) {
+        const qsizetype length = byteAt(apdu, 4);
+        end += 1 + length;
+        if (length == 0 || apdu.size() < end) {
+            return statusWord(0x6700);
         }
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+        command.data = apdu.mid(5, length);
     }
-
-    // Set new password key
-    m_passwordKey = newKeyTag;
-    m_authenticated = true; // Auto-authenticate after password change
-
-    return createSuccessResponse();
+    if (apdu.size() > end + 1) {
+        return statusWord(0x6700);
+    }
+    if (apdu.size() == end + 1) {
+        command.expected = apdu.back() == 0 ? 256 : byteAt(apdu, end);
+    }
+    return execute(command);
 }
 
-QString VirtualOathDevice::calculateTotpCode(const OathCredential& cred, quint64 timestamp) const
+void VirtualOathDevice::reset()
 {
-    // TOTP counter = timestamp / period
-    quint64 counter = timestamp / cred.period;
-
-    // Convert counter to big-endian bytes
-    QByteArray counterBytes(8, 0);
-    qToBigEndian(counter, counterBytes.data());
-
-    // Mock secret (in real tests, this would come from PUT command)
-    // For now, use credential name hash as seed
-    QByteArray secret = QCryptographicHash::hash(cred.originalName.toUtf8(), QCryptographicHash::Sha1);
-    QByteArray hmac;
-
-    switch (cred.algorithm) {
-        case OathAlgorithm::SHA1:
-            hmac = QMessageAuthenticationCode::hash(counterBytes, secret, QCryptographicHash::Sha1);
-            break;
-        case OathAlgorithm::SHA256:
-            hmac = QMessageAuthenticationCode::hash(counterBytes, secret, QCryptographicHash::Sha256);
-            break;
-        case OathAlgorithm::SHA512:
-            hmac = QMessageAuthenticationCode::hash(counterBytes, secret, QCryptographicHash::Sha512);
-            break;
-        default:
-            hmac = QMessageAuthenticationCode::hash(counterBytes, secret, QCryptographicHash::Sha1);
-    }
-
-    // Dynamic truncation (RFC 4226)
-    int offset = hmac[hmac.size() - 1] & 0x0F;
-    quint32 binary = ((hmac[offset] & 0x7F) << 24)
-                   | ((hmac[offset + 1] & 0xFF) << 16)
-                   | ((hmac[offset + 2] & 0xFF) << 8)
-                   | (hmac[offset + 3] & 0xFF);
-
-    // Generate code
-    quint32 divisor = static_cast<quint32>(std::pow(10, cred.digits));
-    quint32 code = binary % divisor;
-
-    return QString::number(code).rightJustified(cred.digits, QLatin1Char('0'));
+    const QMutexLocker locker(&m_mutex);
+    m_selected = false;
+    m_unlocked = false;
+    m_unsent.clear();
 }
 
-QString VirtualOathDevice::calculateHotpCode(const OathCredential& cred, quint64 counter) const
+void VirtualOathDevice::addAccount(const VirtualAccount &account)
 {
-    // HOTP uses the same algorithm as TOTP but with explicit counter
-    QByteArray counterBytes(8, 0);
-    qToBigEndian(counter, counterBytes.data());
-
-    // Mock secret
-    QByteArray secret = QCryptographicHash::hash(cred.originalName.toUtf8(), QCryptographicHash::Sha1);
-    QByteArray hmac = QMessageAuthenticationCode::hash(counterBytes, secret, QCryptographicHash::Sha1);
-
-    int offset = hmac[hmac.size() - 1] & 0x0F;
-    quint32 binary = ((hmac[offset] & 0x7F) << 24)
-                   | ((hmac[offset + 1] & 0xFF) << 16)
-                   | ((hmac[offset + 2] & 0xFF) << 8)
-                   | (hmac[offset + 3] & 0xFF);
-
-    quint32 divisor = static_cast<quint32>(std::pow(10, cred.digits));
-    quint32 code = binary % divisor;
-
-    return QString::number(code).rightJustified(cred.digits, QLatin1Char('0'));
+    const QMutexLocker locker(&m_mutex);
+    if (VirtualAccount *existing = find(account.name)) {
+        *existing = account;
+    } else {
+        m_accounts.append(account);
+    }
 }
 
-QByteArray VirtualOathDevice::derivePasswordKey(const QString& password, const QByteArray& salt) const
+std::optional<VirtualAccount> VirtualOathDevice::account(const QByteArray &name) const
 {
-    // PBKDF2-HMAC-SHA1 with 1000 iterations (as per OATH spec)
-    // Qt doesn't have built-in PBKDF2, so we'll use simplified version for testing
-    // In production tests, this would use proper PBKDF2 implementation
+    const QMutexLocker locker(&m_mutex);
+    const auto it = std::ranges::find(m_accounts, name, &VirtualAccount::name);
+    return it == m_accounts.end() ? std::nullopt : std::optional(*it);
+}
 
-    QByteArray passwordBytes = password.toUtf8();
-    QByteArray key = passwordBytes + salt;
+QList<QByteArray> VirtualOathDevice::commands(quint8 instruction) const
+{
+    const QMutexLocker locker(&m_mutex);
+    QList<QByteArray> found = m_commands;
+    found.removeIf([instruction](const QByteArray &apdu) {
+        return apdu.size() < 2 || byteAt(apdu, 1) != instruction;
+    });
+    return found;
+}
 
-    // Simplified key derivation (1000 iterations of HMAC-SHA1)
-    for (int i = 0; i < 1000; ++i) {
-        key = QCryptographicHash::hash(key, QCryptographicHash::Sha1);
+void VirtualOathDevice::setTouch(std::function<bool()> waitForTouch)
+{
+    const QMutexLocker locker(&m_mutex);
+    m_waitForTouch = std::move(waitForTouch);
+}
+
+std::optional<QByteArray> VirtualOathDevice::Fields::take(quint8 tag)
+{
+    if (m_rest.size() < 2 || byteAt(m_rest, 0) != tag) {
+        return std::nullopt;
     }
+    // From 128 on, the first byte says how many bytes of the length follow
+    qsizetype start = 2;
+    qsizetype length = byteAt(m_rest, 1);
+    if (length == 0x81 && m_rest.size() >= 3) {
+        start = 3;
+        length = byteAt(m_rest, 2);
+    } else if (length == 0x82 && m_rest.size() >= 4) {
+        start = 4;
+        length = byteAt(m_rest, 2) << 8 | byteAt(m_rest, 3);
+    } else if (length >= 0x80) {
+        return std::nullopt;
+    }
+    if (m_rest.size() < start + length) {
+        return std::nullopt;
+    }
+    const QByteArray value = m_rest.mid(start, length);
+    m_rest = m_rest.mid(start + length);
+    return value;
+}
 
-    return key.left(16); // Return 16 bytes
+std::optional<quint8> VirtualOathDevice::Fields::takeByte(quint8 tag)
+{
+    if (m_rest.size() < 2 || byteAt(m_rest, 0) != tag) {
+        return std::nullopt;
+    }
+    const quint8 value = byteAt(m_rest, 1);
+    m_rest = m_rest.mid(2);
+    return value;
+}
+
+QByteArray VirtualOathDevice::field(quint8 tag, const QByteArray &value)
+{
+    Q_ASSERT(value.size() < 0x80);
+    return static_cast<char>(tag) + QByteArray(1, static_cast<char>(value.size())) + value;
+}
+
+QByteArray VirtualOathDevice::versionField(const Version &version)
+{
+    const std::array numbers{static_cast<char>(version.major()), static_cast<char>(version.minor()),
+                             static_cast<char>(version.patch())};
+    return field(0x79, QByteArray(numbers.data(), numbers.size()));
+}
+
+QByteArray VirtualOathDevice::statusWord(quint16 value)
+{
+    QByteArray bytes(2, Qt::Uninitialized);
+    qToBigEndian(value, bytes.data());
+    return bytes;
+}
+
+quint8 VirtualOathDevice::typeAndAlgorithm(const VirtualAccount &account)
+{
+    return static_cast<quint8>(static_cast<int>(account.type) << 4 | static_cast<int>(account.algorithm));
+}
+
+std::optional<VirtualAccount> VirtualOathDevice::readAccount(const QByteArray &data)
+{
+    Fields fields(data);
+    const std::optional<QByteArray> name = fields.take(0x71);
+    const std::optional<QByteArray> key = fields.take(0x73);
+    const quint8 properties = fields.takeByte(0x78).value_or(0);
+    const std::optional<QByteArray> counter = fields.take(0x7A);
+    if (!name || !key || key->size() < 3 || (counter && counter->size() != 4) || !fields.atEnd()) {
+        return std::nullopt;
+    }
+    return VirtualAccount{
+        .name = *name,
+        .secret = key->mid(2),
+        .type = static_cast<OathType>(byteAt(*key, 0) >> 4),
+        .algorithm = static_cast<OathAlgorithm>(byteAt(*key, 0) & 0x0F),
+        .digits = byteAt(*key, 1),
+        .touch = (properties & 0x02) != 0,
+        .counter = counter ? qFromBigEndian<quint32>(counter->constData()) : 0,
+    };
+}
+
+QByteArray VirtualOathDevice::calculate(VirtualAccount &account, const QByteArray &challenge)
+{
+    QByteArray message = challenge;
+    if (account.type == OathType::HOTP) {
+        message.resize(8);
+        qToBigEndian<quint64>(account.counter++, message.data());
+    }
+    const QByteArray mac = QMessageAuthenticationCode::hash(message, account.secret, hashFunction(account.algorithm));
+    QByteArray bytes = mac.mid(mac.back() & 0x0F, 4);
+    bytes[0] = static_cast<char>(bytes.at(0) & 0x7F);
+    return static_cast<char>(account.digits) + bytes;
+}
+
+VirtualAccount *VirtualOathDevice::find(const QByteArray &name)
+{
+    const auto it = std::ranges::find(m_accounts, name, &VirtualAccount::name);
+    return it == m_accounts.end() ? nullptr : &*it;
+}
+
+bool VirtualOathDevice::isTouched(Locker &locker)
+{
+    const std::function<bool()> waitForTouch = m_waitForTouch;
+    if (!waitForTouch) {
+        return true;
+    }
+    locker.unlock();
+    const bool touched = waitForTouch();
+    locker.relock();
+    return touched;
+}
+
+QByteArray VirtualOathDevice::sendPart(const QByteArray &data, qsizetype limit)
+{
+    m_unsent = data.mid(limit);
+    if (m_unsent.isEmpty()) {
+        return data + statusWord(0x9000);
+    }
+    const qsizetype left = m_unsent.size() > 0xFF ? 0 : m_unsent.size();
+    return data.left(limit) + statusWord(static_cast<quint16>(0x6100 + left));
 }

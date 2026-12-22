@@ -5,157 +5,122 @@
 
 #pragma once
 
-#include "../../src/daemon/oath/oath_protocol.h"
-#include "../../src/shared/types/oath_credential.h"
-#include "../../src/shared/common/result.h"
-#include <QByteArray>
-#include <QMap>
-#include <QString>
-#include <QCryptographicHash>
-#include <QtEndian>
-#include <cmath>
+#include "shared/types/oath_credential_data.h"
+#include "shared/utils/version.h"
 
-using namespace YubiKeyOath::Daemon;
-using namespace YubiKeyOath::Shared;
+#include <QByteArray>
+#include <QList>
+#include <QMutex>
+
+#include <expected>
+#include <functional>
+#include <optional>
+
+/// An account as a key stores it
+struct VirtualAccount {
+    QByteArray name;  ///< keys know no periods: "60/GitHub:user" is nothing but a name to them
+    QByteArray secret = "12345678901234567890";  ///< the one of the examples in RFC 4226 and RFC 6238
+    YubiKeyOath::Shared::OathType type = YubiKeyOath::Shared::OathType::TOTP;
+    YubiKeyOath::Shared::OathAlgorithm algorithm = YubiKeyOath::Shared::OathAlgorithm::SHA1;
+    int digits = 6;
+    bool touch = false;
+    quint32 counter = 0;  ///< HOTP: number of the next code
+};
 
 /**
- * @brief Base class for virtual OATH device emulators
+ * @brief A key with the OATH application, as seen through a card reader
  *
- * Provides common functionality for emulating OATH devices (YubiKey, Nitrokey).
- * Derived classes implement brand-specific APDU handling and protocol quirks.
+ * Answers with the same bytes as real keys do. It was written from Yubico's specification
+ * (https://developers.yubico.com/OATH/YKOATH_Protocol.html), yubikit 5.8.0 and the source code of
+ * Nitrokey 3 (trussed-secrets-app, apdu-dispatch). It does not use the protocol code of the daemon,
+ * because then a mistake in there would be on both sides and no test could find it.
  *
- * Usage:
- * @code
- * auto device = std::make_unique<VirtualYubiKey>("12345678", Version(5,4,2));
- * device->addCredential(OathCredential("GitHub:user", "JBSWY3DPEHPK3PXP"));
- * device->setPassword("mypassword");
- *
- * QByteArray response = device->processApdu(selectApdu);
- * @endcode
+ * Can be used from any thread. Like a real key, it works on one command at a time.
  */
-class VirtualOathDevice {
+class VirtualOathDevice
+{
 public:
     virtual ~VirtualOathDevice() = default;
 
-    /**
-     * @brief Main APDU dispatcher - routes commands to appropriate handlers
-     * @param apdu Command APDU bytes
-     * @return Response APDU (data + status word)
-     */
-    QByteArray processApdu(const QByteArray& apdu) {
-        if (apdu.size() < 4) {
-            return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-        }
+    /// @return The answer including its status word
+    QByteArray processApdu(const QByteArray &apdu);
 
-        quint8 ins = static_cast<quint8>(apdu[1]);
-        quint8 p1 = static_cast<quint8>(apdu[2]);
+    /// What an application does to a card when it resets it: nothing is selected or unlocked any more
+    void reset();
 
-        // INS 0xA4 is used for both SELECT (P1=0x04) and CALCULATE_ALL (P1=0x00/0x01)
-        if (ins == 0xA4) {
-            if (p1 == 0x04) {
-                return handleSelect(apdu);
-            } else {
-                return handleCalculateAll(apdu);
-            }
-        }
+    /// Replaces an account of the same name
+    void addAccount(const VirtualAccount &account);
+    [[nodiscard]] std::optional<VirtualAccount> account(const QByteArray &name) const;
 
-        switch (ins) {
-            case OathProtocol::INS_LIST:
-                return handleList(apdu);
-            case OathProtocol::INS_CALCULATE:
-                return handleCalculate(apdu);
-            case OathProtocol::INS_PUT:
-                return handlePut(apdu);
-            case OathProtocol::INS_DELETE:
-                return handleDelete(apdu);
-            case OathProtocol::INS_VALIDATE:
-                return handleValidate(apdu);
-            case OathProtocol::INS_SET_CODE:
-                return handleSetCode(apdu);
-            default:
-                return createErrorResponse(OathProtocol::SW_INS_NOT_SUPPORTED);
-        }
-    }
+    /// @return All commands with this instruction byte that the key has received
+    [[nodiscard]] QList<QByteArray> commands(quint8 instruction) const;
 
-    // Pure virtual APDU handlers (brand-specific implementations)
-    virtual QByteArray handleSelect(const QByteArray& apdu) = 0;
-    virtual QByteArray handleList(const QByteArray& apdu) = 0;
-    virtual QByteArray handleCalculate(const QByteArray& apdu) = 0;
-    virtual QByteArray handleCalculateAll(const QByteArray& apdu) = 0;
-
-    // Common APDU handlers (shared implementation)
-    virtual QByteArray handlePut(const QByteArray& apdu);
-    virtual QByteArray handleDelete(const QByteArray& apdu);
-    virtual QByteArray handleValidate(const QByteArray& apdu);
-    virtual QByteArray handleSetCode(const QByteArray& apdu);
-
-    // State management
-    void setPassword(const QString& password);
-    void addCredential(const OathCredential& cred);
-    void removeCredential(const QString& name);
-    QList<OathCredential> credentials() const;
-    bool hasCredential(const QString& name) const;
-
-    // Configuration
-    QString deviceId() const { return m_deviceId; }
-    Version firmwareVersion() const { return m_firmwareVersion; }
-    quint32 serialNumber() const { return m_serialNumber; }
-    bool isPasswordProtected() const { return !m_passwordKey.isEmpty(); }
-    bool isAuthenticated() const { return m_authenticated; }
-    bool isSessionActive() const { return m_sessionActive; }
+    /// @param waitForTouch Called while the key blinks, returns whether it was touched in time.
+    ///                     Without it, the key is touched at once.
+    void setTouch(std::function<bool()> waitForTouch);
 
 protected:
-    /**
-     * @brief Protected constructor (only for derived classes)
-     */
-    VirtualOathDevice(QString deviceId, Version firmware, quint32 serial)
-        : m_deviceId(std::move(deviceId))
-        , m_firmwareVersion(firmware)
-        , m_serialNumber(serial)
-    {}
+    using Locker = QMutexLocker<QMutex>;
 
-    /**
-     * @brief Create error response with status word
-     */
-    QByteArray createErrorResponse(quint16 statusWord) const {
-        QByteArray response;
-        response.append(static_cast<char>((statusWord >> 8) & 0xFF));
-        response.append(static_cast<char>(statusWord & 0xFF));
-        return response;
-    }
+    struct Command {
+        quint8 instruction = 0;
+        quint8 p1 = 0;
+        quint8 p2 = 0;
+        QByteArray data = {};
+        qsizetype expected = 0;  ///< longest answer that the sender takes, 0 if it did not say
+    };
 
-    /**
-     * @brief Create success response (data + 0x9000)
-     */
-    QByteArray createSuccessResponse(const QByteArray& data = QByteArray()) const {
-        QByteArray response = data;
-        response.append(static_cast<char>(0x90));
-        response.append(static_cast<char>(0x00));
-        return response;
-    }
+    /// Data, or the status word of an error
+    using Answer = std::expected<QByteArray, quint16>;
 
-    /**
-     * @brief Calculate TOTP code for credential
-     */
-    QString calculateTotpCode(const OathCredential& cred, quint64 timestamp) const;
+    /// Reads the data of a command field by field
+    class Fields
+    {
+    public:
+        explicit Fields(const QByteArray &data) : m_rest(data) {}
 
-    /**
-     * @brief Calculate HOTP code for credential
-     */
-    QString calculateHotpCode(const OathCredential& cred, quint64 counter) const;
+        /// @return The value of the next field, unless it has another tag
+        std::optional<QByteArray> take(quint8 tag);
+        /// The same for a field without a length
+        std::optional<quint8> takeByte(quint8 tag);
+        [[nodiscard]] bool atEnd() const { return m_rest.isEmpty(); }
 
-    /**
-     * @brief Derive password key using PBKDF2
-     */
-    QByteArray derivePasswordKey(const QString& password, const QByteArray& salt) const;
+    private:
+        QByteArray m_rest;
+    };
 
-    // State
-    QString m_deviceId;
-    Version m_firmwareVersion;
-    quint32 m_serialNumber;
-    QByteArray m_passwordKey;           // PBKDF2 derived key
-    QByteArray m_lastChallenge;         // Challenge from SELECT
-    QMap<QString, OathCredential> m_credentials;
-    bool m_authenticated = false;
-    bool m_sessionActive = false;
+    /// Carries out a command. Tests can override it to disturb the key.
+    virtual QByteArray execute(const Command &command) = 0;
+
+    static QByteArray field(quint8 tag, const QByteArray &value);
+    static QByteArray versionField(const YubiKeyOath::Shared::Version &version);
+    static QByteArray statusWord(quint16 value);
+    static quint8 typeAndAlgorithm(const VirtualAccount &account);
+
+    /// Reads what PUT has to store, without checking whether the key can work with it
+    static std::optional<VirtualAccount> readAccount(const QByteArray &data);
+
+    /// The digits and four bytes of the HMAC, from which the daemon makes the code (RFC 4226, 5.3).
+    /// A HOTP account moves on to its next code.
+    static QByteArray calculate(VirtualAccount &account, const QByteArray &challenge);
+
+    /// @return Nullptr if there is no such account
+    VirtualAccount *find(const QByteArray &name);
+
+    /// Waits for a touch, during which the state of the key can be read
+    bool isTouched(Locker &locker);
+
+    /// Sends the first part of the data and keeps the rest until it is asked for
+    QByteArray sendPart(const QByteArray &data, qsizetype limit);
+
+    mutable QMutex m_mutex;  ///< protects everything below
+    QList<VirtualAccount> m_accounts;
+    bool m_selected = false;
+    bool m_unlocked = false;
+    QByteArray m_unsent;
+
+private:
+    QList<QByteArray> m_commands;
+    std::function<bool()> m_waitForTouch;
+    QMutex m_executing;  ///< locked as long as the key works on a command
 };

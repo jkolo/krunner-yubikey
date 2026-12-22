@@ -33,52 +33,15 @@ namespace {
 const QString DEVICE_ID = QStringLiteral("1234567890ABCDEF");
 const QString NAME = QStringLiteral("GitHub:user");
 
-std::unique_ptr<VirtualOathDevice> key;    ///< the key in the virtual reader
-std::atomic<int> writes = 0;               ///< PUT commands the key has received
-bool listFails = false;                    ///< makes the key unable to tell what is on it
-std::function<void()> afterList;           ///< called before the key's answer reaches the code under test
-QMutex cardInUse;                          ///< locked by a test while another application uses the card
-std::atomic<bool> waitingForCard = false;  ///< the code under test wants to use the card
+std::unique_ptr<VirtualOathDevice> key;             ///< the key in the virtual reader
+std::function<void(QByteArray &answer)> afterList;  ///< called before the code under test learns what is on the key
+QMutex cardInUse;                                   ///< locked by a test while another application uses the card
+std::atomic<bool> waitingForCard = false;           ///< the code under test wants to use the card
 
-/// An emulated key that the tests can watch and disturb
-template<typename Emulator>
-class TestKey : public Emulator
+qsizetype writes()
 {
-public:
-    TestKey() : Emulator(DEVICE_ID, Version(5, 4, 3), QStringLiteral("Virtual key")) {}
-
-    QByteArray handleList(const QByteArray &apdu) override
-    {
-        return answer(Emulator::handleList(apdu));
-    }
-
-    QByteArray handleCalculateAll(const QByteArray &apdu) override
-    {
-        return answer(Emulator::handleCalculateAll(apdu));
-    }
-
-    QByteArray handlePut(const QByteArray &apdu) override
-    {
-        ++writes;
-        return Emulator::handlePut(apdu);
-    }
-
-    /// Accepts any password: the emulators do not derive the key from it the way real devices do
-    QByteArray handleValidate(const QByteArray &) override
-    {
-        this->m_authenticated = true;
-        return this->createSuccessResponse();
-    }
-
-private:
-    QByteArray answer(const QByteArray &list)
-    {
-        if (afterList) {
-            afterList();
-        }
-        return listFails ? this->createErrorResponse(0x6F00) : list;
-    }
-};
+    return key->commands(0x01).size();
+}
 
 } // namespace
 
@@ -103,8 +66,12 @@ LONG SCardEndTransaction(SCARDHANDLE, DWORD)
 LONG SCardTransmit(SCARDHANDLE, const SCARD_IO_REQUEST *, LPCBYTE command, DWORD commandLength,
                    SCARD_IO_REQUEST *, LPBYTE response, LPDWORD responseLength)
 {
-    const QByteArray answer = key->processApdu(
-        QByteArray(reinterpret_cast<const char *>(command), static_cast<qsizetype>(commandLength)));
+    const QByteArray apdu(reinterpret_cast<const char *>(command), static_cast<qsizetype>(commandLength));
+    QByteArray answer = key->processApdu(apdu);
+    const bool isList = apdu.startsWith(QByteArray::fromHex("00a100")) || apdu.startsWith(QByteArray::fromHex("00a400"));
+    if (isList && afterList) {
+        afterList(answer);
+    }
     std::ranges::copy(answer, response);
     *responseLength = static_cast<DWORD>(answer.size());
     return SCARD_S_SUCCESS;
@@ -128,29 +95,33 @@ class TestOathDevice : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    /// Every test runs for both brands, which list their credentials with different commands
+    /// Every test runs for all kinds of keys, which list their credentials with different commands
     void initTestCase_data()
     {
         QTest::addColumn<bool>("nitrokey");
-        QTest::newRow("YubiKey") << false;
-        QTest::newRow("Nitrokey") << true;
+        QTest::addColumn<QString>("password");
+        QTest::newRow("YubiKey") << false << QString();
+        QTest::newRow("YubiKey with password") << false << QStringLiteral("too long to fit into the string object");
+        QTest::newRow("Nitrokey") << true << QString();  // knows no passwords
     }
 
     void init()
     {
         QFETCH_GLOBAL(const bool, nitrokey);
-        writes = 0;
-        listFails = false;
+        QFETCH_GLOBAL(const QString, password);
         afterList = {};
         waitingForCard = false;
         if (nitrokey) {
-            key = std::make_unique<TestKey<VirtualNitrokey>>();
+            key = std::make_unique<VirtualNitrokey>(DEVICE_ID);
             m_device = std::make_unique<NitrokeyOathDevice>(DEVICE_ID, QStringLiteral("Virtual reader"), 1,
                                                             SCARD_PROTOCOL_T1, QByteArray(), false, 0);
         } else {
-            key = std::make_unique<TestKey<VirtualYubiKey>>();
+            auto yubiKey = std::make_unique<VirtualYubiKey>(DEVICE_ID);
+            yubiKey->setPassword(password);
+            key = std::move(yubiKey);
             m_device = std::make_unique<YubiKeyOathDevice>(DEVICE_ID, QStringLiteral("Virtual reader"), 1,
-                                                           SCARD_PROTOCOL_T1, QByteArray(), false, 0);
+                                                           SCARD_PROTOCOL_T1, QByteArray(), !password.isEmpty(), 0);
+            m_device->setPassword(password);
         }
     }
 
@@ -161,72 +132,65 @@ private Q_SLOTS:
         key.reset();
     }
 
-    void testAddsNewCredential_data()
-    {
-        QTest::addColumn<QString>("password");
-        QTest::newRow("no password") << QString();
-        QTest::newRow("password") << QStringLiteral("made up for this test");
-    }
-
     void testAddsNewCredential()
     {
-        QFETCH(const QString, password);
-        key->setPassword(password);
-        m_device->setPassword(password);
-
         const Result<void> result = m_device->addCredential(credential(), OathDevice::IfExists::Refuse);
 
         QVERIFY2(result.isSuccess(), qPrintable(result.error()));
-        QVERIFY(key->hasCredential(NAME));
+        QVERIFY(key->account(NAME.toUtf8()));
     }
 
     void testRefusesToOverwrite_data()
     {
-        QTest::addColumn<QString>("nameOnKey");
+        QTest::addColumn<QByteArray>("nameOnKey");
         QTest::addColumn<QString>("newName");
-        QTest::newRow("same name") << NAME << NAME;
+        QTest::newRow("same name") << NAME.toUtf8() << NAME;
         // Devices store 64 bytes of a name, and "ż" takes two of them
-        const QString longName = QStringLiteral("x").repeated(63);
-        QTest::newRow("long name cut off") << longName + u'y' << longName + QStringLiteral("yz");
-        QTest::newRow("letter cut in half") << longName + QChar(QChar::ReplacementCharacter) << longName + u'ż';
+        const QByteArray longName = QByteArrayLiteral("x").repeated(63);
+        QTest::newRow("long name cut off") << longName + 'y' << QString::fromUtf8(longName + "yz");
+        QTest::newRow("letter cut in half") << longName + QByteArrayView("ż").first(1) << QString::fromUtf8(longName + "ż");
     }
 
     /// The device has not read the key yet here, so it must not rely on what it remembers
     void testRefusesToOverwrite()
     {
-        QFETCH(const QString, nameOnKey);
+        QFETCH(const QByteArray, nameOnKey);
         QFETCH(const QString, newName);
-        putExistingCredentialOnKey(nameOnKey);
+        key->addAccount({.name = nameOnKey});
 
         const Result<void> result = m_device->addCredential(credential(newName), OathDevice::IfExists::Refuse);
 
         QCOMPARE(result.error(), QStringLiteral("Credential with this name already exists on the YubiKey"));
-        QCOMPARE(writes.load(), 0);
+        QCOMPARE(writes(), 0);
     }
 
     void testOverwritesUnlessToldOtherwise()
     {
+        QFETCH_GLOBAL(const bool, nitrokey);
         putExistingCredentialOnKey();
 
-        QVERIFY(m_device->addCredential(credential()).isSuccess());
+        QCOMPARE(m_device->addCredential(credential()).isSuccess(), !nitrokey);  // newer Nitrokeys refuse to
 
-        QCOMPARE(writes.load(), 1);
+        QCOMPARE(writes(), 1);
     }
 
     void testWritesNothingIfExistingNamesAreUnknown()
     {
         putExistingCredentialOnKey();
-        listFails = true;
+        afterList = [](QByteArray &answer) { answer = QByteArray::fromHex("6f00"); };
 
         const Result<void> result = m_device->addCredential(credential(), OathDevice::IfExists::Refuse);
 
         QCOMPARE(result.error(), QStringLiteral("Could not check whether a credential with this name already exists"));
-        QCOMPARE(writes.load(), 0);
+        QCOMPARE(writes(), 0);
     }
 
     void testMissingPasswordIsExplained()
     {
-        key->setPassword(QStringLiteral("not known to the device"));
+        if (!m_device->hasPassword()) {
+            QSKIP("only for keys with a password");
+        }
+        m_device->setPassword(QString());
 
         const Result<void> result = m_device->addCredential(credential(), OathDevice::IfExists::Refuse);
 
@@ -236,7 +200,7 @@ private Q_SLOTS:
     void testConcurrentAddsWriteOnce()
     {
         // Give both calls the time to see that the name is free. Only one of them should get that far.
-        afterList = [asked = std::make_shared<QSemaphore>()] {
+        afterList = [asked = std::make_shared<QSemaphore>()](QByteArray &) {
             asked->release();
             asked->tryAcquire(2, 200);
         };
@@ -245,7 +209,7 @@ private Q_SLOTS:
         const QFuture<Result<void>> second = QtConcurrent::run(add);
 
         QVERIFY(first.result().isSuccess() != second.result().isSuccess());
-        QCOMPARE(writes.load(), 1);
+        QCOMPARE(writes(), 1);
     }
 
     void testCanBeCancelledWhileWaitingForCard()
@@ -261,16 +225,17 @@ private Q_SLOTS:
         otherApplication.unlock();
 
         QVERIFY(future.result().isError());
-        QCOMPARE(writes.load(), 0);
+        QCOMPARE(writes(), 0);
     }
 
     /// D-Bus requests set the password in one thread while others use it
     void testPasswordCanBeSetDuringOtherRequests()
     {
-        const QString password = QStringLiteral("a password that does not fit into the string object");
+        QFETCH_GLOBAL(const QString, password);
+        if (password.isEmpty()) {
+            QSKIP("only for keys with a password");
+        }
         putExistingCredentialOnKey();
-        key->setPassword(password);
-        m_device->setPassword(password);
         QVERIFY(!m_device->fetchCredentialsSync().isEmpty());
 
         std::atomic<bool> done = false;
@@ -322,11 +287,9 @@ private:
         return data;
     }
 
-    static void putExistingCredentialOnKey(const QString &name = NAME)
+    static void putExistingCredentialOnKey()
     {
-        OathCredential existing;
-        existing.originalName = name;
-        key->addCredential(existing);
+        key->addAccount({.name = NAME.toUtf8()});
     }
 
     std::unique_ptr<OathDevice> m_device;

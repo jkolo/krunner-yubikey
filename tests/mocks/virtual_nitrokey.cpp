@@ -4,172 +4,153 @@
  */
 
 #include "virtual_nitrokey.h"
-#include <QDateTime>
-#include <QRandomGenerator>
 
-QByteArray VirtualNitrokey::handleSelect(const QByteArray& apdu)
+#include <QtEndian>
+
+#include <utility>
+
+using namespace YubiKeyOath::Shared;
+
+namespace {
+
+constexpr quint16 WRONG_DATA = 0x6A80;
+constexpr quint16 NOT_FOUND = 0x6A82;
+constexpr quint16 NOT_TOUCHED = 0x6982;
+constexpr quint16 NOT_POSSIBLE = 0x6985;
+constexpr quint16 UNKNOWN_COMMAND = 0x6D00;
+
+} // namespace
+
+VirtualNitrokey::VirtualNitrokey(const QString &id, const Version &application, quint32 serialNumber)
+    : m_id(QByteArray::fromHex(id.toLatin1()))
+    , m_application(application)
+    , m_serialNumber(serialNumber)
 {
-    // Verify SELECT OATH applet command
-    if (apdu.size() < 12) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    // Check AID: A0 00 00 05 27 21 01 (7 bytes)
-    QByteArray expectedAid = QByteArray::fromHex("A0000005272101");
-    QByteArray receivedAid = apdu.mid(5, 7);
-
-    if (receivedAid != expectedAid) {
-        return createErrorResponse(OathProtocol::SW_NO_SUCH_OBJECT);
-    }
-
-    // Build SELECT response
-    QByteArray response;
-
-    // TAG_VERSION (0x79) - firmware version
-    response.append(static_cast<char>(OathProtocol::TAG_VERSION));
-    response.append(static_cast<char>(0x03)); // Length
-    response.append(static_cast<char>(m_firmwareVersion.major()));
-    response.append(static_cast<char>(m_firmwareVersion.minor()));
-    response.append(static_cast<char>(m_firmwareVersion.patch()));
-
-    // TAG_NAME (0x71) - device ID
-    QByteArray deviceIdBytes = QByteArray::fromHex(m_deviceId.toLatin1());
-    response.append(static_cast<char>(OathProtocol::TAG_NAME));
-    response.append(static_cast<char>(deviceIdBytes.size()));
-    response.append(deviceIdBytes);
-
-    // TAG_SERIAL_NUMBER (0x8F) - Nitrokey includes serial in SELECT (unlike YubiKey)
-    response.append(static_cast<char>(OathProtocol::TAG_SERIAL_NUMBER));
-    response.append(static_cast<char>(0x04)); // 4 bytes
-    response.append(static_cast<char>((m_serialNumber >> 24) & 0xFF));
-    response.append(static_cast<char>((m_serialNumber >> 16) & 0xFF));
-    response.append(static_cast<char>((m_serialNumber >> 8) & 0xFF));
-    response.append(static_cast<char>(m_serialNumber & 0xFF));
-
-    // TAG_CHALLENGE (0x74) - if password protected
-    if (!m_passwordKey.isEmpty()) {
-        m_lastChallenge = QByteArray::number(QRandomGenerator::global()->generate64(), 16).left(8);
-        response.append(static_cast<char>(OathProtocol::TAG_CHALLENGE));
-        response.append(static_cast<char>(m_lastChallenge.size()));
-        response.append(m_lastChallenge);
-    }
-
-    m_sessionActive = true;
-    m_authenticated = m_passwordKey.isEmpty();
-
-    return createSuccessResponse(response);
 }
 
-QByteArray VirtualNitrokey::handleList(const QByteArray& apdu)
+QByteArray VirtualNitrokey::execute(const Command &command)
 {
-    // Check session
-    if (!m_sessionActive) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    Locker locker(&m_mutex);
+    if (command.instruction == 0xC0) {
+        return m_unsent.isEmpty() ? statusWord(0x6F00) : sendPart(QByteArray(m_unsent), command.expected);
     }
-
-    // Check authentication
-    if (!m_passwordKey.isEmpty() && !m_authenticated) {
-        return createErrorResponse(OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED);
-    }
-
-    // Build LIST v1 response (includes properties byte)
-    QByteArray response;
-
-    for (const auto& cred : m_credentials) {
-        // TAG_NAME_LIST (0x72)
-        QByteArray nameBytes = cred.originalName.toUtf8();
-        response.append(static_cast<char>(OathProtocol::TAG_NAME_LIST));
-        response.append(static_cast<char>(nameBytes.size() + 2)); // +2 for type and properties bytes
-
-        // Type byte
-        quint8 typeByte = (cred.isTotp ? 0x20 : 0x10) | static_cast<quint8>(cred.algorithm);
-        response.append(static_cast<char>(typeByte));
-        response.append(nameBytes);
-
-        // Properties byte, always the last one of the entry: bit 0 = touch required
-        response.append(static_cast<char>(cred.requiresTouch ? 0x01 : 0x00));
-    }
-
-    return createSuccessResponse(response);
+    m_unsent.clear();
+    const Answer answer = answerTo(command, locker);
+    return answer ? sendPart(*answer, command.expected) : statusWord(answer.error());
 }
 
-QByteArray VirtualNitrokey::handleCalculate(const QByteArray& apdu)
+VirtualNitrokey::Answer VirtualNitrokey::answerTo(const Command &command, Locker &locker)
 {
-    // Nitrokey uses individual CALCULATE (0xA2) for each credential
-    if (apdu.size() < 6) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    if (command.instruction == 0xA4 && command.p1 == 0x04) {
+        // Whatever was selected before stays selected if there is no such application
+        if (command.data != QByteArray::fromHex("a0000005272101")) {
+            return std::unexpected(NOT_FOUND);
+        }
+        m_selected = true;
+        return select();
     }
-
-    // Check authentication
-    if (!m_passwordKey.isEmpty() && !m_authenticated) {
-        return createErrorResponse(OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED);
+    if (!m_selected) {
+        return std::unexpected(NOT_FOUND);
     }
-
-    QByteArray data = apdu.mid(5);
-
-    // Parse TAG_NAME
-    QByteArray nameBytes = OathProtocol::findTlvTag(data, OathProtocol::TAG_NAME);
-    if (nameBytes.isEmpty()) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    if (command.p1 != 0 || command.p2 != (command.instruction == 0xA2 ? 1 : 0)) {
+        return std::unexpected(UNKNOWN_COMMAND);
     }
-
-    QString name = QString::fromUtf8(nameBytes);
-
-    // Find credential
-    if (!hasCredential(name)) {
-        return createErrorResponse(OathProtocol::SW_NO_SUCH_OBJECT);
+    switch (command.instruction) {
+    case 0x01:
+        return put(command.data, locker);
+    case 0x02:
+        return remove(command.data, locker);
+    case 0xA1:
+        return list(command.data);
+    case 0xA2:
+        return calculateOne(command.data, locker);
+    case 0xA5:  // only for its own USB protocol
+        return std::unexpected(NOT_POSSIBLE);
+    default:
+        return std::unexpected(UNKNOWN_COMMAND);
     }
+}
 
-    const auto& cred = m_credentials[name];
+VirtualNitrokey::Answer VirtualNitrokey::select() const
+{
+    QByteArray serialNumber(4, Qt::Uninitialized);
+    qToBigEndian(m_serialNumber, serialNumber.data());
+    return versionField(m_application) + field(0x71, m_id) + field(0x8F, serialNumber);
+}
 
-    // Check touch requirement - Nitrokey uses 0x6982 (not 0x6985 like YubiKey)
-    if (cred.requiresTouch && m_touchPending) {
-        return createErrorResponse(OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED); // 0x6982
+VirtualNitrokey::Answer VirtualNitrokey::put(const QByteArray &data, Locker &locker)
+{
+    const std::optional<VirtualAccount> account = readAccount(data);
+    if (!account || account->algorithm < OathAlgorithm::SHA1 || account->algorithm > OathAlgorithm::SHA512) {
+        return std::unexpected(WRONG_DATA);
     }
-
-    // Parse TAG_CHALLENGE
-    QByteArray challenge = OathProtocol::findTlvTag(data, OathProtocol::TAG_CHALLENGE);
-    if (challenge.isEmpty()) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    if (account->touch && !isTouched(locker)) {
+        return std::unexpected(NOT_TOUCHED);
     }
-
-    // Calculate timestamp
-    quint64 timestamp = qFromBigEndian<quint64>(reinterpret_cast<const uchar*>(challenge.constData()));
-
-    // Calculate code
-    QString code = cred.isTotp
-                      ? calculateTotpCode(cred, timestamp)
-                      : calculateHotpCode(cred, timestamp);
-
-    // Convert to BCD
-    QByteArray codeBcd;
-    for (int i = 0; i < code.length(); i += 2) {
-        quint8 highNibble = code.mid(i, 1).toUInt();
-        quint8 lowNibble = (i + 1 < code.length()) ? code.mid(i + 1, 1).toUInt() : 0;
-        codeBcd.append(static_cast<char>((highNibble << 4) | lowNibble));
+    VirtualAccount *existing = find(account->name);
+    if (existing && m_application >= Version(4, 13, 0)) {
+        return std::unexpected(0x6983);
     }
-
-    // Build response
-    QByteArray response;
-    if (cred.isTotp) {
-        response.append(static_cast<char>(OathProtocol::TAG_TOTP_RESPONSE));
-        response.append(static_cast<char>(codeBcd.size() + 1));
-        response.append(static_cast<char>(cred.digits));
-        response.append(codeBcd);
+    if (existing) {
+        *existing = *account;
     } else {
-        response.append(static_cast<char>(OathProtocol::TAG_HOTP));
-        response.append(static_cast<char>(codeBcd.size() + 1));
-        response.append(static_cast<char>(cred.digits));
-        response.append(codeBcd);
+        m_accounts.append(*account);
     }
-
-    return createSuccessResponse(response);
+    return QByteArray();
 }
 
-QByteArray VirtualNitrokey::handleCalculateAll(const QByteArray& apdu)
+VirtualNitrokey::Answer VirtualNitrokey::remove(const QByteArray &data, Locker &locker)
 {
-    // Nitrokey 3 does NOT support CALCULATE_ALL (0xA4)
-    // Returns 0x6D00 (INS not supported)
-    Q_UNUSED(apdu);
-    return createErrorResponse(OathProtocol::SW_INS_NOT_SUPPORTED);
+    Fields fields(data);
+    const std::optional<QByteArray> name = fields.take(0x71);
+    if (!name || !fields.atEnd()) {
+        return std::unexpected(WRONG_DATA);
+    }
+    if (m_application >= Version(4, 12, 0) && !isTouched(locker)) {
+        return std::unexpected(NOT_TOUCHED);
+    }
+    if (m_accounts.removeIf([&name](const VirtualAccount &account) { return account.name == *name; }) == 0) {
+        return std::unexpected(NOT_FOUND);
+    }
+    return QByteArray();
+}
+
+VirtualNitrokey::Answer VirtualNitrokey::list(const QByteArray &data) const
+{
+    // Older versions ignore the data and never tell about the touch
+    const bool withProperties = data == QByteArray(1, 0x01) && m_application >= Version(4, 11, 0);
+    QByteArray answer;
+    for (const VirtualAccount &account : m_accounts) {
+        QByteArray entry = static_cast<char>(typeAndAlgorithm(account)) + account.name;
+        if (withProperties) {
+            entry += account.touch ? '\1' : '\0';
+        }
+        answer += field(0x72, entry);
+    }
+    return answer;
+}
+
+VirtualNitrokey::Answer VirtualNitrokey::calculateOne(const QByteArray &data, Locker &locker)
+{
+    Fields fields(data);
+    const std::optional<QByteArray> name = fields.take(0x71);
+    const std::optional<QByteArray> challenge = fields.take(0x74);
+    if (!name || !challenge || !fields.atEnd()) {
+        return std::unexpected(WRONG_DATA);
+    }
+    const VirtualAccount *account = find(*name);
+    if (!account) {
+        return std::unexpected(NOT_FOUND);
+    }
+    if (account->touch && !isTouched(locker)) {
+        return std::unexpected(NOT_TOUCHED);
+    }
+    VirtualAccount &touched = *find(*name);  // a test can add accounts during the wait
+    if (touched.type != OathType::HOTP && touched.type != OathType::TOTP) {
+        return std::unexpected(NOT_POSSIBLE);
+    }
+    if (touched.algorithm == OathAlgorithm::SHA512) {
+        return std::unexpected(0x6A81);
+    }
+    return field(0x76, calculate(touched, *challenge));
 }

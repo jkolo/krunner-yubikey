@@ -7,67 +7,39 @@
 
 #include "virtual_oath_device.h"
 
-/**
- * @brief Virtual YubiKey OATH device emulator
- *
- * Emulates YubiKey-specific OATH protocol behavior:
- * - CALCULATE_ALL (0xA4) for bulk code generation
- * - Touch required via 0x6985 status word
- * - LIST command may spuriously return 0x6985 (known YubiKey bug)
- * - Serial number retrieved via Management API (not in SELECT)
- * - LIST v0 format (no properties byte)
- *
- * Usage:
- * @code
- * VirtualYubiKey yubikey("12345678", Version(5,4,2), "YubiKey 5C NFC");
- * yubikey.addCredential(OathCredential("GitHub:user", "JBSWY3DPEHPK3PXP"));
- * yubikey.setTouchRequired(true);
- *
- * QByteArray selectResponse = yubikey.handleSelect(selectApdu);
- * QByteArray calcAllResponse = yubikey.handleCalculateAll(calcAllApdu);
- * @endcode
- */
-class VirtualYubiKey : public VirtualOathDevice {
+#include <QString>
+
+/// A YubiKey 5, of which only the OATH application is enabled
+class VirtualYubiKey : public VirtualOathDevice
+{
 public:
-    /**
-     * @brief Construct virtual YubiKey
-     * @param serial Serial number (8 hex digits)
-     * @param firmware Firmware version
-     * @param modelName Model name (e.g., "YubiKey 5C NFC")
-     */
-    VirtualYubiKey(QString serial, Version firmware, QString modelName)
-        : VirtualOathDevice(serial, firmware, parseSerialNumber(serial))
-        , m_modelName(std::move(modelName))
-    {}
+    /// @param id Eight bytes in hex: what SELECT tells about the key, and the salt of its password
+    explicit VirtualYubiKey(const QString &id,
+                            const YubiKeyOath::Shared::Version &firmware = YubiKeyOath::Shared::Version(5, 4, 3));
 
-    // YubiKey-specific APDU handlers
-    QByteArray handleSelect(const QByteArray& apdu) override;
-    QByteArray handleList(const QByteArray& apdu) override;
-    QByteArray handleCalculate(const QByteArray& apdu) override;
-    QByteArray handleCalculateAll(const QByteArray& apdu) override;
+    /// @param password Empty to remove it
+    void setPassword(const QString &password);
+    /// @return Whether this is the password of the key. An empty one stands for a key without a password.
+    [[nodiscard]] bool hasPassword(const QString &password) const;
 
-    // Touch simulation
-    void setTouchRequired(bool enabled) { m_touchRequired = enabled; }
-    bool touchRequired() const { return m_touchRequired; }
-    void simulateTouch() { m_touchPending = false; }
-    void setPendingTouch() { m_touchPending = true; }
-
-    // Bug emulation control
-    void setEmulateListBug(bool enabled) { m_emulateListBug = enabled; }
-    bool emulateListBug() const { return m_emulateListBug; }
-
-    // Model info
-    QString modelName() const { return m_modelName; }
+protected:
+    QByteArray execute(const Command &command) override;
 
 private:
-    static quint32 parseSerialNumber(const QString& serial) {
-        bool ok;
-        quint32 sn = serial.toUInt(&ok, 16);
-        return ok ? sn : 0;
-    }
+    Answer answerTo(const Command &command, Locker &locker);
+    Answer select(const QByteArray &application);
+    Answer validate(const QByteArray &data);
+    Answer setCode(const QByteArray &data);
+    Answer put(const QByteArray &data);
+    Answer remove(const QByteArray &data);
+    Answer list() const;
+    Answer calculateOne(const QByteArray &data, Locker &locker);
+    Answer calculateAll(const QByteArray &data);
 
-    QString m_modelName;
-    bool m_touchRequired = false;
-    bool m_touchPending = false;
-    bool m_emulateListBug = true; // Emulate YubiKey LIST bug by default
+    [[nodiscard]] QByteArray passwordKey(const QString &password) const;
+
+    const QByteArray m_id;
+    const YubiKeyOath::Shared::Version m_firmware;
+    QByteArray m_passwordKey;
+    QByteArray m_challenge;
 };

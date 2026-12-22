@@ -42,12 +42,18 @@ const QString DEVICE_SESSION = QStringLiteral("pl.jkolo.yubikey.oath.DeviceSessi
 const QString CREDENTIAL = QStringLiteral("pl.jkolo.yubikey.oath.Credential");
 const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
 
+/// Its code is always 123456
 class KeyWithCode : public VirtualYubiKey
 {
 public:
     using VirtualYubiKey::VirtualYubiKey;
 
-    QByteArray handleCalculate(const QByteArray &) override { return QByteArray::fromHex("7605060001e2409000"); }  // 123456
+protected:
+    QByteArray execute(const Command &command) override
+    {
+        const QByteArray answer = VirtualYubiKey::execute(command);
+        return command.instruction == 0xA2 ? QByteArray::fromHex("7605060001e2409000") : answer;
+    }
 };
 
 } // namespace
@@ -210,10 +216,8 @@ private:
 
     void connectKey()
     {
-        m_key = std::make_shared<KeyWithCode>(KEY_ID, Version(5, 4, 3), QStringLiteral("YubiKey 5C NFC"));
-        OathCredential credential;
-        credential.originalName = QStringLiteral("GitHub:user");
-        m_key->addCredential(credential);
+        m_key = std::make_shared<KeyWithCode>(KEY_ID);
+        m_key->addAccount({.name = "GitHub:user"});
         VirtualPcsc::plugIn(READER, m_key);
 
         // The daemon has created the object for the credential when it knows what is on the key

@@ -40,23 +40,15 @@ const QString SECRET = QStringLiteral("JBSWY3DPEHPK3PXP");
 using Request = std::function<void(CredentialService &, PasswordService &)>;
 
 /// A smart card without the OATH application
-class OtherCard : public VirtualYubiKey
+class OtherCard : public VirtualOathDevice
 {
-public:
-    OtherCard()
-        : VirtualYubiKey(OTHER_KEY_ID, Version(5, 4, 3), QString())
-    {
-    }
-
-    QByteArray handleSelect(const QByteArray &) override { return QByteArray::fromHex("6a82"); }
+    QByteArray execute(const Command &) override { return statusWord(0x6A82); }
 };
 
 std::shared_ptr<VirtualOathDevice> makeKey(const QString &id)
 {
-    auto key = std::make_shared<VirtualYubiKey>(id, Version(5, 4, 3), QStringLiteral("YubiKey 5C NFC"));
-    OathCredential credential;
-    credential.originalName = NAME;
-    key->addCredential(credential);
+    auto key = std::make_shared<VirtualYubiKey>(id);
+    key->addAccount({.name = NAME.toUtf8()});
     return key;
 }
 

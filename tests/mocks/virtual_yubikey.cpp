@@ -4,244 +4,247 @@
  */
 
 #include "virtual_yubikey.h"
-#include <QDateTime>
+
+#include <QCryptographicHash>
+#include <QMessageAuthenticationCode>
 #include <QRandomGenerator>
 
-QByteArray VirtualYubiKey::handleSelect(const QByteArray& apdu)
+#include <utility>
+
+using namespace YubiKeyOath::Shared;
+
+namespace {
+
+constexpr quint16 WRONG_DATA = 0x6A80;
+constexpr quint16 NO_SUCH_OBJECT = 0x6984;
+constexpr quint16 LOCKED = 0x6982;
+constexpr quint16 NOT_TOUCHED = 0x6985;
+constexpr quint16 WRONG_PARAMETERS = 0x6A86;
+constexpr quint16 UNKNOWN_COMMAND = 0x6D00;
+
+QByteArray hmacSha1(const QByteArray &key, const QByteArray &message)
 {
-    // Verify SELECT OATH applet command
-    if (apdu.size() < 12) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    // Check AID: A0 00 00 05 27 21 01 (7 bytes)
-    QByteArray expectedAid = QByteArray::fromHex("A0000005272101");
-    QByteArray receivedAid = apdu.mid(5, 7);
-
-    if (receivedAid != expectedAid) {
-        return createErrorResponse(OathProtocol::SW_NO_SUCH_OBJECT);
-    }
-
-    // Build SELECT response
-    QByteArray response;
-
-    // TAG_VERSION (0x79) - firmware version
-    response.append(static_cast<char>(OathProtocol::TAG_VERSION));
-    response.append(static_cast<char>(0x03)); // Length
-    response.append(static_cast<char>(m_firmwareVersion.major()));
-    response.append(static_cast<char>(m_firmwareVersion.minor()));
-    response.append(static_cast<char>(m_firmwareVersion.patch()));
-
-    // TAG_NAME (0x71) - device ID (8 bytes from serial)
-    QByteArray deviceIdBytes = QByteArray::fromHex(m_deviceId.toLatin1());
-    response.append(static_cast<char>(OathProtocol::TAG_NAME));
-    response.append(static_cast<char>(deviceIdBytes.size()));
-    response.append(deviceIdBytes);
-
-    // TAG_CHALLENGE (0x74) - if password protected
-    if (!m_passwordKey.isEmpty()) {
-        // Generate random challenge
-        m_lastChallenge = QByteArray::number(QRandomGenerator::global()->generate64(), 16).left(8);
-        response.append(static_cast<char>(OathProtocol::TAG_CHALLENGE));
-        response.append(static_cast<char>(m_lastChallenge.size()));
-        response.append(m_lastChallenge);
-    }
-
-    // NOTE: YubiKey does NOT include TAG_SERIAL_NUMBER (0x8F) in SELECT response
-    // Serial is retrieved via Management API
-
-    m_sessionActive = true;
-    m_authenticated = m_passwordKey.isEmpty(); // Auto-auth if no password
-
-    return createSuccessResponse(response);
+    return QMessageAuthenticationCode::hash(message, key, QCryptographicHash::Sha1);
 }
 
-QByteArray VirtualYubiKey::handleList(const QByteArray& apdu)
+} // namespace
+
+VirtualYubiKey::VirtualYubiKey(const QString &id, const Version &firmware)
+    : m_id(QByteArray::fromHex(id.toLatin1()))
+    , m_firmware(firmware)
 {
-    // YubiKey LIST (0xA1) may spuriously return 0x6985 (touch required)
-    // This emulates the known bug in real YubiKeys
-    if (m_emulateListBug && QRandomGenerator::global()->bounded(10) == 0) {
-        // 10% chance of spurious touch required error
-        return createErrorResponse(0x6985);
-    }
-
-    // Check session
-    if (!m_sessionActive) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
-    }
-
-    // Check authentication
-    if (!m_passwordKey.isEmpty() && !m_authenticated) {
-        return createErrorResponse(OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED);
-    }
-
-    // Build LIST response (LIST v0 - no properties byte)
-    QByteArray response;
-
-    for (const auto& cred : m_credentials) {
-        // TAG_NAME_LIST (0x72)
-        QByteArray nameBytes = cred.originalName.toUtf8();
-        response.append(static_cast<char>(OathProtocol::TAG_NAME_LIST));
-        response.append(static_cast<char>(nameBytes.size() + 1)); // +1 for type byte
-
-        // Type byte: high nibble = type (0x10=HOTP, 0x20=TOTP), low nibble = algorithm
-        quint8 typeByte = (cred.isTotp ? 0x20 : 0x10) | static_cast<quint8>(cred.algorithm);
-        response.append(static_cast<char>(typeByte));
-        response.append(nameBytes);
-    }
-
-    return createSuccessResponse(response);
 }
 
-QByteArray VirtualYubiKey::handleCalculate(const QByteArray& apdu)
+void VirtualYubiKey::setPassword(const QString &password)
 {
-    // YubiKey supports individual CALCULATE (0xA2)
-    if (apdu.size() < 6) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    const QMutexLocker locker(&m_mutex);
+    m_passwordKey = passwordKey(password);
+    m_unlocked = false;
+}
+
+bool VirtualYubiKey::hasPassword(const QString &password) const
+{
+    const QMutexLocker locker(&m_mutex);
+    return m_passwordKey == passwordKey(password);
+}
+
+QByteArray VirtualYubiKey::execute(const Command &command)
+{
+    Locker locker(&m_mutex);
+    if (command.instruction == 0xA5) {
+        return sendPart(QByteArray(m_unsent), 256);
     }
+    m_unsent.clear();
+    const Answer answer = answerTo(command, locker);
+    return answer ? sendPart(*answer, 256) : statusWord(answer.error());
+}
 
-    // Check authentication
-    if (!m_passwordKey.isEmpty() && !m_authenticated) {
-        return createErrorResponse(OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED);
+VirtualYubiKey::Answer VirtualYubiKey::answerTo(const Command &command, Locker &locker)
+{
+    const bool isSelect = command.instruction == 0xA4 && command.p1 == 0x04;
+    if (isSelect) {
+        return select(command.data);
     }
-
-    QByteArray data = apdu.mid(5);
-
-    // Parse TAG_NAME
-    QByteArray nameBytes = OathProtocol::findTlvTag(data, OathProtocol::TAG_NAME);
-    if (nameBytes.isEmpty()) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    if (!m_selected) {
+        return std::unexpected(UNKNOWN_COMMAND);
     }
-
-    QString name = QString::fromUtf8(nameBytes);
-
-    // Find credential
-    if (!hasCredential(name)) {
-        return createErrorResponse(OathProtocol::SW_NO_SUCH_OBJECT);
+    if (command.instruction == 0xA3) {
+        return validate(command.data);
     }
-
-    const auto& cred = m_credentials[name];
-
-    // Check touch requirement
-    if (cred.requiresTouch && m_touchPending) {
-        return createErrorResponse(0x6985); // Touch required
+    if (!m_unlocked) {
+        return std::unexpected(LOCKED);
     }
-
-    // Parse TAG_CHALLENGE
-    QByteArray challenge = OathProtocol::findTlvTag(data, OathProtocol::TAG_CHALLENGE);
-    if (challenge.isEmpty()) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    // P2 can also be 0 for CALCULATE, which then gives the whole HMAC
+    const bool calculates = command.instruction == 0xA2 || command.instruction == 0xA4;
+    if (command.p1 != 0 || command.p2 != (calculates ? 1 : 0)) {
+        return std::unexpected(WRONG_PARAMETERS);
     }
-
-    // Calculate timestamp from challenge (big-endian quint64)
-    quint64 timestamp = qFromBigEndian<quint64>(reinterpret_cast<const uchar*>(challenge.constData()));
-
-    // Calculate code
-    QString code = cred.isTotp
-                      ? calculateTotpCode(cred, timestamp)
-                      : calculateHotpCode(cred, timestamp);
-
-    // Convert code to BCD format
-    QByteArray codeBcd;
-    for (int i = 0; i < code.length(); i += 2) {
-        quint8 highNibble = code.mid(i, 1).toUInt();
-        quint8 lowNibble = (i + 1 < code.length()) ? code.mid(i + 1, 1).toUInt() : 0;
-        codeBcd.append(static_cast<char>((highNibble << 4) | lowNibble));
+    switch (command.instruction) {
+    case 0x01:
+        return put(command.data);
+    case 0x02:
+        return remove(command.data);
+    case 0x03:
+        return setCode(command.data);
+    case 0xA1:
+        return list();
+    case 0xA2:
+        return calculateOne(command.data, locker);
+    case 0xA4:
+        return calculateAll(command.data);
+    default:
+        return std::unexpected(UNKNOWN_COMMAND);
     }
+}
 
-    // Build response
-    QByteArray response;
-    if (cred.isTotp) {
-        // TAG_TOTP_RESPONSE (0x76)
-        response.append(static_cast<char>(OathProtocol::TAG_TOTP_RESPONSE));
-        response.append(static_cast<char>(codeBcd.size() + 1)); // +1 for digits byte
-        response.append(static_cast<char>(cred.digits));
-        response.append(codeBcd);
+VirtualYubiKey::Answer VirtualYubiKey::select(const QByteArray &application)
+{
+    m_selected = application == QByteArray::fromHex("a0000005272101");
+    m_unlocked = m_selected && m_passwordKey.isEmpty();
+    if (!m_selected) {
+        return std::unexpected(0x6A82);
+    }
+    const QByteArray answer = versionField(m_firmware) + field(0x71, m_id);
+    if (m_unlocked) {
+        return answer;
+    }
+    const quint64 random = QRandomGenerator::global()->generate64();
+    m_challenge = QByteArray(reinterpret_cast<const char *>(&random), sizeof(random));
+    return answer + field(0x74, m_challenge) + field(0x7B, QByteArray(1, 0x01));
+}
+
+VirtualYubiKey::Answer VirtualYubiKey::validate(const QByteArray &data)
+{
+    if (m_passwordKey.isEmpty()) {
+        return std::unexpected(NO_SUCH_OBJECT);
+    }
+    Fields fields(data);
+    const std::optional<QByteArray> response = fields.take(0x75);
+    const std::optional<QByteArray> challenge = fields.take(0x74);
+    if (!response || !challenge || !fields.atEnd() || *response != hmacSha1(m_passwordKey, m_challenge)) {
+        return std::unexpected(WRONG_DATA);
+    }
+    m_unlocked = true;
+    return field(0x75, hmacSha1(m_passwordKey, *challenge));
+}
+
+VirtualYubiKey::Answer VirtualYubiKey::setCode(const QByteArray &data)
+{
+    Fields fields(data);
+    const std::optional<QByteArray> key = fields.take(0x73);
+    if (key && key->isEmpty() && fields.atEnd()) {
+        m_passwordKey.clear();
+        return QByteArray();
+    }
+    const std::optional<QByteArray> challenge = fields.take(0x74);
+    const std::optional<QByteArray> response = fields.take(0x75);
+    if (!key || key->size() != 17 || !challenge || !response || !fields.atEnd()) {
+        return std::unexpected(WRONG_DATA);
+    }
+    const QByteArray newKey = key->mid(1);  // after the algorithm
+    if (*response != hmacSha1(newKey, *challenge)) {
+        return std::unexpected(NO_SUCH_OBJECT);
+    }
+    m_passwordKey = newKey;
+    return QByteArray();
+}
+
+VirtualYubiKey::Answer VirtualYubiKey::put(const QByteArray &data)
+{
+    const std::optional<VirtualAccount> account = readAccount(data);
+    const qsizetype blockSize = account && account->algorithm == OathAlgorithm::SHA512 ? 128 : 64;
+    if (!account || account->name.isEmpty() || account->name.size() > 64
+        || (account->type != OathType::HOTP && account->type != OathType::TOTP)
+        || account->algorithm < OathAlgorithm::SHA1 || account->algorithm > OathAlgorithm::SHA512
+        || account->digits < 6 || account->digits > 8
+        || account->secret.size() < 14 || account->secret.size() > blockSize) {
+        return std::unexpected(WRONG_DATA);
+    }
+    // A YubiKey does not ask before it overwrites an account
+    if (VirtualAccount *existing = find(account->name)) {
+        *existing = *account;
     } else {
-        // TAG_HOTP (0x77)
-        response.append(static_cast<char>(OathProtocol::TAG_HOTP));
-        response.append(static_cast<char>(codeBcd.size() + 1));
-        response.append(static_cast<char>(cred.digits));
-        response.append(codeBcd);
+        m_accounts.append(*account);
     }
-
-    return createSuccessResponse(response);
+    return QByteArray();
 }
 
-QByteArray VirtualYubiKey::handleCalculateAll(const QByteArray& apdu)
+VirtualYubiKey::Answer VirtualYubiKey::remove(const QByteArray &data)
 {
-    // YubiKey primary method: CALCULATE_ALL (0xA4)
-    if (apdu.size() < 6) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+    Fields fields(data);
+    const std::optional<QByteArray> name = fields.take(0x71);
+    if (!name || !fields.atEnd()) {
+        return std::unexpected(WRONG_DATA);
     }
-
-    // Check authentication
-    if (!m_passwordKey.isEmpty() && !m_authenticated) {
-        return createErrorResponse(OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED);
+    if (m_accounts.removeIf([&name](const VirtualAccount &account) { return account.name == *name; }) == 0) {
+        return std::unexpected(NO_SUCH_OBJECT);
     }
+    return QByteArray();
+}
 
-    // Check session
-    if (!m_sessionActive) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+VirtualYubiKey::Answer VirtualYubiKey::list() const
+{
+    QByteArray answer;
+    for (const VirtualAccount &account : m_accounts) {
+        answer += field(0x72, static_cast<char>(typeAndAlgorithm(account)) + account.name);
     }
+    return answer;
+}
 
-    QByteArray data = apdu.mid(5);
-
-    // Parse TAG_CHALLENGE
-    QByteArray challenge = OathProtocol::findTlvTag(data, OathProtocol::TAG_CHALLENGE);
-    if (challenge.isEmpty()) {
-        return createErrorResponse(OathProtocol::SW_WRONG_DATA);
+VirtualYubiKey::Answer VirtualYubiKey::calculateOne(const QByteArray &data, Locker &locker)
+{
+    Fields fields(data);
+    const std::optional<QByteArray> name = fields.take(0x71);
+    const std::optional<QByteArray> challenge = fields.take(0x74);
+    if (!name || !challenge || !fields.atEnd()) {
+        return std::unexpected(WRONG_DATA);
     }
+    const VirtualAccount *account = find(*name);
+    if (!account) {
+        return std::unexpected(NO_SUCH_OBJECT);
+    }
+    if (account->touch && !isTouched(locker)) {
+        return std::unexpected(NOT_TOUCHED);
+    }
+    return field(0x76, calculate(*find(*name), *challenge));  // a test can add accounts during the wait
+}
 
-    // Calculate timestamp from challenge
-    quint64 timestamp = qFromBigEndian<quint64>(reinterpret_cast<const uchar*>(challenge.constData()));
-
-    // Build CALCULATE_ALL response
-    QByteArray response;
-
-    for (const auto& cred : m_credentials) {
-        // TAG_NAME (0x71)
-        QByteArray nameBytes = cred.originalName.toUtf8();
-        response.append(static_cast<char>(OathProtocol::TAG_NAME));
-        response.append(static_cast<char>(nameBytes.size()));
-        response.append(nameBytes);
-
-        // Check touch requirement
-        if (cred.requiresTouch && m_touchPending) {
-            // TAG_TOUCH (0x7c) - touch required, no code
-            response.append(static_cast<char>(OathProtocol::TAG_TOUCH));
-            response.append(static_cast<char>(0x00)); // No value
-            continue;
-        }
-
-        // Calculate code
-        QString code = cred.isTotp
-                          ? calculateTotpCode(cred, timestamp)
-                          : calculateHotpCode(cred, timestamp);
-
-        // Convert to BCD
-        QByteArray codeBcd;
-        for (int i = 0; i < code.length(); i += 2) {
-            quint8 highNibble = code.mid(i, 1).toUInt();
-            quint8 lowNibble = (i + 1 < code.length()) ? code.mid(i + 1, 1).toUInt() : 0;
-            codeBcd.append(static_cast<char>((highNibble << 4) | lowNibble));
-        }
-
-        // Add code to response
-        if (cred.isTotp) {
-            // TAG_TOTP_RESPONSE (0x76)
-            response.append(static_cast<char>(OathProtocol::TAG_TOTP_RESPONSE));
-            response.append(static_cast<char>(codeBcd.size() + 1));
-            response.append(static_cast<char>(cred.digits));
-            response.append(codeBcd);
+VirtualYubiKey::Answer VirtualYubiKey::calculateAll(const QByteArray &data)
+{
+    Fields fields(data);
+    const std::optional<QByteArray> challenge = fields.take(0x74);
+    if (!challenge || !fields.atEnd()) {
+        return std::unexpected(WRONG_DATA);
+    }
+    QByteArray answer;
+    for (VirtualAccount &account : m_accounts) {
+        const QByteArray digits(1, static_cast<char>(account.digits));
+        answer += field(0x71, account.name);
+        if (account.type == OathType::HOTP) {
+            answer += field(0x77, digits);
+        } else if (account.touch) {
+            answer += field(0x7C, digits);
         } else {
-            // TAG_HOTP (0x77)
-            response.append(static_cast<char>(OathProtocol::TAG_HOTP));
-            response.append(static_cast<char>(codeBcd.size() + 1));
-            response.append(static_cast<char>(cred.digits));
-            response.append(codeBcd);
+            answer += field(0x76, calculate(account, *challenge));
         }
     }
+    return answer;
+}
 
-    return createSuccessResponse(response);
+QByteArray VirtualYubiKey::passwordKey(const QString &password) const
+{
+    if (password.isEmpty()) {
+        return {};
+    }
+    // PBKDF2 with 1000 rounds, of which only the first block is needed
+    const QByteArray secret = password.toUtf8();
+    QByteArray round = hmacSha1(secret, m_id + QByteArray::fromHex("00000001"));
+    QByteArray key = round;
+    for (int i = 1; i < 1000; ++i) {
+        round = hmacSha1(secret, round);
+        for (qsizetype j = 0; j < key.size(); ++j) {
+            key[j] = static_cast<char>(key.at(j) ^ round.at(j));
+        }
+    }
+    return key.left(16);
 }

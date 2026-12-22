@@ -13,8 +13,6 @@
 #include <memory>
 
 #include "helpers/test_dbus_session.h"
-#include "mocks/virtual_yubikey.h"
-#include "mocks/virtual_nitrokey.h"
 #include "../src/shared/dbus/oath_manager_proxy.h"
 #include "../src/shared/dbus/oath_device_proxy.h"
 #include "../src/shared/dbus/oath_device_session_proxy.h"

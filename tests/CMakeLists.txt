@@ -65,6 +65,16 @@ add_yubikey_test(test_action_readiness
     LIBRARIES Qt6::DBus KF6::I18n
 )
 
+# Test: the emulated keys that other tests use
+add_yubikey_test(test_virtual_key
+    SOURCES test_virtual_key.cpp
+            mocks/virtual_oath_device.cpp
+            mocks/virtual_yubikey.cpp
+            mocks/virtual_nitrokey.cpp
+            ../src/shared/utils/version.cpp
+    LIBRARIES Qt6::DBus KF6::I18n
+)
+
 # Test: PcscWorkerPool (thread pool with rate limiting)
 add_yubikey_test(test_pcsc_worker_pool
     SOURCES test_pcsc_worker_pool.cpp
@@ -800,31 +810,6 @@ add_test(NAME test_oath_manager_object COMMAND test_oath_manager_object)
 # E2E Test Infrastructure
 # ============================================================================
 
-# Virtual device emulators library (shared by E2E tests)
-add_library(virtual_oath_devices STATIC
-    mocks/virtual_oath_device.cpp
-    mocks/virtual_yubikey.cpp
-    mocks/virtual_nitrokey.cpp
-    ../src/daemon/oath/oath_protocol.cpp  # For OathProtocol::findTlvTag
-    ../src/daemon/logging_categories.cpp  # For YubiKeyOathDeviceLog()
-)
-
-target_link_libraries(virtual_oath_devices
-    Qt6::Core
-    Qt6::DBus
-    KF6::I18n  # Required for OathCredential includes
-)
-
-target_include_directories(virtual_oath_devices PUBLIC
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
-
-# Disable strict ASCII casting for test infrastructure
-target_compile_options(virtual_oath_devices PRIVATE
-    -UQT_NO_CAST_FROM_ASCII
-)
-
 # TestDbusSession helper library
 add_library(test_dbus_session STATIC
     helpers/test_dbus_session.cpp
@@ -852,7 +837,6 @@ function(add_e2e_test TEST_NAME)
         Qt6::Test
         Qt6::Core
         Qt6::DBus
-        virtual_oath_devices
         test_dbus_session
         yubikey_dbus_client  # For OathManagerProxy, OathDeviceProxy
         ${TEST_LIBRARIES}

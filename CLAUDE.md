@@ -51,7 +51,7 @@ ctest --test-dir build-clang-release --output-on-failure        # all
 - **Public mirror:** GitHub `github.com/jkolo/yubikey-oath-krunner` (auto-mirrored from GitLab; releases feed the AUR package `krunner-yubikey-oath`)
 - **Tags:** `v{MAJOR}.{MINOR}.{PATCH}`
 
-**Release steps:** bump version in `CMakeLists.txt`, `yubikeyrunner.json`, `plasma-runner-yubikey.desktop`, `pl.po`, `README.md` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
+**Release steps:** bump version in `CMakeLists.txt`, `yubikeyrunner.json`, `plasma-runner-yubikey.desktop`, `README.md` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
 
 ## Architecture
 
@@ -241,7 +241,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ## i18n & Logging
 
-- **i18n:** KDE `i18n()` NOT Qt `tr()` — `i18n("text")`, `i18n("Device %1", name)`, `i18np("1 item", "%1 items", n)`. Catalogs in `src/shared/po/`; the Polish one is complete, also for the texts in `oath_config.ui` (check it with `msgfmt -c --statistics`).
+- **i18n:** KDE `i18n()` NOT Qt `tr()` — `i18n("text")`, `i18n("Device %1", name)`, `i18np("1 item", "%1 items", n)`. Catalogs in `po/<language>/yubikey_oath.po`; the Polish one is complete, also for the texts in `oath_config.ui`. After every change of a text run `scripts/messages.sh`, which updates the catalogs and prints what is missing. The domain comes from `TRANSLATION_DOMAIN` in `src/CMakeLists.txt`; never call `setApplicationDomain()` in the plugins, because KRunner and System Settings load them.
 - **Logging:** per-module Qt categories with a "Log" suffix to avoid name clashes (`OathDaemonLog`, `OathRunnerLog`, `TextInputLog`, …). Daemon categories share the `pl.jkolo.yubikey.oath.daemon.*` prefix; KRunner-process categories (`OathRunnerLog`, `MatchBuilderLog`, `ActionExecutorLog`) use `pl.jkolo.yubikey.oath.runner.*`. Filter each process independently, e.g. `QT_LOGGING_RULES="pl.jkolo.yubikey.oath.runner.*=true"`.
 
 ## Testing

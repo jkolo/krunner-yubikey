@@ -36,9 +36,6 @@ OathRunner::OathRunner(QObject *parent, const KPluginMetaData &metaData)
 {
     qCDebug(OathRunnerLog) << "Constructor called - using proxy architecture";
 
-    // Set translation domain for i18n
-    KLocalizedString::setApplicationDomain("yubikey_oath");
-
     setObjectName(QStringLiteral("yubikey-oath"));
 
     // Create configuration provider (uses yubikey-oathrc like daemon and config module)

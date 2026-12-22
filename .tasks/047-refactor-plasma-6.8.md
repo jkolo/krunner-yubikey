@@ -78,7 +78,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A28 | „Add OATH…” na szczycie wyników dla każdego słowa zawierającego „add”, np. „address” | `oathrunner.cpp` (`match()`) | średnia | czytanie | 5 | otwarte |
 | A29 | Każdy wpisany znak generuje kody wszystkich pasujących wpisów; „⏳” nigdy się nie odświeża | `krunner/matching/match_builder.cpp` | średnia | czytanie | 5 | otwarte |
 | A30 | Pytanie o usunięcie blokuje KRunnera i mówi „YubiKey” także o Nitrokeyu | `oathrunner.cpp:413` | niska | czytanie | 5 | otwarte |
-| A31 | Wtyczka i moduł ustawień zmieniają domenę tłumaczeń całego procesu, który je wczytał | `oathrunner.cpp:40`, `config/oath_config.cpp:30` | średnia | czytanie | 2 | otwarte |
+| A31 | Wtyczka i moduł ustawień zmieniają domenę tłumaczeń całego procesu, który je wczytał | `oathrunner.cpp:40`, `config/oath_config.cpp:30` | średnia | czytanie | 2 | naprawione: `test_translations` |
 | A32 | Blokujące wywołania D-Bus w wątku okien | `shared/dbus/oath_*_proxy.cpp` | średnia | czytanie | 5, 6 | otwarte |
 | A33 | „Zapomnij” działa bez pytania i usuwa z listy także wtedy, gdy się nie uda | `config/oath_config.cpp:53`, `config/oath_device_list_model.cpp:286` | średnia | czytanie | 6 | otwarte |
 | A34 | Lista kluczy w ustawieniach nie działa z klawiatury ani z czytnikiem ekranu | `config/device_delegate.cpp`, `device_card_painter.cpp`, `device_card_layout.cpp` | średnia | czytanie | 6 | otwarte |
@@ -148,7 +148,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | C10 | Emulator kluczy odbiega od specyfikacji (format CALCULATE, licznik, hasło); brak testów HOTP i okresów ≠ 30 s | `tests/mocks/virtual_*.cpp` | 1 | otwarte |
 | C11 | Środowisko testów całego daemona (symulowany czytnik, KWin, portfel) istnieje tylko w katalogu tymczasowym | `/tmp/claude-1000/s/998029688188/scratchpad` | 0 (kopia), 2 | otwarte |
 | C12 | Moduł ustawień leży poza zwyczajowym `kf6/krunner/kcms` (działa, ale nietypowo) | `src/config/CMakeLists.txt` | 6 | otwarte |
-| C13 | Nieaktualny, nieużywany `yubikey_oath.pot` | `src/shared/po/` | 2 | otwarte |
+| C13 | Nieaktualny, nieużywany `yubikey_oath.pot` | `src/shared/po/` | 2 | zrobione: `po/pl/yubikey_oath.po`, `ki18n_install()`, `scripts/messages.sh` aktualizuje tłumaczenia (5 nieużywanych tekstów usuniętych) |
 | C14 | Testy wyłączają `QT_NO_CAST_FROM_ASCII` | `tests/CMakeLists.txt` | nie robimy | świadomie zostawione: kosztowne, bez wpływu na program |
 
 ### D. Co dają nowsze Qt, KDE Frameworks i Plasma

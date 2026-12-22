@@ -26,9 +26,6 @@ OathConfig::OathConfig(QObject *parent, const QVariantList &)
     , m_manager(OathManagerProxy::instance())
     , m_deviceModel(std::make_unique<OathDeviceListModel>(OathManagerProxy::instance(), nullptr))
 {
-    // Set translation domain for i18n
-    KLocalizedString::setApplicationDomain("yubikey_oath");
-
     auto *layout = new QGridLayout(widget());
     layout->addWidget(m_ui, 0, 0);
 

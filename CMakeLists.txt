@@ -128,6 +128,7 @@ else()
 endif()
 
 add_subdirectory(src)
+ki18n_install(po)
 
 # Enable testing
 option(BUILD_TESTING "Build unit tests" ON)

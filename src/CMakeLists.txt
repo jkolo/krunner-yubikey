@@ -5,7 +5,9 @@
 # 2. daemon - D-Bus service daemon
 # 3. krunner - KRunner plugin (uses shared components)
 # 4. config - KCM configuration module (uses shared components)
-# 5. po - Project translations
+
+# KRunner and System Settings load our plugins, so i18n() must not depend on the domain of the process
+add_compile_definitions(TRANSLATION_DOMAIN="yubikey_oath")
 
 # Shared components (common, dbus, types, config, resources)
 add_subdirectory(shared)
@@ -18,6 +20,3 @@ add_subdirectory(krunner)
 
 # Configuration module
 add_subdirectory(config)
-
-# Translations
-add_subdirectory(shared/po)

@@ -76,6 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.
 - Polish translation: the settings window and many error messages were still in English.
+- KRunner and System Settings could show their own texts in English, because our plugins took the translations away
+  from the program that had loaded them.
 
 ## [2.6.0] - 2026-06-23
 

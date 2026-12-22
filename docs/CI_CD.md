@@ -321,7 +321,6 @@ before_script:
 vim CMakeLists.txt           # set(PROJECT_VERSION "2.1.0")
 vim src/krunner/yubikeyrunner.json
 vim src/krunner/plasma-runner-yubikey.desktop
-vim src/shared/po/pl.po
 vim README.md
 
 # Update CHANGELOG.md

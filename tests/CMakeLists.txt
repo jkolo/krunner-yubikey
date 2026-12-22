@@ -922,3 +922,14 @@ if(KF6_Runner_FOUND)
     message(STATUS "  - test_match_builder (MatchBuilder)")
     message(STATUS "  - test_modifier_key_checker (ModifierKeyChecker)")
 endif()
+
+add_executable(test_translations test_translations.cpp)
+target_link_libraries(test_translations PRIVATE KF6::CoreAddons KF6::I18n KF6::KCMUtils KF6::Runner Qt6::Test)
+target_compile_definitions(test_translations PRIVATE
+    LOCALE_DIR="${CMAKE_BINARY_DIR}/locale"
+    RUNNER="$<TARGET_FILE:krunner_yubikey>"
+    SETTINGS="$<TARGET_FILE:kcm_krunner_yubikey>"
+)
+add_test(NAME test_translations COMMAND test_translations)
+# The plugins look for the daemon, and other tests pretend to be one
+set_tests_properties(test_translations PROPERTIES ENVIRONMENT "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

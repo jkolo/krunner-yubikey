@@ -7,9 +7,9 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 56 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
-i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A56 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
-emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`.
+Zakres: 57 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A57 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
+emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44.
 
 ## Decyzje właściciela
 
@@ -90,7 +90,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A41 | Jeden zajęty klucz może zająć wszystkie wątki robocze; część pracy z kartą idzie drugą pulą | `daemon/infrastructure/pcsc_worker_pool.cpp`, `credential_service.cpp:463` | średnia | czytanie | 7 | otwarte |
 | A42 | Zrzut ekranu do odczytu kodu QR blokuje wątek główny | `daemon/utils/screenshot_capturer.cpp:253` | średnia | czytanie | 5 | otwarte |
 | A43 | Adres `otpauth://`: etykieta dekodowana dwa razy, „+” nie staje się spacją | `daemon/utils/otpauth_uri_parser.cpp:43` | niska | czytanie | 3 | otwarte |
-| A44 | Wynik skrócony bez maski `0x7FFFFFFF` | `oath_protocol.cpp` (`formatCode()`) | niska | czytanie, yubikit | 1 | otwarte |
+| A44 | Wynik skrócony bez maski `0x7FFFFFFF` | `oath_protocol.cpp` (`formatCode()`) | niska | czytanie, yubikit | 1 | naprawione: `test_oath_protocol` (`testFormatCodeOfUnusualKeys`) |
 | A45 | Base32: błędny znak trafia do logu, spacje nie są pomijane | `oath_protocol.cpp` (`decodeBase32()`) | niska | czytanie | 1 (log), 3 | otwarte |
 | A46 | W logu długość hasła i pozostawione ostrzeżenie „>>> onCredentialCacheFetched CALLED” | `daemon/oath/oath_device.cpp:466`, `oath_service.cpp:218` | niska | czytanie | 1 | otwarte |
 | A47 | Nitrokey z NFC dostaje nazwę ikony, której nie ma (`nitrokey-3c-nfc`) | `shared/utils/yubikey_icon_resolver.cpp` | średnia | czytanie, lista plików paczki | 3 | otwarte |
@@ -103,6 +103,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A54 | Zapisane hasła i inne wpisy Nitrokeya bez kodów pokazywane jako konta HOTP | `nitrokey_secrets_oath_protocol.cpp` (`parseCredentialListV1()`) | średnia | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsOnlyAccountsWithCodes`) |
 | A55 | Znany klucz ma w ustawieniach nazwę, model i numer seryjny z chwili startu usługi, także gdy przy podłączeniu okazały się inne | `daemon/dbus/oath_device_object.cpp` (`connectToDevice()`) | niska | czytanie | 3 | otwarte |
 | A56 | GnuPG nie dostaje klucza, dopóki działa usługa: domyślnie używa własnego sterownika USB zamiast `pcscd`, a z `disable-ccid` chce klucza na wyłączność. Razem działają dopiero z `disable-ccid` i `pcsc-shared` w `~/.gnupg/scdaemon.conf` | stałe połączenie z kartą (`daemon/oath/oath_device.h`) | niska | sprawdzone z prawdziwym `pcscd` i GnuPG 2.4.9 | zakończenie (README) | otwarte |
+| A57 | Uszkodzony klucz, który poda 32 cyfry kodu albo więcej, wywraca usługę zaraz po włożeniu (dzielenie przez zero) | `daemon/oath/oath_protocol.cpp` (`formatCode()`) | niska | test (`SIGFPE`) | 1 | naprawione: `test_oath_protocol` (`testFormatCodeOfUnusualKeys`) |
 
 ### B. Budowa programu
 

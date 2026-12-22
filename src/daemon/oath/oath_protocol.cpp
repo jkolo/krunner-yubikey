@@ -572,31 +572,12 @@ bool OathProtocol::isSuccess(quint16 sw)
 
 QString OathProtocol::formatCode(const QByteArray &rawCode, int digits)
 {
-    if (rawCode.length() < 5) {
+    // The first byte is the number of digits, the other four are the value
+    if (rawCode.size() < 5) {
         return {};
     }
-
-    // First byte is number of digits (should match parameter)
-    // Next 4 bytes are the code value (big-endian)
-    quint32 codeValue = 0;
-    for (int j = 0; j < 4; ++j) {
-        codeValue = (codeValue << 8) | static_cast<quint8>(rawCode[1 + j]);
-    }
-
-    // Apply modulo to get the code
-    quint32 modulo = 1;
-    for (int j = 0; j < digits; ++j) {
-        modulo *= 10;
-    }
-    codeValue = codeValue % modulo;
-
-    // Format code with leading zeros
-    QString code = QString::number(codeValue);
-    while (code.length() < digits) {
-        code.prepend(QLatin1Char('0'));
-    }
-
-    return code;
+    const quint32 value = qFromBigEndian<quint32>(rawCode.constData() + 1) & 0x7FFFFFFF;  // RFC 4226 leaves out the highest bit
+    return QString::number(value).rightJustified(digits, QLatin1Char('0')).right(digits);
 }
 
 QByteArray OathProtocol::decodeBase32(const QString &base32)

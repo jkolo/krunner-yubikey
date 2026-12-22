@@ -35,6 +35,8 @@ private Q_SLOTS:
     void testIsSuccess();
     void testHasMoreData();
     void testFormatCode();
+    void testFormatCodeOfUnusualKeys_data();
+    void testFormatCodeOfUnusualKeys();
     void testFindTlvTag();
     void testCurrentTimeStep();
 
@@ -147,6 +149,27 @@ void TestOathProtocol::testFormatCode()
 
     code = OathProtocol::formatCode(rawCode, 6);
     QCOMPARE(code, QString("000123"));
+}
+
+void TestOathProtocol::testFormatCodeOfUnusualKeys_data()
+{
+    QTest::addColumn<QByteArray>("answer");
+    QTest::addColumn<QString>("code");
+    // The first value of the example in RFC 4226, appendix D
+    QTest::newRow("as in the RFC") << QByteArray::fromHex("064c93cf18") << QStringLiteral("755224");
+    QTest::newRow("with the bit that does not count") << QByteArray::fromHex("06cc93cf18") << QStringLiteral("755224");
+    QTest::newRow("more digits than the value has") << QByteArray::fromHex("204c93cf18")
+                                                  << QStringLiteral("00000000000000000000001284755224");
+    QTest::newRow("no digits") << QByteArray::fromHex("004c93cf18") << QString();
+}
+
+/// The key decides about the number of digits
+void TestOathProtocol::testFormatCodeOfUnusualKeys()
+{
+    QFETCH(const QByteArray, answer);
+    QFETCH(const QString, code);
+
+    QCOMPARE(OathProtocol::formatCode(answer, answer.front()), code);
 }
 
 void TestOathProtocol::testFindTlvTag()

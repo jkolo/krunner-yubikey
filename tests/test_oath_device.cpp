@@ -14,11 +14,11 @@
 #include <atomic>
 #include <memory>
 #include <stop_token>
-#include <type_traits>
 
 #include "daemon/oath/nitrokey_oath_device.h"
 #include "daemon/oath/yubikey_oath_device.h"
 #include "daemon/pcsc/card_connection.h"
+#include "daemon/pcsc/card_transaction.h"
 #include "helpers/log_capture.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
@@ -32,6 +32,10 @@ namespace {
 const QString DEVICE_ID = QStringLiteral("1234567890ABCDEF");
 const QString READER = QStringLiteral("Virtual reader");
 const QString NAME = QStringLiteral("GitHub:user");
+const QString EXISTS = QStringLiteral("Credential with this name already exists on the YubiKey");
+
+/// Nitrokeys also list saved passwords and other entries that give no codes
+constexpr std::initializer_list<OathType> OTHER_ENTRIES = {OathType{0x3}, OathType{0x4}, OathType{0xF}};
 
 /// Accepts every password, but cannot prove that it knows it
 class ImpostorKey : public VirtualYubiKey
@@ -76,6 +80,7 @@ private Q_SLOTS:
                                                << QStringLiteral("too long to fit into the string object");
         // Nitrokeys know no passwords
         QTest::newRow("Nitrokey") << true << Version(4, 13, 0) << QString();
+        QTest::newRow("Nitrokey with firmware 1.5") << true << Version(4, 11, 0) << QString();
         QTest::newRow("Nitrokey with firmware 1.4") << true << Version(4, 10, 0) << QString();
     }
 
@@ -100,6 +105,9 @@ private Q_SLOTS:
         VirtualPcsc::setCardsInUse(false);
         QThreadPool::globalInstance()->waitForDone();  // adding a credential makes the device re-read them
         m_device.reset();
+        QStringList misuse = VirtualPcsc::misuse();
+        misuse.removeIf([](const QString &problem) { return problem.endsWith(QStringLiteral("in the GUI thread")); });
+        QCOMPARE(misuse, QStringList());
         QCOMPARE(VirtualPcsc::openHandles(), 0);
         QCOMPARE(VirtualPcsc::openContexts(), 0);
     }
@@ -132,8 +140,23 @@ private Q_SLOTS:
 
         const Result<void> result = m_device->addCredential(credential(newName), OathDevice::IfExists::Refuse);
 
-        QCOMPARE(result.error(), QStringLiteral("Credential with this name already exists on the YubiKey"));
+        QCOMPARE(result.error(), EXISTS);
         QCOMPARE(writes(), 0);
+    }
+
+    void testRefusesToOverwriteOtherEntries()
+    {
+        QFETCH_GLOBAL(const bool, nitrokey);
+        if (!nitrokey) {
+            QSKIP("YubiKeys have no other entries");
+        }
+        for (const OathType kind : OTHER_ENTRIES) {
+            m_key->addAccount({.name = NAME.toUtf8(), .type = kind});
+
+            QCOMPARE(m_device->addCredential(credential(), OathDevice::IfExists::Refuse).error(), EXISTS);
+
+            QCOMPARE(writes(), 0);
+        }
     }
 
     void testOverwritesUnlessToldOtherwise()
@@ -143,7 +166,7 @@ private Q_SLOTS:
         const bool refuses = nitrokey && version >= Version(4, 13, 0);
         putExistingCredentialOnKey();
 
-        QCOMPARE(m_device->addCredential(credential()).isSuccess(), !refuses);
+        QCOMPARE(m_device->addCredential(credential()).error(), refuses ? EXISTS : QString());
 
         QCOMPARE(writes(), 1);
     }
@@ -229,6 +252,40 @@ private Q_SLOTS:
         QVERIFY(!m_device->hasPassword());
     }
 
+    void testChangesPassword_data()
+    {
+        QTest::addColumn<QString>("newPassword");
+        QTest::newRow("another one") << QStringLiteral("new");
+        QTest::newRow("none") << QString();
+    }
+
+    void testChangesPassword()
+    {
+        QFETCH_GLOBAL(const bool, nitrokey);
+        if (nitrokey) {
+            QSKIP("Nitrokeys know no passwords");
+        }
+        QFETCH_GLOBAL(const QString, password);
+        QFETCH(const QString, newPassword);
+
+        const Result<void> result = m_device->changePassword(password, newPassword);
+
+        QVERIFY2(result.isSuccess(), qPrintable(result.error()));
+        QVERIFY(std::static_pointer_cast<VirtualYubiKey>(m_key)->hasPassword(newPassword));
+    }
+
+    void testChangesPasswordOnlyWithOldOne()
+    {
+        QFETCH_GLOBAL(const QString, password);
+        if (password.isEmpty()) {
+            QSKIP("only for keys with a password");
+        }
+
+        QVERIFY(m_device->changePassword(QStringLiteral("wrong"), QStringLiteral("new")).isError());
+
+        QVERIFY(std::static_pointer_cast<VirtualYubiKey>(m_key)->hasPassword(password));
+    }
+
     /// D-Bus requests set the password in one thread while others use it
     void testPasswordCanBeSetDuringOtherRequests()
     {
@@ -271,7 +328,6 @@ private Q_SLOTS:
         QCOMPARE(listedNames(), names);
     }
 
-    /// Nitrokeys also list saved passwords and other entries that give no codes
     void testListsOnlyAccountsWithCodes()
     {
         QFETCH_GLOBAL(const bool, nitrokey);
@@ -280,11 +336,26 @@ private Q_SLOTS:
         }
         m_key->addAccount({.name = "TOTP"});
         m_key->addAccount({.name = "HOTP", .type = OathType::HOTP});
-        for (const int kind : {0x3, 0x4, 0xF}) {
-            m_key->addAccount({.name = "kind " + QByteArray::number(kind), .type = static_cast<OathType>(kind)});
+        for (const OathType kind : OTHER_ENTRIES) {
+            m_key->addAccount({.name = "kind " + QByteArray::number(qToUnderlying(kind)), .type = kind});
         }
 
         QCOMPARE(listedNames(), QStringList({QStringLiteral("TOTP"), QStringLiteral("HOTP")}));
+    }
+
+    void testKnowsWhichAccountsNeedTouch()
+    {
+        QFETCH_GLOBAL(const bool, nitrokey);
+        QFETCH_GLOBAL(const Version, version);
+        const bool tellsTouch = !nitrokey || version >= Version(4, 11, 0);
+        m_key->addAccount({.name = "touch", .touch = true});
+        m_key->addAccount({.name = "no touch"});
+
+        const QList<OathCredential> accounts = m_device->fetchCredentialsSync();
+
+        QCOMPARE(accounts.size(), 2);
+        QCOMPARE(accounts.first().requiresTouch, tellsTouch);
+        QVERIFY(!accounts.last().requiresTouch);
     }
 
     /// The first codes of the example in RFC 4226, appendix D. The key counts them itself.
@@ -318,12 +389,36 @@ private Q_SLOTS:
         }
     }
 
+    /// The log shows names, so the length of a whole command would tell the one of the secret in it
+    void testLogTellsNothingAboutSecret()
+    {
+        const auto logOfAdding = [this](const QString &secret) {
+            const LogCapture log;
+            OathCredentialData data = credential();
+            data.secret = secret;
+            const bool added = m_device->addCredential(data).isSuccess();
+            QThreadPool::globalInstance()->waitForDone();
+            QStringList messages = log.messagesWith(QRegularExpression(QStringLiteral("\\d+ bytes|length")));
+            messages.sort();
+            return added ? messages : QStringList();
+        };
+
+        const QStringList log = logOfAdding(QString(32, u'A'));
+        QVERIFY(m_device->deleteCredential(NAME).isSuccess());
+        QThreadPool::globalInstance()->waitForDone();
+
+        QVERIFY(!log.isEmpty());
+        QCOMPARE(logOfAdding(QString(64, u'A')), log);
+    }
+
     void testWorksAfterReset_data()
     {
         QTest::addColumn<VirtualPcsc::Reset>("reset");
         QTest::newRow("reset") << VirtualPcsc::Reset::Warm;
         QTest::newRow("power cut") << VirtualPcsc::Reset::PowerCut;
         QTest::newRow("power lost") << VirtualPcsc::Reset::PowerLost;
+        QTest::newRow("reset while connecting") << VirtualPcsc::Reset::WarmWhileConnecting;
+        QTest::newRow("power cut while connecting") << VirtualPcsc::Reset::PowerCutWhileConnecting;
     }
 
     /// After a reset by another application, the key has also forgotten the password
@@ -337,6 +432,24 @@ private Q_SLOTS:
 
         QCOMPARE(code(), QStringLiteral("755224"));
         QCOMPARE(VirtualPcsc::openHandles(), 1);  // PC/SC has only a few of them for each context
+    }
+
+    void testConnectsAfterReset_data() { testWorksAfterReset_data(); }
+
+    void testConnectsAfterReset()
+    {
+        QFETCH_GLOBAL(const QString, password);
+        QFETCH(const VirtualPcsc::Reset, reset);
+        putExistingCredentialOnKey();
+        m_device.reset();
+        VirtualPcsc::resetCard(READER, reset);
+
+        openDevice();
+        QVERIFY(m_device);
+        m_device->setPassword(password);
+
+        QCOMPARE(listedNames(), QStringList(NAME));
+        QCOMPARE(VirtualPcsc::openHandles(), 1);
     }
 
     void testTriesAgainIfKeyDoesNotStart()
@@ -411,16 +524,27 @@ private:
 
     [[nodiscard]] qsizetype writes() const { return m_key->commands(0x01).size(); }
 
-    template<typename Key>
-    void connectKey(const std::shared_ptr<Key> &key)
+    void connectKey(const std::shared_ptr<VirtualOathDevice> &key)
     {
         m_device.reset();
         m_key = key;
         VirtualPcsc::plugIn(READER, key);
+        openDevice();
+    }
+
+    /// Does what OathDeviceManager does
+    void openDevice()
+    {
+        QFETCH_GLOBAL(const bool, nitrokey);
         auto card = CardConnection::open(READER);
         QVERIFY(card);
-        using Device = std::conditional_t<std::is_same_v<Key, VirtualNitrokey>, NitrokeyOathDevice, YubiKeyOathDevice>;
-        m_device = std::make_unique<Device>(DEVICE_ID, std::move(*card), QByteArray(), false);
+        const CardTransaction transaction(**card, nullptr, true);
+        QVERIFY(transaction.isValid());
+        if (nitrokey) {
+            m_device = std::make_unique<NitrokeyOathDevice>(DEVICE_ID, std::move(*card), QByteArray(), false);
+        } else {
+            m_device = std::make_unique<YubiKeyOathDevice>(DEVICE_ID, std::move(*card), QByteArray(), false);
+        }
     }
 
     /// Codes can only be generated for accounts that the device knows

@@ -107,21 +107,11 @@ inline QString apduDescription(quint8 ins)
 
 /**
  * @brief Returns safe APDU command info for logging.
- * Shows instruction type and length, never raw bytes.
+ * Shows only the instruction. The length would tell the one of the secret in PUT.
  */
 inline QString safeApduInfo(const QByteArray &command)
 {
-    if (command.length() < 4) {
-        return QStringLiteral("[invalid APDU, %1 bytes]").arg(command.length());
-    }
-
-    const quint8 cla = static_cast<quint8>(command[0]);
-    const quint8 ins = static_cast<quint8>(command[1]);
-    Q_UNUSED(cla)
-
-    return QStringLiteral("%1 [%2 bytes]")
-        .arg(apduDescription(ins))
-        .arg(command.length());
+    return command.length() < 4 ? QStringLiteral("[invalid APDU]") : apduDescription(static_cast<quint8>(command[1]));
 }
 
 /**

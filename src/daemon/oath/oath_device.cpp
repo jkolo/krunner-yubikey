@@ -203,7 +203,7 @@ Result<void> OathDevice::addCredential(const OathCredentialData &data, IfExists 
 
     if (ifExists == IfExists::Refuse) {
         // Ask the device: m_credentials is also empty if the last fetch failed
-        const auto existing = m_session->calculateAll();
+        const Result<QStringList> existing = m_session->storedNames();
         if (existing.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Cannot tell whether the credential exists:" << existing.error();
             return Result<void>::error(existing.error() == OathErrorCodes::PASSWORD_REQUIRED
@@ -211,7 +211,7 @@ Result<void> OathDevice::addCredential(const OathCredentialData &data, IfExists 
                                            : i18n("Could not check whether a credential with this name already exists"));
         }
         const QString storedName = QString::fromUtf8(OathProtocol::storedName(data.name));
-        if (std::ranges::contains(existing.value(), storedName, &OathCredential::originalName)) {
+        if (existing.value().contains(storedName)) {
             qCWarning(YubiKeyOathDeviceLog) << "Credential already exists:" << data.name;
             return Result<void>::error(i18n("Credential with this name already exists on the YubiKey"));
         }

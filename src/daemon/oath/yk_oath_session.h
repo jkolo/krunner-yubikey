@@ -75,7 +75,8 @@ public:
     Result<void> selectOathApplication(QByteArray &outChallenge, Version &outFirmwareVersion) override;
     virtual Result<GenerateCodeResult> calculateCode(const OathCredential &credential);
     virtual Result<QList<OathCredential>> calculateAll();
-    virtual Result<QList<OathCredential>> listCredentials();
+    /// @return The names of everything on the key, also of entries that give no codes
+    virtual Result<QStringList> storedNames();
     virtual Result<void> authenticate(const QString &password, const QString &deviceId);
     virtual Result<void> putCredential(const OathCredentialData &data);
     virtual Result<void> deleteCredential(const QString &name);

@@ -101,14 +101,13 @@ public:
     ~NotificationOrchestrator() override;
 
     /**
-     * @brief Shows notification about copied TOTP code with expiration countdown
+     * @brief Shows notification about copied code
      *
      * Displays notification with:
-     * - TOTP code and credential name
-     * - Live countdown timer (updates every second)
-     * - Progress bar showing time remaining
+     * - Code and credential name
+     * - For TOTP, how long the code is valid (updates every second), or that it has expired
      * - Device model-specific icon (YubiKey, Nitrokey, etc.)
-     * - Automatically closes when timer reaches 0
+     * It closes after NotificationHelper::calculateNotificationDuration(), when the clipboard is cleared as well.
      *
      * @param code The code that was copied
      * @param credentialName Credential name to display (e.g., "Google:user@example.com")
@@ -249,7 +248,6 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void updateCodeNotification();
-    QString codeNotificationBody() const;
     void updateTouchNotification();
     void updateModifierNotification();
     void updateReconnectNotification();
@@ -257,6 +255,8 @@ private Q_SLOTS:
     void onNotificationClosed(uint id, uint reason);
 
 private:
+    [[nodiscard]] QString codeNotificationBody() const;
+
     /**
      * @brief Helper for updating countdown notifications
      *

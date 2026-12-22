@@ -22,7 +22,7 @@ X11TextInput::X11TextInput(SecretStorage * /*secretStorage*/, QObject *parent)
 
 bool X11TextInput::typeText(const QString &text)
 {
-    qCDebug(TextInputLog) << "X11TextInput: Typing text, length:" << text.length();
+    qCDebug(TextInputLog) << "X11TextInput: Typing text";
 
     QProcess process;
     QStringList args;

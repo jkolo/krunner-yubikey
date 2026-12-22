@@ -37,18 +37,6 @@ QByteArray OathProtocol::createSelectCommand()
     return command;
 }
 
-QByteArray OathProtocol::createListCommand()
-{
-    QByteArray command;
-    command.append(static_cast<char>(CLA));        // CLA
-    command.append(static_cast<char>(INS_LIST));   // INS
-    command.append(static_cast<char>(0x00));                    // P1
-    command.append(static_cast<char>(0x00));                    // P2
-    // No Lc or Le per YubiKey OATH spec
-
-    return command;
-}
-
 QByteArray OathProtocol::createCalculateCommand(const QString &name, const QByteArray &challenge) const
 {
     QByteArray command;
@@ -420,43 +408,36 @@ bool OathProtocol::parseSelectResponse(const QByteArray &response,
     return !outDeviceId.isEmpty();
 }
 
+QList<QByteArray> OathProtocol::listEntries(const QByteArray &response)
+{
+    QList<QByteArray> entries;
+    if (!isSuccess(getStatusWord(response))) {
+        return entries;
+    }
+    const QByteArray data = response.chopped(2);
+    for (qsizetype i = 0; i + 2 <= data.size();) {
+        const auto tag = static_cast<quint8>(data.at(i));
+        const auto length = static_cast<quint8>(data.at(i + 1));
+        i += 2;
+        if (i + length > data.size()) {
+            break;
+        }
+        if (tag == TAG_NAME_LIST) {
+            entries.append(data.sliced(i, length));
+        }
+        i += length;
+    }
+    return entries;
+}
+
 QList<OathCredential> OathProtocol::parseCredentialList(const QByteArray &response)
 {
     QList<OathCredential> credentials;
-
-    if (response.length() < 2) {
-        return credentials;
-    }
-
-    // Check status word
-    quint16 const sw = getStatusWord(response);
-    if (!isSuccess(sw)) {
-        return credentials;
-    }
-
-    // Parse TLV data (excluding status word)
-    QByteArray data = response.left(response.length() - 2);
-
-    int i = 0;
-    while (i < data.length()) {
-        if (i + 2 > data.length()) { break;
-}
-
-        quint8 const tag = data[i++];
-        quint8 const length = data[i++];
-
-        if (i + length > data.length()) { break;
-}
-
-        if (tag == TAG_NAME_LIST) { // TAG_NAME_LIST = 0x72
-            if (const std::optional<OathCredential> credential = parseListEntry(data.mid(i, length))) {
-                credentials.append(*credential);
-            }
+    for (const QByteArray &entry : listEntries(response)) {
+        if (const std::optional<OathCredential> credential = parseListEntry(entry)) {
+            credentials.append(*credential);
         }
-
-        i += length;
     }
-
     return credentials;
 }
 

@@ -72,8 +72,7 @@ bool PortalTextInput::typeText(const QString &text)
     QElapsedTimer totalTimer;
     totalTimer.start();
 
-    qCDebug(TextInputLog) << "PortalTextInput: typeText() called with" << text.length()
-                           << "characters, persistSession:" << m_persistSession;
+    qCDebug(TextInputLog) << "PortalTextInput: typeText() called, persistSession:" << m_persistSession;
 
     if (text.isEmpty()) {
         qCWarning(TextInputLog) << "PortalTextInput: Empty text provided";
@@ -298,8 +297,7 @@ bool PortalTextInput::createSession()
     if (m_secretStorage) {
         restoreToken = m_secretStorage->loadRestoreToken();
         qCDebug(TextInputLog) << "PortalTextInput: [TIMING] Restore token load took"
-                               << tokenTimer.elapsed() << "ms, empty:" << restoreToken.isEmpty()
-                               << "length:" << restoreToken.data().length();
+                               << tokenTimer.elapsed() << "ms, empty:" << restoreToken.isEmpty();
     }
 
     // Transient UTF-8 copy for the libportal FFI boundary (const char*); wiped right
@@ -461,7 +459,7 @@ bool PortalTextInput::createSession()
         const QString newToken = QString::fromUtf8(token);
         g_free(token);  // Free GLib-allocated string
 
-        qCDebug(TextInputLog) << "PortalTextInput: [DIAGNOSTIC] Got new restore token, length:" << newToken.length();
+        qCDebug(TextInputLog) << "PortalTextInput: [DIAGNOSTIC] Got new restore token";
 
         // Save to KWallet for persistence across daemon restarts
         if (m_secretStorage) {
@@ -509,7 +507,6 @@ bool PortalTextInput::sendKeycode(uint32_t keycode, bool pressed)
 
 bool PortalTextInput::sendKeyEvents(const QString &text)
 {
-    qCDebug(TextInputLog) << "PortalTextInput: Sending" << text.length() << "characters via libportal";
     qCDebug(TextInputLog) << "PortalTextInput: [TIMING] Started at" << QDateTime::currentMSecsSinceEpoch();
 
     bool success = true;
@@ -563,7 +560,7 @@ bool PortalTextInput::sendKeyEvents(const QString &text)
     }
 
     qCDebug(TextInputLog) << "PortalTextInput: [TIMING] Finished at" << QDateTime::currentMSecsSinceEpoch();
-    qCDebug(TextInputLog) << "PortalTextInput: Sent" << text.length() << "characters, success:" << success;
+    qCDebug(TextInputLog) << "PortalTextInput: Sent the text, success:" << success;
 
     return success;
 }

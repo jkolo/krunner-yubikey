@@ -88,7 +88,7 @@ Result<QString> QrCodeParser::parse(const QImage &image)
 
     const QString decodedText = QString::fromStdString(result.text());
 
-    qCDebug(QrCodeParserLog) << "Successfully decoded QR code, length:" << decodedText.length();
+    qCDebug(QrCodeParserLog) << "Successfully decoded QR code";
 
     return Result<QString>::success(decodedText);
 }

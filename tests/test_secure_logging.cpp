@@ -148,11 +148,7 @@ void TestSecureLogging::testSafeApduInfo_ValidApdu()
 {
     // CLA=00, INS=A1 (LIST), P1=00, P2=00
     QByteArray apdu = QByteArray::fromHex("00A10000");
-    const QString result = SecureLogging::safeApduInfo(apdu);
-    QVERIFY(result.contains("LIST"));
-    QVERIFY(result.contains("4 bytes"));
-    // Must NOT contain hex dump
-    QVERIFY(!result.contains("00a1"));
+    QCOMPARE(SecureLogging::safeApduInfo(apdu), "LIST");
 }
 
 void TestSecureLogging::testSafeApduInfo_TooShort()

@@ -175,7 +175,7 @@ Q_SIGNALS:
     /**
      * @brief Emitted when async code generation completes
      * @param code Generated TOTP/HOTP code (empty on error)
-     * @param validUntil Timestamp when code expires (0 on error)
+     * @param validUntil Timestamp when code expires (0 for HOTP and on error)
      * @param error Error message (empty on success)
      */
     void codeGenerated(const QString &code, qint64 validUntil, const QString &error);

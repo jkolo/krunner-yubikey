@@ -42,6 +42,11 @@ public:
      * Without CALCULATE ALL, every code takes a command of its own, and some of them a touch.
      */
     Result<QList<OathCredential>> calculateAll() override;
+    Result<QStringList> storedNames() override;
+
+private:
+    /// Sends a LIST command and checks its status word
+    Result<QByteArray> list(const QByteArray &command);
 };
 
 } // namespace Daemon

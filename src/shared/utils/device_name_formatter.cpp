@@ -62,7 +62,8 @@ bool isDefaultName(const QString &name, const QString &deviceId, quint32 modelCo
     const QString models = QRegularExpression::escape(modelToString(modelCode)) + QLatin1Char('|') + NITROKEYS;
     const QString end = serialNumber != 0 ? QStringLiteral(" - %1").arg(serialNumber) : QStringLiteral("(?: \\d+)?");
     const QRegularExpression pattern(QRegularExpression::anchoredPattern(QStringLiteral("(?:%1)%2").arg(models, end)));
-    return name == generateDefaultName(deviceId) || pattern.match(name).hasMatch();
+    const QString firstDefault = QStringLiteral("YubiKey ") + deviceId;  // of version 1.0
+    return name == generateDefaultName(deviceId) || name == firstDefault || pattern.match(name).hasMatch();
 }
 
 QString getDeviceDisplayName(const QString &deviceId,

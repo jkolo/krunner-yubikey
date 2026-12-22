@@ -6,6 +6,7 @@
 #include <QtTest>
 #include <memory>
 #include "daemon/oath/oath_protocol.h"
+#include "daemon/oath/nitrokey_secrets_oath_protocol.h"
 #include "daemon/oath/yk_oath_protocol.h"
 #include "helpers/log_capture.h"
 
@@ -252,14 +253,9 @@ void TestOathProtocol::testCreateSelectCommand()
 
 void TestOathProtocol::testCreateListCommand()
 {
-    QByteArray cmd = OathProtocol::createListCommand();
-
-    // LIST command: CLA INS P1 P2 (no Lc/Le)
-    QCOMPARE(cmd.length(), 4);
-    QCOMPARE((quint8)cmd[0], OathProtocol::CLA);
-    QCOMPARE((quint8)cmd[1], OathProtocol::INS_LIST);
-    QCOMPARE((quint8)cmd[2], (quint8)0x00); // P1
-    QCOMPARE((quint8)cmd[3], (quint8)0x00); // P2
+    // CLA INS P1 P2, for version 1 with Lc and a data byte, and Le
+    QCOMPARE(NitrokeySecretsOathProtocol::createListCommand().toHex(), "00a1000000");
+    QCOMPARE(NitrokeySecretsOathProtocol::createListCommandV1().toHex(), "00a10000010100");
 }
 
 void TestOathProtocol::testCreateCalculateCommand()

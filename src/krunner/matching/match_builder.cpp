@@ -152,8 +152,6 @@ KRunner::QueryMatch MatchBuilder::buildCredentialMatch(OathCredentialProxy *cred
         displayName = CredentialFormatter::formatDisplayName(tempCred, options);
     }
 
-    qCDebug(MatchBuilderLog) << "Formatted displayName:" << displayName;
-
     // Use generic OATH icon theme name
     const QString iconName = YubiKeyIconResolver::getGenericIconName();
 

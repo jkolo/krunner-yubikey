@@ -6,8 +6,12 @@
 #include <QtTest>
 #include <KRunner/AbstractRunner>
 #include <KRunner/QueryMatch>
+#include "helpers/log_capture.h"
+#include "helpers/private_session.h"
 #include "krunner/matching/match_builder.h"
 #include "mocks/mock_configuration_provider.h"
+#include "shared/dbus/oath_credential_proxy.h"
+#include "shared/dbus/oath_manager_proxy.h"
 #include "shared/types/oath_credential.h"
 
 using namespace YubiKeyOath::Shared;
@@ -97,10 +101,13 @@ private Q_SLOTS:
     // buildPasswordErrorMatch tests
     void testBuildPasswordErrorMatch();
 
+    void testLogsNoCode();
+
     // Real-world scenarios
     void testRelevanceScoring_RealWorldQueries();
 
 private:
+    PrivateSession m_session;
     MinimalRunner *m_runner = nullptr;
     MockConfigurationProvider *m_config = nullptr;
     TestableMatchBuilder *m_builder = nullptr;
@@ -109,6 +116,7 @@ private:
 
 void TestMatchBuilder::initTestCase()
 {
+    QVERIFY(m_session.start());
     m_runner = new MinimalRunner(this);
     m_config = new MockConfigurationProvider(this);
     m_builder = new TestableMatchBuilder(m_runner, m_config, m_actions);
@@ -304,6 +312,26 @@ void TestMatchBuilder::testBuildPasswordErrorMatch()
     QVERIFY(data.size() >= 6);
     QCOMPARE(data[4], QString("true")); // isPasswordError flag
     QCOMPARE(data[5], device._internalDeviceId); // deviceId
+}
+
+/// People send logs around when something does not work
+void TestMatchBuilder::testLogsNoCode()
+{
+    const QString code = QStringLiteral("123456");
+    m_config->setShowCode(true);
+    const LogCapture log;
+    OathCredentialProxy credential(QStringLiteral("/pl/jkolo/yubikey/oath/devices/1/credentials/github_colon_user"),
+                                   {{QStringLiteral("FullName"), QStringLiteral("GitHub:user")},
+                                    {QStringLiteral("Type"), QStringLiteral("TOTP")}});
+    QVERIFY(QMetaObject::invokeMethod(&credential, "onCodeGenerated", Q_ARG(QString, code),
+                                      Q_ARG(qint64, QDateTime::currentSecsSinceEpoch() + 30), Q_ARG(QString, QString())));
+
+    const KRunner::QueryMatch match =
+        m_builder->buildCredentialMatch(&credential, QStringLiteral("github"), OathManagerProxy::instance());
+
+    QVERIFY(match.text().contains(code));
+    QCOMPARE(log.messagesWith(code), QStringList());
+    QCOMPARE(log.messagesWith(QStringLiteral("Code length")), QStringList());
 }
 
 // ========== Real-World Scenarios ==========

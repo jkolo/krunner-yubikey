@@ -285,20 +285,8 @@ private:
      */
     [[nodiscard]] static QString cacheKey(const QString &deviceId, const QString &credentialName);
 
-    /**
-     * @brief Seeds code cache from device credentials (populated by CALCULATE_ALL)
-     * @param deviceId Device ID to seed cache for
-     *
-     * Reads credentials from device (which have .code populated from calculateAll())
-     * and caches valid TOTP codes for non-touch credentials.
-     */
-    void seedCacheFromCredentials(const QString &deviceId);
-
-    /**
-     * @brief Clears all cached codes for a device
-     * @param deviceId Device ID to clear cache for
-     */
-    void clearCacheForDevice(const QString &deviceId);
+    /// Also makes sure that the results of running calculations are used only once
+    void forgetCodes(const QString &deviceId);
 
     OathDeviceManager *m_deviceManager;  // Not owned
     OathDatabase *m_database;            // Not owned

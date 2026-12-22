@@ -57,6 +57,7 @@ public:
     static constexpr quint16 SW_OK = 0x9000;
     static constexpr quint16 SW_MORE_DATA = 0x6100;
     static constexpr quint16 SW_SECURITY_STATUS_NOT_SATISFIED = 0x6982;
+    static constexpr quint16 SW_NAME_EXISTS = 0x6983;  ///< Nitrokey since firmware 1.6; a YubiKey overwrites
     static constexpr quint16 SW_NO_SUCH_OBJECT = 0x6984;
     static constexpr quint16 SW_CONDITIONS_NOT_SATISFIED = 0x6985;
     static constexpr quint16 SW_WRONG_DATA = 0x6A80;
@@ -92,12 +93,6 @@ public:
      * @return APDU command bytes
      */
     static QByteArray createSelectCommand();
-
-    /**
-     * @brief Creates LIST credentials command
-     * @return APDU command bytes
-     */
-    static QByteArray createListCommand();
 
     /**
      * @brief Creates CALCULATE command for single credential
@@ -216,6 +211,12 @@ public:
                                     Version &outFirmwareVersion,
                                     bool &outRequiresPassword,
                                     quint32 &outSerialNumber) const;
+
+    /**
+     * @brief Splits a LIST response into its entries
+     * @return What parseListEntry() takes, also for entries that give no codes
+     */
+    static QList<QByteArray> listEntries(const QByteArray &response);
 
     /**
      * @brief Parses LIST response to extract credential names

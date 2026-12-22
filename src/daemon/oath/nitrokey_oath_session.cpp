@@ -33,39 +33,13 @@ Result<QList<OathCredential>> NitrokeyOathSession::calculateAll()
 
     // Since firmware 1.5, the list can tell which accounts need a touch
     const bool tellsTouch = m_firmwareVersion >= Version(4, 11, 0);
-    const QByteArray listResponse = sendApdu(tellsTouch ? NitrokeySecretsOathProtocol::createListCommandV1()
+    const Result<QByteArray> response = list(tellsTouch ? NitrokeySecretsOathProtocol::createListCommandV1()
                                                         : NitrokeySecretsOathProtocol::createListCommand());
-
-    if (listResponse.isEmpty()) {
-        qCWarning(YubiKeyOathDeviceLog) << "Empty response from LIST";
-        return Result<QList<OathCredential>>::error(i18n("Failed to list credentials"));
+    if (response.isError()) {
+        return Result<QList<OathCredential>>::error(response.error());
     }
-
-    qCDebug(YubiKeyOathDeviceLog) << "LIST response received:" << listResponse.length() << "bytes";
-
-    const quint16 listSw = OathProtocol::getStatusWord(listResponse);
-
-    // Check for session loss (applet not selected)
-    // NOTE: With CardTransaction doing SELECT before each operation, this should not happen
-    if (listSw == OathProtocol::SW_INS_NOT_SUPPORTED || listSw == OathProtocol::SW_CLA_NOT_SUPPORTED) {
-        qCWarning(YubiKeyOathDeviceLog) << "Session lost (SW=" << QString::number(listSw, 16) << ")";
-        return Result<QList<OathCredential>>::error(i18n("Session lost"));
-    }
-
-    // Check for authentication requirement (locale-independent error code)
-    if (listSw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
-        qCDebug(YubiKeyOathDeviceLog) << "Password required for LIST";
-        return Result<QList<OathCredential>>::error(OathErrorCodes::PASSWORD_REQUIRED);
-    }
-
-    // Check for success
-    if (listSw != 0x9000) {
-        qCWarning(YubiKeyOathDeviceLog) << "LIST failed: SW=" << QString::number(listSw, 16);
-        return Result<QList<OathCredential>>::error(i18n("Failed to list credentials (SW: %1)", QString::number(listSw, 16)));
-    }
-
-    QList<OathCredential> credentials = tellsTouch ? NitrokeySecretsOathProtocol::parseCredentialListV1(listResponse)
-                                                   : OathProtocol::parseCredentialList(listResponse);
+    QList<OathCredential> credentials = tellsTouch ? NitrokeySecretsOathProtocol::parseCredentialListV1(response.value())
+                                                   : OathProtocol::parseCredentialList(response.value());
 
     // Set device ID for all credentials
     for (auto &cred : credentials) {
@@ -84,6 +58,50 @@ Result<QList<OathCredential>> NitrokeyOathSession::calculateAll()
     }
 
     return Result<QList<OathCredential>>::success(credentials);
+}
+
+Result<QStringList> NitrokeyOathSession::storedNames()
+{
+    const Result<QByteArray> response = list(NitrokeySecretsOathProtocol::createListCommand());
+    if (response.isError()) {
+        return Result<QStringList>::error(response.error());
+    }
+    QStringList names;
+    for (const QByteArray &entry : OathProtocol::listEntries(response.value())) {
+        names.append(QString::fromUtf8(entry.mid(1)));  // after the type and the algorithm
+    }
+    return Result<QStringList>::success(names);
+}
+
+Result<QByteArray> NitrokeyOathSession::list(const QByteArray &command)
+{
+    const QByteArray response = sendApdu(command);
+
+    if (response.isEmpty()) {
+        qCWarning(YubiKeyOathDeviceLog) << "Empty response from LIST";
+        return Result<QByteArray>::error(i18n("Failed to list credentials"));
+    }
+
+    const quint16 sw = OathProtocol::getStatusWord(response);
+
+    // Check for session loss (applet not selected)
+    // NOTE: With CardTransaction doing SELECT before each operation, this should not happen
+    if (sw == OathProtocol::SW_INS_NOT_SUPPORTED || sw == OathProtocol::SW_CLA_NOT_SUPPORTED) {
+        qCWarning(YubiKeyOathDeviceLog) << "Session lost (SW=" << QString::number(sw, 16) << ")";
+        return Result<QByteArray>::error(i18n("Session lost"));
+    }
+
+    // Check for authentication requirement (locale-independent error code)
+    if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
+        qCDebug(YubiKeyOathDeviceLog) << "Password required for LIST";
+        return Result<QByteArray>::error(OathErrorCodes::PASSWORD_REQUIRED);
+    }
+
+    if (!OathProtocol::isSuccess(sw)) {
+        qCWarning(YubiKeyOathDeviceLog) << "LIST failed: SW=" << QString::number(sw, 16);
+        return Result<QByteArray>::error(i18n("Failed to list credentials (SW: %1)", QString::number(sw, 16)));
+    }
+    return Result<QByteArray>::success(response);
 }
 
 } // namespace Daemon

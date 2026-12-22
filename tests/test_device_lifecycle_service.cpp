@@ -361,6 +361,7 @@ private Q_SLOTS:
 
         // Names that the daemon has chosen when it knew less about the key
         QTest::newRow("only the ID") << QStringLiteral("YubiKey (...90ABCDEF)") << 0U << 0U << complete;
+        QTest::newRow("whole ID (version 1.0)") << QStringLiteral("YubiKey 1234567890ABCDEF") << 0U << 0U << complete;
         QTest::newRow("guessed model") << QStringLiteral("YubiKey 5 NFC") << guessed << 0U << complete;
         QTest::newRow("second of the guessed model") << QStringLiteral("YubiKey 5 NFC 2") << guessed << 0U << complete;
         QTest::newRow("no serial number") << QStringLiteral("YubiKey 5C NFC") << KEY.modelCode << 0U << complete;
@@ -384,6 +385,21 @@ private Q_SLOTS:
         connectKey(deviceId, SERIAL_NUMBER);
 
         QTEST(m_database->getDevice(deviceId)->deviceName, "name");
+    }
+
+    /// Another application can use the key at the moment when the daemon asks for its serial number and model
+    void testKeepsWhatIsKnownAboutKey()
+    {
+        const QString deviceId = QStringLiteral("1234567890ABCDEF");
+        connectKey(deviceId, SERIAL_NUMBER);
+        const OathDatabase::DeviceRecord complete = *m_database->getDevice(deviceId);
+
+        connectKey(deviceId, 0, toDeviceModel(yubiKey5(YubiKeyPort::USB_A)));
+
+        const OathDatabase::DeviceRecord record = *m_database->getDevice(deviceId);
+        QCOMPARE(record.serialNumber, SERIAL_NUMBER);
+        QCOMPARE(record.deviceModel, complete.deviceModel);
+        QCOMPARE(record.deviceName, complete.deviceName);
     }
 
     /// Only these need a number to tell them apart
@@ -450,10 +466,10 @@ private Q_SLOTS:
 
 private:
     /// @param serialNumber 0 if the key does not tell it
-    void connectKey(const QString &deviceId, quint32 serialNumber)
+    void connectKey(const QString &deviceId, quint32 serialNumber, const DeviceModel &model = KEY)
     {
         auto *device = new MockOathDevice(deviceId, this);
-        device->setModel(KEY, serialNumber);
+        device->setModel(model, serialNumber);
         qobject_cast<MockOathDeviceManager *>(m_deviceManager)->addDevice(device);
         m_service->onDeviceConnected(deviceId);
     }

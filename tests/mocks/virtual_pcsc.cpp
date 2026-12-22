@@ -43,6 +43,7 @@ enum class Power {
 struct Reader {
     std::shared_ptr<VirtualOathDevice> card;
     Power power = Power::On;
+    bool protocolAgreed = false;  ///< by whoever has connected last. A reset ends the agreement.
     int resets = 0;
     int cardId = 0;      ///< differs for every time that a card was put in
     DWORD cardEvents = 0;
@@ -256,6 +257,9 @@ LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
         if (reader.transactionOwner != handle) {
             world.misuse.append(QStringLiteral("SCardTransmit() without a transaction"));
         }
+        if (!reader.protocolAgreed) {
+            return SCARD_E_PROTO_MISMATCH;
+        }
         if (reader.power != Power::On) {
             return SCARD_E_NOT_TRANSACTED;
         }
@@ -334,11 +338,17 @@ void resetCard(const QString &readerName, Reset reset)
         changed.wait(&mutex);
     }
     reader.card->reset();
-    ++reader.resets;
+    if (reset != Reset::WarmWhileConnecting && reset != Reset::PowerCutWhileConnecting) {
+        ++reader.resets;
+    }
+    // Agreeing on the protocol comes after the power cut then
+    reader.protocolAgreed = reset == Reset::PowerCutWhileConnecting;
     switch (reset) {
     case Reset::Warm:
+    case Reset::WarmWhileConnecting:
         break;
     case Reset::PowerCut:
+    case Reset::PowerCutWhileConnecting:
         reader.power = Power::Off;
         break;
     case Reset::PowerLost:
@@ -596,7 +606,7 @@ LONG SCardGetStatusChange(SCARDCONTEXT id, DWORD timeout, SCARD_READERSTATE *rea
     }
 }
 
-LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD, DWORD, LPSCARDHANDLE handle, LPDWORD protocol)
+LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD shareMode, DWORD, LPSCARDHANDLE handle, LPDWORD protocol)
 {
     expectWorker("SCardConnect");
     const Call call("SCardConnect", id);
@@ -615,18 +625,20 @@ LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD, DWORD, LPSCARDHANDL
             return SCARD_E_UNKNOWN_READER;
         }
         Reader &reader = it->second;
-        if (!reader.card) {
+        const bool toReaderOnly = shareMode == SCARD_SHARE_DIRECT;
+        if (!reader.card && !toReaderOnly) {
             return SCARD_E_NO_SMARTCARD;
         }
-        if (reader.power == Power::Off && world.cardsStarting) {
+        if (reader.power == Power::Off && world.cardsStarting && !toReaderOnly) {
             reader.power = Power::On;
         }
-        if (reader.power != Power::On) {
+        if (reader.power != Power::On && !toReaderOnly) {
             return SCARD_W_UNPOWERED_CARD;
         }
         ++world.connected[name];
         *handle = ++world.lastId;
-        *protocol = SCARD_PROTOCOL_T1;
+        reader.protocolAgreed |= !toReaderOnly;
+        *protocol = reader.protocolAgreed ? SCARD_PROTOCOL_T1 : SCARD_PROTOCOL_UNDEFINED;
         world.connections[*handle] = {world.contexts[id], reader.card, name, reader.cardId, reader.resets};
         hook = world.connectHook;
     }
@@ -650,6 +662,9 @@ LONG SCardReconnect(SCARDHANDLE handle, DWORD, DWORD, DWORD initialization, LPDW
         return error;
     }
     Reader &reader = world.readers.at(connection->reader);
+    if (!reader.card) {
+        return SCARD_E_NO_SMARTCARD;
+    }
     if (initialization == SCARD_LEAVE_CARD) {
         if (reader.power != Power::On) {
             reader.power = Power::Lost;
@@ -664,6 +679,7 @@ LONG SCardReconnect(SCARDHANDLE handle, DWORD, DWORD, DWORD initialization, LPDW
         reader.power = Power::On;
     }
     world.connections.at(handle).resets = reader.resets;
+    reader.protocolAgreed = true;
     *protocol = SCARD_PROTOCOL_T1;
     return SCARD_S_SUCCESS;
 }
@@ -678,6 +694,27 @@ LONG SCardDisconnect(SCARDHANDLE handle, DWORD)
     const QMutexLocker locker(&mutex);
     endTransaction(connection->reader, handle);
     world.connections.erase(handle);
+    return SCARD_S_SUCCESS;
+}
+
+LONG SCardStatus(SCARDHANDLE handle, LPSTR, LPDWORD, LPDWORD state, LPDWORD protocol, LPBYTE, LPDWORD)
+{
+    std::optional<Connection> connection;
+    const Call call("SCardStatus", handle, connection);
+    if (call.error() != SCARD_S_SUCCESS) {
+        return call.error();
+    }
+    const QMutexLocker locker(&mutex);
+    if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
+        return error;
+    }
+    const Reader &reader = world.readers.at(connection->reader);
+    if (state) {
+        *state = reader.power == Power::On ? SCARD_PRESENT | SCARD_POWERED | SCARD_NEGOTIABLE : SCARD_PRESENT;
+    }
+    if (protocol) {
+        *protocol = reader.protocolAgreed ? SCARD_PROTOCOL_T1 : SCARD_PROTOCOL_UNDEFINED;
+    }
     return SCARD_S_SUCCESS;
 }
 

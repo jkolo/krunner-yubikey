@@ -20,8 +20,24 @@ constexpr qsizetype MAX_ANSWER = 4096;
 
 LONG connectTo(SCARDCONTEXT context, const QString &readerName, SCARDHANDLE &card)
 {
+    const QByteArray reader = readerName.toUtf8();
     DWORD protocol = 0;
-    return SCardConnect(context, readerName.toUtf8().constData(), SCARD_SHARE_SHARED, SCARD_PROTOCOL_T1, &card, &protocol);
+    LONG error = SCardConnect(context, reader.constData(), SCARD_SHARE_SHARED, SCARD_PROTOCOL_T1, &card, &protocol);
+    if (error != SCARD_W_UNPOWERED_CARD) {
+        return error;
+    }
+
+    // Usually, SCardConnect() turns a card on again. But if another application uses SCardReconnect() first, PC/SC
+    // believes that the card has power. Then somebody has to reset it, for which a connection to its reader is enough.
+    error = SCardConnect(context, reader.constData(), SCARD_SHARE_DIRECT, 0, &card, &protocol);
+    if (error != SCARD_S_SUCCESS) {
+        return error;
+    }
+    error = SCardReconnect(card, SCARD_SHARE_SHARED, SCARD_PROTOCOL_T1, SCARD_RESET_CARD, &protocol);
+    if (error != SCARD_S_SUCCESS) {
+        SCardDisconnect(card, SCARD_LEAVE_CARD);
+    }
+    return error;
 }
 
 } // namespace
@@ -57,15 +73,34 @@ CardConnection::~CardConnection()
 
 LONG CardConnection::beginTransaction()
 {
-    LONG error = SCardBeginTransaction(m_card);
+    LONG error = tryToBeginTransaction();
     for (int i = 0; error == SCARD_W_RESET_CARD && i < MAX_RECONNECTS; ++i) {
         qCInfo(YubiKeyPcscLog) << "Another application has reset the card in" << m_readerName;
         error = reconnect();
         if (error == SCARD_S_SUCCESS) {
-            error = SCardBeginTransaction(m_card);
+            error = tryToBeginTransaction();
         }
     }
     return error;
+}
+
+LONG CardConnection::tryToBeginTransaction()
+{
+    const LONG error = SCardBeginTransaction(m_card);
+    if (error != SCARD_S_SUCCESS) {
+        return error;
+    }
+
+    // PC/SC does not tell about a reset that happens while somebody connects to the card. No command would work then,
+    // because the card has no power any more or PC/SC has forgotten the protocol.
+    DWORD state = 0;
+    DWORD protocol = 0;
+    const LONG statusError = SCardStatus(m_card, nullptr, nullptr, &state, &protocol, nullptr, nullptr);
+    if (statusError == SCARD_S_SUCCESS && (state & SCARD_POWERED) != 0 && protocol == SCARD_PROTOCOL_T1) {
+        return SCARD_S_SUCCESS;
+    }
+    endTransaction();
+    return statusError == SCARD_S_SUCCESS ? SCARD_W_RESET_CARD : statusError;
 }
 
 LONG CardConnection::reconnect()
@@ -74,12 +109,6 @@ LONG CardConnection::reconnect()
     // only SCardConnect() turns it on again.
     SCARDHANDLE newCard = 0;
     const LONG error = connectTo(m_context, m_readerName, newCard);
-    if (error == SCARD_W_UNPOWERED_CARD) {
-        // Another application has used SCardReconnect() nevertheless. PC/SC now believes that the card has power,
-        // so nobody can connect to it until somebody resets it.
-        DWORD protocol = 0;
-        return SCardReconnect(m_card, SCARD_SHARE_SHARED, SCARD_PROTOCOL_T1, SCARD_RESET_CARD, &protocol);
-    }
     if (error == SCARD_S_SUCCESS) {
         SCardDisconnect(std::exchange(m_card, newCard), SCARD_LEAVE_CARD);
     }

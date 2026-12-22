@@ -145,44 +145,14 @@ QByteArray NitrokeySecretsOathProtocol::createListCommandV1()
 QList<OathCredential> NitrokeySecretsOathProtocol::parseCredentialListV1(const QByteArray &response)
 {
     QList<OathCredential> credentials;
-
-    if (response.length() < 2) {
-        return credentials;
-    }
-
-    // Check status word
-    quint16 const sw = getStatusWord(response);
-    if (!isSuccess(sw)) {
-        return credentials;
-    }
-
-    // Parse TLV data (excluding status word)
-    QByteArray data = response.left(response.length() - 2);
-
-    int i = 0;
-    while (i < data.length()) {
-        if (i + 2 > data.length()) { break;
-}
-
-        quint8 const tag = data[i++];
-        quint8 const length = data[i++];
-
-        if (i + length > data.length()) { break;
-}
-
-        if (tag == TAG_NAME_LIST) { // TAG_NAME_LIST = 0x72
-            QByteArray entry = data.mid(i, length);
-            const quint8 properties = entry.isEmpty() ? 0 : entry.back();
-            entry.chop(1);
-            if (std::optional<OathCredential> credential = parseListEntry(entry)) {
-                credential->requiresTouch = (properties & 0x01) != 0;
-                credentials.append(*credential);
-            }
+    for (QByteArray &entry : listEntries(response)) {
+        const quint8 properties = entry.isEmpty() ? 0 : entry.back();
+        entry.chop(1);
+        if (std::optional<OathCredential> credential = parseListEntry(entry)) {
+            credential->requiresTouch = (properties & 0x01) != 0;
+            credentials.append(*credential);
         }
-
-        i += length;
     }
-
     return credentials;
 }
 

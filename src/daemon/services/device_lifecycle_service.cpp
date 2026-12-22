@@ -320,6 +320,9 @@ void DeviceLifecycleService::updateRecord(const OathDevice &device)
     const DeviceModel model = device.deviceModel();
     const quint32 serialNumber = device.serialNumber();
     const std::optional<OathDatabase::DeviceRecord> old = m_database->getDevice(deviceId);
+    if (old && old->serialNumber != 0 && serialNumber == 0) {
+        return;  // It could not be read this time, and without it the model is only a guess
+    }
     if (!old || !m_database->updateDeviceInfo(deviceId, device.firmwareVersion(), model.modelCode, serialNumber, device.formFactor())) {
         qCWarning(OathDaemonLog) << "DeviceLifecycleService: Failed to update device info in database for:" << deviceId;
         return;

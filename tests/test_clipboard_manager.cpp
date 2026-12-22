@@ -9,6 +9,7 @@
 #include <QMimeData>
 #include <KSystemClipboard>
 #include "../src/daemon/clipboard/clipboard_manager.h"
+#include "helpers/log_capture.h"
 
 using namespace YubiKeyOath::Daemon;
 
@@ -48,6 +49,7 @@ private Q_SLOTS:
 
     // Verification
     void testCopyToClipboard_VerifiesClipboardContent();
+    void testLogsNothingAboutText();
 
     // Auto-clear functionality
     void testAutoClear_NoTimeout_TimerNotStarted();
@@ -221,6 +223,20 @@ void TestClipboardManager::testPasswordManagerHint_ValueIsSecret()
 
     const QByteArray hint = mimeData->data(QStringLiteral("x-kde-passwordManagerHint"));
     QCOMPARE(hint, QByteArray("secret"));
+}
+
+void TestClipboardManager::testLogsNothingAboutText()
+{
+    const auto logOfCopying = [this](const QString &text) {
+        const LogCapture log;
+        m_manager->copyToClipboard(text, 0);
+        return log.messages();
+    };
+
+    const QStringList log = logOfCopying(QStringLiteral("123456"));
+
+    QVERIFY(!log.isEmpty());
+    QCOMPARE(logOfCopying(QStringLiteral("12345678")), log);
 }
 
 void TestClipboardManager::testCopyToClipboard_VerifiesClipboardContent()

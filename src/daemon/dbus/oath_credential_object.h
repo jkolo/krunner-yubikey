@@ -141,7 +141,7 @@ Q_SIGNALS:
     /**
      * @brief Emitted when async code generation completes
      * @param code Generated code (empty if error)
-     * @param validUntil Unix timestamp when code expires (0 if error)
+     * @param validUntil Unix timestamp when code expires (0 for HOTP and if error)
      * @param error Error message (empty if success)
      */
     void CodeGenerated(const QString &code, qint64 validUntil, const QString &error);

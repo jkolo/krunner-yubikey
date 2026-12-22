@@ -16,12 +16,14 @@
 #include <thread>
 
 #include "daemon/infrastructure/pcsc_worker_pool.h"
+#include "daemon/oath/nitrokey_oath_device.h"
 #include "daemon/oath/oath_device_manager.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/password_service.h"
 #include "mocks/mock_daemon_configuration.h"
 #include "mocks/mock_oath_database.h"
 #include "mocks/mock_secret_storage.h"
+#include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 #include "mocks/virtual_yubikey.h"
 
@@ -136,6 +138,24 @@ private Q_SLOTS:
         QCOMPARE(m_connected->first().first().toString(), KEY_ID);
         // Signals to an object that lives in a worker thread would never arrive
         QCOMPARE(m_manager->getDevice(KEY_ID)->thread(), thread());
+    }
+
+    void testRecognizesNitrokeys_data()
+    {
+        QTest::addColumn<QString>("reader");
+        QTest::newRow("by the name of the reader") << QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00");
+        QTest::newRow("by the serial number in its answer") << QStringLiteral("Some NFC reader 00 00");
+    }
+
+    void testRecognizesNitrokeys()
+    {
+        QFETCH(const QString, reader);
+        VirtualPcsc::plugIn(reader, std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 14, 0)));
+
+        m_manager->startMonitoring();
+
+        QTRY_COMPARE(m_connected->count(), 1);
+        QVERIFY(qobject_cast<NitrokeyOathDevice *>(m_manager->getDevice(m_connected->first().first().toString())));
     }
 
     void testConnectsEachKeyOnce()

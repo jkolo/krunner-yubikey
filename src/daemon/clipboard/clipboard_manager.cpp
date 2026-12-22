@@ -27,7 +27,6 @@ ClipboardManager::ClipboardManager(QObject *parent)
 bool ClipboardManager::copyToClipboard(const QString &text, int clearAfterSeconds)
 {
     qCDebug(OathDaemonLog) << "ClipboardManager: Copying sensitive text to clipboard"
-             << "length:" << text.length()
              << "auto-clear:" << clearAfterSeconds << "seconds";
 
     if (!m_clipboard) {
@@ -54,11 +53,7 @@ bool ClipboardManager::copyToClipboard(const QString &text, int clearAfterSecond
     if (clipboardContent == text) {
         qCDebug(OathDaemonLog) << "ClipboardManager: Text copied successfully with KSystemClipboard - VERIFIED in clipboard";
     } else {
-        // Never log the OTP code itself — only lengths (TASK-034). OathDaemonLog
-        // defaults to QtWarningMsg, so this branch is active in production.
-        qCWarning(OathDaemonLog) << "ClipboardManager: clipboard verification mismatch"
-                                     << "(length expected" << text.length()
-                                     << "got" << clipboardContent.length() << ")";
+        qCWarning(OathDaemonLog) << "ClipboardManager: The clipboard does not contain the text";
     }
 
     // Setup auto-clear timer if requested

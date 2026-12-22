@@ -220,38 +220,17 @@ Result<QList<OathCredential>> YkOathSession::calculateAll()
     return Result<QList<OathCredential>>::success(credentials);
 }
 
-Result<QList<OathCredential>> YkOathSession::listCredentials()
+Result<QStringList> YkOathSession::storedNames()
 {
-    qCDebug(YubiKeyOathDeviceLog) << "listCredentials() for device" << m_deviceId;
-
-    // Create LIST command
-    const QByteArray command = OathProtocol::createListCommand();
-    const QByteArray response = sendApdu(command);
-
-    if (response.isEmpty()) {
-        qCDebug(YubiKeyOathDeviceLog) << "Empty response from LIST";
-        return Result<QList<OathCredential>>::error(i18n("Failed to list credentials"));
+    const Result<QList<OathCredential>> credentials = calculateAll();
+    if (credentials.isError()) {
+        return Result<QStringList>::error(credentials.error());
     }
-
-    // Check status word
-    const quint16 sw = OathProtocol::getStatusWord(response);
-
-    // Check for authentication requirement
-    if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
-        qCDebug(YubiKeyOathDeviceLog) << "Password required for LIST";
-        return Result<QList<OathCredential>>::error(OathErrorCodes::PASSWORD_REQUIRED);
+    QStringList names;
+    for (const OathCredential &credential : credentials.value()) {
+        names.append(credential.originalName);
     }
-
-    // Parse credential list
-    QList<OathCredential> credentials = OathProtocol::parseCredentialList(response);
-
-    // Set device ID for all credentials
-    for (auto &cred : credentials) {
-        cred.deviceId = m_deviceId;
-    }
-
-    qCDebug(YubiKeyOathDeviceLog) << "Listed" << credentials.size() << "credentials";
-    return Result<QList<OathCredential>>::success(credentials);
+    return Result<QStringList>::success(names);
 }
 
 Result<void> YkOathSession::authenticate(const QString &password, const QString &deviceId)
@@ -355,8 +334,6 @@ Result<void> YkOathSession::putCredential(const OathCredentialData &data)
         return Result<void>::error(i18n("Failed to encode credential data"));
     }
 
-    qCDebug(YubiKeyOathDeviceLog) << "Sending PUT command, length:" << command.length();
-
     // Send command
     const QByteArray response = sendApdu(command);
 
@@ -375,6 +352,11 @@ Result<void> YkOathSession::putCredential(const OathCredentialData &data)
     }
 
     // Handle specific error cases
+    if (sw == OathProtocol::SW_NAME_EXISTS) {
+        qCWarning(YubiKeyOathDeviceLog) << "The key refuses to overwrite an entry";
+        return Result<void>::error(i18n("Credential with this name already exists on the YubiKey"));
+    }
+
     if (sw == OathProtocol::SW_INSUFFICIENT_SPACE) {
         qCWarning(YubiKeyOathDeviceLog) << "Insufficient space on YubiKey";
         return Result<void>::error(i18n("Insufficient space on YubiKey"));
@@ -411,8 +393,6 @@ Result<void> YkOathSession::deleteCredential(const QString &name)
         qCWarning(YubiKeyOathDeviceLog) << "Failed to create DELETE command";
         return Result<void>::error(i18n("Failed to encode credential name"));
     }
-
-    qCDebug(YubiKeyOathDeviceLog) << "Sending DELETE command, length:" << command.length();
 
     // Send command
     const QByteArray response = sendApdu(command);
@@ -466,15 +446,7 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
         return Result<void>::error(i18n("Device ID required for password derivation"));
     }
 
-    // Execute SELECT to ensure OATH application is selected before SET_CODE
-    qCDebug(YubiKeyOathDeviceLog) << "Executing SELECT before SET_CODE";
-    QByteArray selectChallenge;
-    Version firmwareVersion;  // Not used in password change flow
-    auto selectResult = selectOathApplication(selectChallenge, firmwareVersion);
-    if (selectResult.isError()) {
-        qCWarning(YubiKeyOathDeviceLog) << "Failed to SELECT OATH application:" << selectResult.error();
-        return Result<void>::error(i18n("Failed to select OATH application: %1", selectResult.error()));
-    }
+    // No SELECT here: the key would forget that changePassword() has unlocked it
 
     // Derive key from password using PBKDF2
     QByteArray const key = PasswordDerivation::deriveKeyPbkdf2(
@@ -510,8 +482,6 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
         qCWarning(YubiKeyOathDeviceLog) << "Failed to create SET_CODE command";
         return Result<void>::error(i18n("Failed to create SET_CODE command"));
     }
-
-    qCDebug(YubiKeyOathDeviceLog) << "Sending SET_CODE command, length:" << command.length();
 
     // Send command
     const QByteArray apduResponse = sendApdu(command);

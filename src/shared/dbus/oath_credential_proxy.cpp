@@ -253,7 +253,6 @@ void OathCredentialProxy::connectToSignals()
 void OathCredentialProxy::onCodeGenerated(const QString &code, qint64 validUntil, const QString &error)
 {
     qCDebug(OathCredentialProxyLog) << "CodeGenerated signal received for" << m_fullName
-                                     << "Code length:" << code.length()
                                      << "ValidUntil:" << validUntil
                                      << "Error:" << error;
 

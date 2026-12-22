@@ -58,13 +58,10 @@ CredentialService::CredentialService(OathDeviceManager *deviceManager,
     Q_ASSERT(m_database);
     Q_ASSERT(m_config);
 
-    // Seed code cache when credentials are fetched (includes CALCULATE_ALL codes)
-    connect(this, &CredentialService::credentialsUpdated,
-            this, &CredentialService::seedCacheFromCredentials);
-
-    // Clear code cache when device disconnects (card handles become invalid)
-    connect(m_deviceManager, &OathDeviceManager::deviceDisconnected,
-            this, &CredentialService::clearCacheForDevice);
+    // The next key with this ID and the next account with this name can have other secrets
+    connect(m_deviceManager, &OathDeviceManager::deviceDisconnected, this, &CredentialService::forgetCodes);
+    connect(m_deviceManager, &OathDeviceManager::credentialCacheFetchedForDevice, this, &CredentialService::forgetCodes);
+    connect(this, &CredentialService::credentialsUpdated, this, &CredentialService::forgetCodes);
 
     qCDebug(OathDaemonLog) << "CredentialService: Initialized with code cache";
 }
@@ -78,67 +75,11 @@ QString CredentialService::cacheKey(const QString &deviceId, const QString &cred
     return deviceId + QStringLiteral("/") + credentialName;
 }
 
-void CredentialService::seedCacheFromCredentials(const QString &deviceId)
+void CredentialService::forgetCodes(const QString &deviceId)
 {
-    auto *device = m_deviceManager->getDevice(deviceId);
-    if (!device) {
-        return;
-    }
-
-    const auto credentials = device->credentials();
-    int seeded = 0;
-
-    for (const auto &cred : credentials) {
-        // Only cache TOTP codes that don't require touch and have a valid code
-        if (!cred.isTotp || cred.requiresTouch || cred.code.isEmpty() || cred.validUntil <= 0) {
-            continue;
-        }
-
-        const qint64 currentTime = QDateTime::currentSecsSinceEpoch();
-        if (cred.validUntil <= currentTime) {
-            continue; // Already expired
-        }
-
-        const QString key = cacheKey(deviceId, cred.originalName);
-        m_codeCache[key] = {.code = cred.code, .validUntil = cred.validUntil};
-        seeded++;
-    }
-
-    if (seeded > 0) {
-        qCDebug(OathDaemonLog) << "CredentialService: Seeded code cache with" << seeded
-                                  << "codes from CALCULATE_ALL for device:" << deviceId;
-    }
-}
-
-void CredentialService::clearCacheForDevice(const QString &deviceId)
-{
-    const QString prefix = deviceId + QStringLiteral("/");
-    int removed = 0;
-
-    auto it = m_codeCache.begin();
-    while (it != m_codeCache.end()) {
-        if (it.key().startsWith(prefix)) {
-            it = m_codeCache.erase(it);
-            removed++;
-        } else {
-            ++it;
-        }
-    }
-
-    // Also clear pending generations for this device
-    auto pit = m_pendingGenerations.begin();
-    while (pit != m_pendingGenerations.end()) {
-        if (pit->startsWith(prefix)) {
-            pit = m_pendingGenerations.erase(pit);
-        } else {
-            ++pit;
-        }
-    }
-
-    if (removed > 0) {
-        qCDebug(OathDaemonLog) << "CredentialService: Cleared" << removed
-                                  << "cached codes for device:" << deviceId;
-    }
+    const auto isOfDevice = [prefix = cacheKey(deviceId, QString())](const QString &key) { return key.startsWith(prefix); };
+    m_codeCache.removeIf([&isOfDevice](const auto &code) { return isOfDevice(code.key()); });
+    m_pendingGenerations.removeIf(isOfDevice);
 }
 
 void CredentialService::appendCachedCredentialsForOfflineDevice(
@@ -347,6 +288,7 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
     }
 
     qCDebug(OathDaemonLog) << "CredentialService: Credential added successfully";
+    QMetaObject::invokeMethod(this, [this, deviceId] { Q_EMIT credentialsUpdated(deviceId); }, Qt::QueuedConnection);
     return {QStringLiteral("Success"), QString::fromUtf8(OathProtocol::storedName(data.name))};
 }
 
@@ -454,12 +396,12 @@ void CredentialService::generateCodeAsync(const QString &deviceId, const QString
 
         // Emit result on main thread and update cache
         QMetaObject::invokeMethod(this, [this, deviceId, credentialName, result, key]() {
-            // Remove from pending set
-            m_pendingGenerations.remove(key);
+            // Removes nothing if forgetCodes() was called in the meantime
+            const bool isCurrent = m_pendingGenerations.remove(key);
 
             // A HOTP code can be used only once
             const GenerateCodeResult generated = result.valueOr({});
-            if (generated.validUntil > 0) {
+            if (isCurrent && generated.validUntil > 0) {
                 m_codeCache[key] = generated;
             }
 

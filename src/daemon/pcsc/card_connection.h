@@ -58,6 +58,8 @@ public:
 private:
     CardConnection(SCARDCONTEXT context, SCARDHANDLE card, const QString &readerName);
 
+    /// @return SCARD_W_RESET_CARD if the connection has to be replaced first
+    LONG tryToBeginTransaction();
     /// Makes the connection usable after a reset. If that fails, it can be tried again.
     LONG reconnect();
 

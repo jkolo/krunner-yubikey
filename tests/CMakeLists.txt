@@ -580,6 +580,7 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
         add_yubikey_test(test_oath_device_manager
             SOURCES test_oath_device_manager.cpp
                     mocks/mock_secret_storage.cpp
+                    mocks/virtual_nitrokey.cpp
                     mocks/virtual_pcsc.cpp
                     mocks/virtual_oath_device.cpp
                     mocks/virtual_yubikey.cpp

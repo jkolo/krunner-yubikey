@@ -24,6 +24,7 @@
  * - SCardConnect() and SCardBeginTransaction() wait while another application has a transaction.
  * - A card handle stays dead after its key was removed, even if the key comes back.
  * - After another application has reset a card, everything is refused that uses a handle from before.
+ *   Whoever connects to the card during that reset is not told about it, but cannot send commands either.
  * - SCardConnect() turns the power of a card on again. SCardReconnect() with SCARD_LEAVE_CARD does not, but
  *   PC/SC then believes that the card has power, and nobody can connect to it until somebody resets it.
  * - A reader is listed before it is known whether there is a card in it.
@@ -57,6 +58,9 @@ enum class Reset {
     Warm,       ///< disconnect with SCARD_RESET_CARD
     PowerCut,   ///< disconnect with SCARD_UNPOWER_CARD, like ykman
     PowerLost,  ///< the same, before one more application uses SCardReconnect() with SCARD_LEAVE_CARD, like OpenSC
+    // The same while somebody connects, so nobody tells the owner of that connection
+    WarmWhileConnecting,
+    PowerCutWhileConnecting,
 };
 /// Waits for the end of a transaction before
 void resetCard(const QString &reader, Reset reset);

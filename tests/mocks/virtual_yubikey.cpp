@@ -74,7 +74,7 @@ VirtualYubiKey::Answer VirtualYubiKey::answerTo(const Command &command, Locker &
     if (!m_unlocked) {
         return std::unexpected(LOCKED);
     }
-    // P2 can also be 0 for CALCULATE, which then gives the whole HMAC
+    // P2 can also be 0 for both, which then give the whole HMAC, but the daemon never asks for it
     const bool calculates = command.instruction == 0xA2 || command.instruction == 0xA4;
     if (command.p1 != 0 || command.p2 != (calculates ? 1 : 0)) {
         return std::unexpected(WRONG_PARAMETERS);

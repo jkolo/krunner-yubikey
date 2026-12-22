@@ -49,6 +49,9 @@ const QString CREDENTIAL = QStringLiteral("pl.jkolo.yubikey.oath.Credential");
 const QString PROPERTIES = QStringLiteral("org.freedesktop.DBus.Properties");
 const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
 
+/// This time step began in 2017 and ends in 2065, so a code stays the same during a test: the one for count 1
+constexpr int LONG_PERIOD = 1500000000;
+
 /// Shows nothing, but the daemon does not even try to show a notification if nobody could
 class Notifications : public QObject
 {
@@ -255,8 +258,9 @@ private Q_SLOTS:
         connectKey();
         m_daemon.reset();
         m_daemon = std::make_unique<OathDBusService>();
+        QTRY_VERIFY(device() && device()->state() == DeviceState::Ready);
 
-        QTRY_COMPARE(nameOfKey(), name);
+        QCOMPARE(nameOfKey(), name);
     }
 
     /// The key counts these codes itself, so none of them may get lost or be copied twice
@@ -282,12 +286,16 @@ private Q_SLOTS:
 
         call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
         QTRY_VERIFY(!notifications.texts().filter(QStringLiteral("755224")).isEmpty());
+        call(CREDENTIAL_PATH, CREDENTIAL, "TypeCode", {true});  // copies the code, because it cannot type it here
+        QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));
         call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
         QTRY_VERIFY(hasObject(QStringLiteral("new")));
 
-        QCOMPARE(log.messagesWith(QStringLiteral("755224")), QStringList());
-        QCOMPARE(log.messagesWith(QStringLiteral("JBSWY3DPEHPK3PXP")), QStringList());
-        static const QRegularExpression lengthOfSecret(QStringLiteral("secret.*\\d"), QRegularExpression::CaseInsensitiveOption);
+        for (const char *secret : {"755224", "287082", "JBSWY3DPEHPK3PXP"}) {
+            QCOMPARE(log.messagesWith(QString::fromLatin1(secret)), QStringList());
+        }
+        static const QRegularExpression lengthOfSecret(QStringLiteral("(secret|Clipboard|Typing|typeText|Sen[dt]).*\\d+( char|$)"
+                                                                      "|(secret|Clipboard|Text).*length"));
         QCOMPARE(log.messagesWith(lengthOfSecret), QStringList());
     }
 
@@ -315,8 +323,7 @@ private Q_SLOTS:
     /// After a change of the accounts, the daemon uses the codes that it has got from the key along with their list
     void testCopiesCodeForOtherPeriod()
     {
-        // This period began in 2017 and ends in 2065, so nothing makes the daemon ask for a newer code
-        const QString name = QStringLiteral("1500000000/GitHub:user");
+        const QString name = QStringLiteral("%1/GitHub:user").arg(LONG_PERIOD);
         connectKey({{.name = name.toUtf8()}, {.name = "old"}});
         call(credentialPath(QStringLiteral("old")), CREDENTIAL, "Delete", {});
         QTRY_VERIFY(!hasObject(QStringLiteral("old")));
@@ -324,6 +331,59 @@ private Q_SLOTS:
         call(credentialPath(name), CREDENTIAL, "CopyToClipboard", {});
 
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));  // RFC 4226, appendix D: count 1
+    }
+
+    void testCopiesCodeOfNewSecret_data()
+    {
+        QTest::addColumn<bool>("deletesOldAccount");
+        QTest::newRow("deleted and added again") << true;
+        QTest::newRow("overwritten") << false;
+    }
+
+    /// Services let their users set up two-factor authentication anew, usually with the same account name
+    void testCopiesCodeOfNewSecret()
+    {
+        QFETCH(const bool, deletesOldAccount);
+        const QString name = QStringLiteral("%1/GitHub:user").arg(LONG_PERIOD);
+        connectKey({{.name = name.toUtf8()}});
+        call(credentialPath(name), CREDENTIAL, "CopyToClipboard", {});
+        QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));  // RFC 4226, appendix D: count 1
+        if (deletesOldAccount) {
+            call(credentialPath(name), CREDENTIAL, "Delete", {});
+            QTRY_VERIFY(!hasObject(name));
+        }
+
+        const QDBusPendingCall added = QDBusConnection("client").asyncCall(message(
+            DEVICE_PATH, DEVICE, "AddCredential", {"GitHub:user", "JBSWY3DPEHPK3PXP", "", "", 0, LONG_PERIOD, 0, false}));
+        QTRY_VERIFY(added.isFinished());
+        QTRY_VERIFY(hasObject(name));
+        call(credentialPath(name), CREDENTIAL, "CopyToClipboard", {});
+
+        QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("996554"));
+    }
+
+    void testUsesCodeAgainWhileItIsValid_data()
+    {
+        QTest::addColumn<int>("period");
+        QTest::addColumn<int>("calculations");
+        QTest::newRow("too short to type it") << 10 << 2;
+        QTest::newRow("long enough") << LONG_PERIOD << 1;
+    }
+
+    /// KRunner asks for the same codes after every letter
+    void testUsesCodeAgainWhileItIsValid()
+    {
+        QFETCH(const int, period);
+        const QString name = QStringLiteral("%1/GitHub:user").arg(period);
+        connectKey({{.name = name.toUtf8()}});
+        const QSignalSpy generated(service()->getCredentialService(), &CredentialService::codeGenerated);
+
+        for (int i = 1; i <= 2; ++i) {
+            call(credentialPath(name), CREDENTIAL, "GenerateCode", {});
+            QTRY_COMPARE(generated.count(), i);
+        }
+
+        QTEST(static_cast<int>(m_key->commands(0xA2).size()), "calculations");
     }
 
     /// A key can wait for a touch much longer than a code is valid

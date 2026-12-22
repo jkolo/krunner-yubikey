@@ -40,7 +40,7 @@ private:
 void TestE2EDeviceLifecycle::initTestCase()
 {
     // The installed daemon uses the PC/SC service, KWallet and database of whoever runs the test
-    if (!qEnvironmentVariableIsSet("YUBIKEY_OATH_SANDBOX")) {
+    if (qgetenv("YUBIKEY_OATH_SANDBOX") != "1") {
         QSKIP("starts /usr/bin/yubikey-oath-daemon; set YUBIKEY_OATH_SANDBOX=1 only where it cannot reach a real key");
     }
 

@@ -75,6 +75,11 @@ private:
 
 void TestYubiKeyProxy::initTestCase()
 {
+    // The installed daemon uses the PC/SC service, KWallet and database of whoever runs the test
+    if (!qEnvironmentVariableIsSet("YUBIKEY_OATH_SANDBOX")) {
+        QSKIP("starts /usr/bin/yubikey-oath-daemon; set YUBIKEY_OATH_SANDBOX=1 only where it cannot reach a real key");
+    }
+
     qDebug() << "\n========================================";
     qDebug() << "TestYubiKeyProxy: D-Bus Proxy Tests";
     qDebug() << "========================================\n";

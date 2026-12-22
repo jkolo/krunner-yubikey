@@ -116,8 +116,10 @@ RUN pacman -Syu --noconfirm && \
     && pacman -Scc --noconfirm
 
 # Setup environment
+# YUBIKEY_OATH_SANDBOX: the tests that start the installed daemon may run, there is no real key here
 ENV QT_QPA_PLATFORM=offscreen \
-    DISPLAY=:99
+    DISPLAY=:99 \
+    YUBIKEY_OATH_SANDBOX=1
 
 WORKDIR /workspace
 

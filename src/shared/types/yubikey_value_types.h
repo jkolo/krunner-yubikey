@@ -8,9 +8,8 @@
 
 #include <QString>
 #include <utility>
-#include <QMetaType>
-#include <QDBusArgument>
 #include <QDateTime>
+#include <QDBusArgument>
 #include "../utils/version.h"
 #include "yubikey_model.h"
 #include "device_state.h"
@@ -19,7 +18,7 @@ namespace YubiKeyOath {
 namespace Shared {
 
 /**
- * @brief Information about a YubiKey device for D-Bus transfer
+ * @brief Information about a device
  */
 struct DeviceInfo {
     QString deviceName;         ///< Friendly name
@@ -34,15 +33,13 @@ struct DeviceInfo {
     bool hasValidPassword{false}; ///< We have a valid password stored
     QDateTime lastSeen;         ///< Last time device was seen (for offline devices)
 
-    // Internal fields (not exported via D-Bus, used only within daemon for identification)
-    QString _internalDeviceId;  ///< Internal device ID (hex string) - NOT serialized to D-Bus
+    QString _internalDeviceId;  ///< Device ID (hex string)
 
-    // Helper method for backward compatibility
     [[nodiscard]] bool isConnected() const { return state != DeviceState::Disconnected; }
 };
 
 /**
- * @brief Information about an OATH credential for D-Bus transfer
+ * @brief Information about an OATH credential
  */
 struct CredentialInfo {
     QString name;               ///< Full credential name (issuer:account or just account)
@@ -76,22 +73,7 @@ struct AddCredentialResult {
 } // namespace Shared
 } // namespace YubiKeyOath
 
-// Qt metatype registration
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::DeviceInfo)
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::CredentialInfo)
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::GenerateCodeResult)
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::AddCredentialResult)
-
 // D-Bus marshaling operators
-QDBusArgument &operator<<(QDBusArgument &arg, const YubiKeyOath::Shared::DeviceInfo &device);
-const QDBusArgument &operator>>(const QDBusArgument &arg, YubiKeyOath::Shared::DeviceInfo &device);
-
-QDBusArgument &operator<<(QDBusArgument &arg, const YubiKeyOath::Shared::CredentialInfo &cred);
-const QDBusArgument &operator>>(const QDBusArgument &arg, YubiKeyOath::Shared::CredentialInfo &cred);
-
-QDBusArgument &operator<<(QDBusArgument &arg, const YubiKeyOath::Shared::GenerateCodeResult &result);
-const QDBusArgument &operator>>(const QDBusArgument &arg, YubiKeyOath::Shared::GenerateCodeResult &result);
-
 QDBusArgument &operator<<(QDBusArgument &arg, const YubiKeyOath::Shared::AddCredentialResult &result);
 const QDBusArgument &operator>>(const QDBusArgument &arg, YubiKeyOath::Shared::AddCredentialResult &result);
 

@@ -30,13 +30,7 @@ public:
     explicit ScopedFileDescriptor(int fd = -1) noexcept;
     ~ScopedFileDescriptor() noexcept;
 
-    // Move semantics
-    ScopedFileDescriptor(ScopedFileDescriptor&& other) noexcept;
-    ScopedFileDescriptor& operator=(ScopedFileDescriptor&& other) noexcept;
-
-    // Delete copy semantics
-    ScopedFileDescriptor(const ScopedFileDescriptor&) = delete;
-    ScopedFileDescriptor& operator=(const ScopedFileDescriptor&) = delete;
+    Q_DISABLE_COPY_MOVE(ScopedFileDescriptor)
 
     int get() const noexcept { return m_fd; }
     int release() noexcept;

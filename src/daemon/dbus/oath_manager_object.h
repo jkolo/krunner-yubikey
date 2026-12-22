@@ -154,13 +154,6 @@ public:
      */
     void removeDevice(const QString &deviceId);
 
-    /**
-     * @brief Gets Device object by ID
-     * @param deviceId Device ID
-     * @return Pointer to DeviceObject or nullptr if not found
-     */
-    OathDeviceObject* getDevice(const QString &deviceId) const;
-
 private:
     /**
      * @brief Builds D-Bus object path for device

@@ -14,8 +14,6 @@ using namespace YubiKeyOath::Shared;
  * @brief Unit tests for CredentialFormatter
  *
  * Tests the CredentialFormatter wrapper around FlexibleDisplayStrategy.
- * Verifies correct parameter passing and overload resolution for both
- * OathCredential and CredentialInfo types.
  */
 class TestCredentialFormatter : public QObject
 {
@@ -28,13 +26,6 @@ private Q_SLOTS:
     void testFormatDisplayName_OathCredential_WithCode();
     void testFormatDisplayName_OathCredential_WithDeviceName();
     void testFormatDisplayName_OathCredential_AllOptions();
-
-    // CredentialInfo overload tests
-    void testFormatDisplayName_CredentialInfo_Basic();
-    void testFormatDisplayName_CredentialInfo_WithUsername();
-    void testFormatDisplayName_CredentialInfo_WithCode();
-    void testFormatDisplayName_CredentialInfo_WithDeviceName();
-    void testFormatDisplayName_CredentialInfo_AllOptions();
 
     // Edge cases
     void testFormatDisplayName_EmptyFields();
@@ -143,110 +134,6 @@ void TestCredentialFormatter::testFormatDisplayName_OathCredential_AllOptions()
     );
 
     QCOMPARE(result, QString("Google (user@example.com) - 123456 @ YubiKey 5"));
-}
-
-// ========== CredentialInfo Overload Tests ==========
-
-void TestCredentialFormatter::testFormatDisplayName_CredentialInfo_Basic()
-{
-    CredentialInfo cred;
-    cred.issuer = "GitHub";
-    cred.account = "developer";
-    cred.name = "GitHub:developer";
-
-    QString result = CredentialFormatter::formatDisplayName(
-        cred,
-        FormatOptions(
-            false, // showUsername
-            false, false, QString(), 1, false
-        )
-    );
-
-    QCOMPARE(result, QString("GitHub"));
-}
-
-void TestCredentialFormatter::testFormatDisplayName_CredentialInfo_WithUsername()
-{
-    CredentialInfo cred;
-    cred.issuer = "GitHub";
-    cred.account = "developer";
-    cred.name = "GitHub:developer";
-
-    QString result = CredentialFormatter::formatDisplayName(
-        cred,
-        FormatOptions(
-            true, // showUsername
-            false, false, QString(), 1, false
-        )
-    );
-
-    QCOMPARE(result, QString("GitHub (developer)"));
-}
-
-void TestCredentialFormatter::testFormatDisplayName_CredentialInfo_WithCode()
-{
-    CredentialInfo cred;
-    cred.issuer = "GitHub";
-    cred.account = "developer";
-    cred.name = "GitHub:developer";
-    cred.requiresTouch = false;
-
-    // Note: CredentialInfo doesn't have a code field,
-    // but showCode flag should be handled gracefully
-    QString result = CredentialFormatter::formatDisplayName(
-        cred,
-        FormatOptions(
-            false, // showUsername
-            true, // showCode (should be ignored for CredentialInfo)
-            false, QString(), 1, false
-        )
-    );
-
-    QCOMPARE(result, QString("GitHub"));
-}
-
-void TestCredentialFormatter::testFormatDisplayName_CredentialInfo_WithDeviceName()
-{
-    CredentialInfo cred;
-    cred.issuer = "GitHub";
-    cred.account = "developer";
-    cred.name = "GitHub:developer";
-
-    QString result = CredentialFormatter::formatDisplayName(
-        cred,
-        FormatOptions(
-            false, false,
-            true, // showDeviceName
-            QString("YubiKey 5C"), // deviceName
-            2, // connectedDeviceCount
-            false // showDeviceOnlyWhenMultiple
-        )
-    );
-
-    QCOMPARE(result, QString("GitHub @ YubiKey 5C"));
-}
-
-void TestCredentialFormatter::testFormatDisplayName_CredentialInfo_AllOptions()
-{
-    CredentialInfo cred;
-    cred.issuer = "GitHub";
-    cred.account = "developer";
-    cred.name = "GitHub:developer";
-    cred.requiresTouch = false;
-
-    QString result = CredentialFormatter::formatDisplayName(
-        cred,
-        FormatOptions(
-            true, // showUsername
-            true, // showCode (ignored for CredentialInfo)
-            true, // showDeviceName
-            QString("YubiKey 5C"), // deviceName
-            2, // connectedDeviceCount
-            false // showDeviceOnlyWhenMultiple
-        )
-    );
-
-    QCOMPARE(result, QString("GitHub (developer) @ YubiKey 5C"));
 }
 
 // ========== Edge Cases ==========
@@ -418,25 +305,6 @@ void TestCredentialFormatter::testRealWorldCredentials()
 
         QCOMPARE(result,
                  QString("Corporate VPN (employee.name@corporation.example.com) - 567890 @ YubiKey 5 Nano"));
-    }
-
-    // Scenario 5: CredentialInfo from D-Bus
-    {
-        CredentialInfo cred;
-        cred.name = "Slack:workspace";
-        cred.issuer = "Slack";
-        cred.account = "workspace";
-        cred.deviceId = "abc123";
-        cred.requiresTouch = false;
-
-        QString result = CredentialFormatter::formatDisplayName(
-            cred, FormatOptions(
-                true, false, true,
-                QString("YubiKey Bio"), 1, false
-            )
-        );
-
-        QCOMPARE(result, QString("Slack (workspace) @ YubiKey Bio"));
     }
 }
 

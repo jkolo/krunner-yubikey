@@ -33,8 +33,6 @@ class MockSecretStorage : public SecretStorage {
 public:
     explicit MockSecretStorage(QObject *parent = nullptr)
         : SecretStorage(parent)
-        , m_savePasswordResult(true)
-        , m_removePasswordResult(true)
     {}
 
     // ========== SecretStorage Interface ==========
@@ -60,7 +58,6 @@ public:
     bool savePassword(const QString &password, const QString &deviceId) override {
         if (m_savePasswordResult) {
             m_passwords[deviceId] = password;
-            m_savePasswordCalls[deviceId]++;
         }
         return m_savePasswordResult;
     }
@@ -68,43 +65,9 @@ public:
     /**
      * @brief Removes password from in-memory storage
      * @param deviceId Device identifier
-     * @return Configured result (default: true)
+     * @return Whether there was a password
      */
-    bool removePassword(const QString &deviceId) override {
-        if (m_removePasswordResult && m_passwords.contains(deviceId)) {
-            m_passwords.remove(deviceId);
-            m_removePasswordCalls[deviceId]++;
-            return true;
-        }
-        return m_removePasswordResult;
-    }
-
-    /**
-     * @brief Loads portal restore token
-     * @return Token or empty string
-     */
-    QString loadRestoreToken() {
-        return m_restoreToken;
-    }
-
-    /**
-     * @brief Saves portal restore token
-     * @param token Token to save
-     * @return true if successful
-     */
-    bool saveRestoreToken(const QString &token) {
-        m_restoreToken = token;
-        return true;
-    }
-
-    /**
-     * @brief Removes portal restore token
-     * @return true if successful
-     */
-    bool removeRestoreToken() {
-        m_restoreToken.clear();
-        return true;
-    }
+    bool removePassword(const QString &deviceId) override { return m_passwords.remove(deviceId) > 0; }
 
     // ========== Test Helper Methods ==========
 
@@ -116,31 +79,10 @@ public:
     }
 
     /**
-     * @brief Sets return value for removePassword()
-     */
-    void setRemovePasswordResult(bool result) {
-        m_removePasswordResult = result;
-    }
-
-    /**
      * @brief Checks if password was saved for device
      */
     bool wasPasswordSaved(const QString &deviceId) const {
         return m_passwords.contains(deviceId);
-    }
-
-    /**
-     * @brief Gets number of times savePassword() was called for device
-     */
-    int savePasswordCallCount(const QString &deviceId) const {
-        return m_savePasswordCalls.value(deviceId, 0);
-    }
-
-    /**
-     * @brief Gets number of times removePassword() was called for device
-     */
-    int removePasswordCallCount(const QString &deviceId) const {
-        return m_removePasswordCalls.value(deviceId, 0);
     }
 
     /**
@@ -165,32 +107,9 @@ public:
         return m_passwords.value(deviceId);
     }
 
-    /**
-     * @brief Clears all stored passwords
-     */
-    void clear() {
-        m_passwords.clear();
-        m_savePasswordCalls.clear();
-        m_removePasswordCalls.clear();
-        m_restoreToken.clear();
-        m_savePasswordResult = true;
-        m_removePasswordResult = true;
-    }
-
-    /**
-     * @brief Gets number of stored passwords
-     */
-    int passwordCount() const {
-        return m_passwords.size();
-    }
-
 private:
     QMap<QString, QString> m_passwords;
-    QMap<QString, int> m_savePasswordCalls;
-    QMap<QString, int> m_removePasswordCalls;
-    QString m_restoreToken;
-    bool m_savePasswordResult;
-    bool m_removePasswordResult;
+    bool m_savePasswordResult = true;
 };
 
 } // namespace Daemon

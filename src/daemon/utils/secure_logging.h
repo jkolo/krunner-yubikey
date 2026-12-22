@@ -63,28 +63,6 @@ inline QString maskSerial(const QString &serial)
 }
 
 /**
- * @brief Returns masked credential name (shows only issuer).
- */
-inline QString maskCredentialName(const QString &name)
-{
-    if (name.isEmpty()) {
-        return QStringLiteral("(empty)");
-    }
-
-    // Format is typically "issuer:account" or just "account"
-    const int colonPos = name.indexOf(QLatin1Char(':'));
-    if (colonPos > 0) {
-        return name.left(colonPos) + QStringLiteral(":****");
-    }
-
-    // No issuer, mask the whole name
-    if (name.length() <= 4) {
-        return name;
-    }
-    return name.left(2) + QStringLiteral("****");
-}
-
-/**
  * @brief Returns APDU command description without raw bytes.
  * @param ins APDU instruction byte
  */
@@ -112,23 +90,6 @@ inline QString apduDescription(quint8 ins)
 inline QString safeApduInfo(const QByteArray &command)
 {
     return command.length() < 4 ? QStringLiteral("[invalid APDU]") : apduDescription(static_cast<quint8>(command[1]));
-}
-
-/**
- * @brief Returns safe status word description.
- */
-inline QString swDescription(quint16 sw)
-{
-    switch (sw) {
-    case 0x9000: return QStringLiteral("SUCCESS");
-    case 0x6985: return QStringLiteral("TOUCH_REQUIRED");
-    case 0x6982: return QStringLiteral("AUTH_REQUIRED");
-    case 0x6984: return QStringLiteral("WRONG_PASSWORD");
-    case 0x6A80: return QStringLiteral("INVALID_DATA");
-    case 0x6A82: return QStringLiteral("NOT_FOUND");
-    case 0x6A84: return QStringLiteral("NO_SPACE");
-    default: return QStringLiteral("SW_0x%1").arg(sw, 4, 16, QLatin1Char('0'));
-    }
 }
 
 } // namespace SecureLogging

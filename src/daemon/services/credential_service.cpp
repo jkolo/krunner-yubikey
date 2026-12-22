@@ -149,27 +149,6 @@ QList<OathCredential> CredentialService::getCredentials()
     return getCredentials(QString());
 }
 
-GenerateCodeResult CredentialService::generateCode(const QString &deviceId,
-                                                   const QString &credentialName)
-{
-    qCDebug(OathDaemonLog) << "CredentialService: generateCode for credential:"
-                              << credentialName << "on device:" << deviceId;
-
-    // Get device instance
-    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
-    if (!device) {
-        qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        return {};
-    }
-
-    const Result<GenerateCodeResult> result = device->generateCode(credentialName);
-    if (result.isError()) {
-        qCWarning(OathDaemonLog) << "CredentialService: Failed to generate code:" << result.error();
-        return {};
-    }
-    return result.value();
-}
-
 bool CredentialService::needsInteractiveMode(const QString &deviceId,
                                              const QString &name,
                                              const QString &secret)
@@ -293,38 +272,6 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
     qCDebug(OathDaemonLog) << "CredentialService: Credential added successfully";
     QMetaObject::invokeMethod(this, [this, deviceId] { Q_EMIT credentialsUpdated(deviceId); }, Qt::QueuedConnection);
     return {QStringLiteral("Success"), QString::fromUtf8(OathProtocol::storedName(data.name))};
-}
-
-bool CredentialService::deleteCredential(const QString &deviceId, const QString &credentialName)
-{
-    qCDebug(OathDaemonLog) << "CredentialService: deleteCredential" << credentialName << "device:" << deviceId;
-
-    if (credentialName.isEmpty()) {
-        qCWarning(OathDaemonLog) << "CredentialService: Empty credential name";
-        return false;
-    }
-
-    // Get device instance
-    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
-    if (!device) {
-        qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        return false;
-    }
-
-    // Call deleteCredential on device
-    const Result<void> result = device->deleteCredential(credentialName);
-
-    if (result.isSuccess()) {
-        qCDebug(OathDaemonLog) << "CredentialService: Credential deleted successfully";
-
-        // Emit signal to notify clients that credentials changed
-        Q_EMIT credentialsUpdated(deviceId);
-
-        return true;
-    } else {
-        qCWarning(OathDaemonLog) << "CredentialService: Failed to delete credential:" << result.error();
-        return false;
-    }
 }
 
 // === ASYNC API IMPLEMENTATIONS ===

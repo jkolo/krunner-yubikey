@@ -6,8 +6,6 @@
 #pragma once
 
 #include <QString>
-#include <QMetaType>
-#include <QDBusArgument>
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -76,9 +74,3 @@ private:
 
 } // namespace Shared
 } // namespace YubiKeyOath
-
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::Version)
-
-// D-Bus marshaling operators
-QDBusArgument &operator<<(QDBusArgument &arg, const YubiKeyOath::Shared::Version &version);
-const QDBusArgument &operator>>(const QDBusArgument &arg, YubiKeyOath::Shared::Version &version);

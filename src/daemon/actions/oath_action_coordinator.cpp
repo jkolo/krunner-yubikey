@@ -109,18 +109,6 @@ OathActionCoordinator::OathActionCoordinator(OathService *service,
 
 OathActionCoordinator::~OathActionCoordinator() = default;
 
-bool OathActionCoordinator::copyCodeToClipboard(const QString &deviceId, const QString &credentialName)
-{
-    qCDebug(OathActionCoordinatorLog) << "OathActionCoordinator: copyCodeToClipboard" << credentialName;
-    return executeActionInternal(deviceId, credentialName, QStringLiteral("copy"));
-}
-
-bool OathActionCoordinator::typeCode(const QString &deviceId, const QString &credentialName)
-{
-    qCDebug(OathActionCoordinatorLog) << "OathActionCoordinator: typeCode" << credentialName;
-    return executeActionInternal(deviceId, credentialName, QStringLiteral("type"));
-}
-
 ActionExecutor::ActionResult OathActionCoordinator::executeActionWithNotification(const GenerateCodeResult &code,
                                                                                     const QString &credentialName,
                                                                                     const QString &actionType,

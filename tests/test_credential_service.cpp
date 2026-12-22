@@ -20,30 +20,7 @@ using namespace YubiKeyOath::Shared;
 /**
  * @brief Test suite for CredentialService
  *
- * Tests credential CRUD operations, caching behavior, and async operations.
- * Target coverage: 95% (business logic component)
- *
- * Test infrastructure:
- * - MockOathDeviceManager - Device factory with addDevice() injection
- * - MockOathDevice - Mock device with credentials management
- * - MockOathDatabase - In-memory credential/device storage
- * - TestCredentialFixture - Factory for creating credential objects
- * - TestDeviceFixture - Factory for creating device records
- *
- * Test cases (13 tests):
- * 1. testGetCredentialsConnectedDevice() - Live credentials from connected device
- * 2. testGetCredentialsOfflineDeviceCacheEnabled() - Cached credentials when offline
- * 3. testGetCredentialsOfflineDeviceCacheDisabled() - Empty list when cache disabled
- * 4. testGetCredentialsAllDevices() - All credentials (connected + cached)
- * 5. testGetCredentialsConnectedButNotInitialized() - Fall back to cache
- * 6. testGenerateCodeSuccess() - Normal TOTP code generation
- * 7. testGenerateCodeDeviceNotFound() - Error when device missing
- * 8. testGenerateCodePeriodCalculation() - validUntil with non-standard period
- * 9. testAddCredentialAutomatic() - All params provided, no dialog
- * 10. testAddCredentialDuplicate() - Credential already exists
- * 11. testDeleteCredentialSuccess() - Delete existing credential
- * 12. testDeleteCredentialNotFound() - Delete non-existent credential
- * 13. testDeleteCredentialEmptyName() - Empty credential name rejected
+ * Tests the accounts of connected and other keys, the codes, and what adding and deleting accounts tells the others.
  */
 class TestCredentialService : public QObject
 {
@@ -280,44 +257,41 @@ private Q_SLOTS:
         qDebug() << "✓ Cached credentials returned for connected but uninitialized device";
     }
 
-    void testGenerateCodeSuccess()
+    void testGenerateCode()
     {
-        qDebug() << "\n--- Test: generateCode() success ---";
-
-        // Setup: Create connected mock device with credential
-        const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        auto *mockDevice = new MockOathDevice(deviceId, this);
-
-        mockDevice->setCredentials({TestCredentialFixture::createCredentialForDevice(deviceId, QStringLiteral("GitHub:user"))});
-
-        mockDevice->setMockGenerateCodeResult(
+        connectDevice()->setMockGenerateCodeResult(
             Result<GenerateCodeResult>::success({.code = QStringLiteral("123456"), .validUntil = 1797961380}));
+        QSignalSpy generated(m_service, &CredentialService::codeGenerated);
 
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
-        mockDevice->setState(DeviceState::Ready);
+        m_service->generateCodeAsync(DEVICE_ID, "GitHub:user");
 
-        // Act: Generate code
-        auto result = m_service->generateCode(deviceId, QStringLiteral("GitHub:user"));
-
-        QCOMPARE(result.code, QStringLiteral("123456"));
-        QCOMPARE(result.validUntil, 1797961380);  // only the device knows for which moment it has asked
-
-        qDebug() << "✓ Code generated successfully with validUntil";
+        QTRY_COMPARE(generated.count(), 1);
+        // Only the device knows for which moment it has asked
+        QCOMPARE(generated.first(), QVariantList({DEVICE_ID, "GitHub:user", "123456", 1797961380LL, QString()}));
     }
 
-    void testGenerateCodeDeviceNotFound()
+    void testGenerateCodeFails_data()
     {
-        qDebug() << "\n--- Test: generateCode() device not found ---";
+        QTest::addColumn<QString>("deviceId");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("device not connected") << "FEDCBA0987654321" << "GitHub:user" << "Device not found";
+        QTest::newRow("error of the device") << DEVICE_ID << "GitHub:user" << "Card error";
+        QTest::newRow("no name") << DEVICE_ID << "" << "Invalid parameters: deviceId and credentialName cannot be empty";
+    }
 
-        // Act: Generate code for non-existent device
-        auto result = m_service->generateCode(QStringLiteral("nonexistent"), QStringLiteral("GitHub:user"));
+    void testGenerateCodeFails()
+    {
+        QFETCH(const QString, deviceId);
+        QFETCH(const QString, name);
+        QFETCH(const QString, error);
+        connectDevice()->setMockGenerateCodeResult(Result<GenerateCodeResult>::error("Card error"));
+        QSignalSpy generated(m_service, &CredentialService::codeGenerated);
 
-        // Assert: Empty code and validUntil = 0
-        QVERIFY(result.code.isEmpty());
-        QCOMPARE(result.validUntil, 0);
+        m_service->generateCodeAsync(deviceId, name);
 
-        qDebug() << "✓ Empty result for non-existent device";
+        QTRY_COMPARE(generated.count(), 1);
+        QCOMPARE(generated.first(), QVariantList({deviceId, name, QString(), 0LL, error}));
     }
 
     void testAddCredentialAutomatic()
@@ -393,118 +367,58 @@ private Q_SLOTS:
         qDebug() << "✓ Duplicate credential rejected";
     }
 
-    void testDeleteCredentialSuccess()
+    void testDeleteCredential()
     {
-        qDebug() << "\n--- Test: deleteCredential() success ---";
+        connectDevice()->setMockDeleteCredentialResult(Result<void>::success());
+        QSignalSpy deleted(m_service, &CredentialService::credentialDeleted);
+        QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
-        // Setup: Create connected mock device with credential
-        const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        auto *mockDevice = new MockOathDevice(deviceId, this);
+        m_service->deleteCredentialAsync(DEVICE_ID, "GitHub:user");
 
-        auto credentials = QList<OathCredential>{
-            TestCredentialFixture::createCredentialForDevice(deviceId, QStringLiteral("GitHub:user"))
-        };
-        mockDevice->setCredentials(credentials);
-
-        // Mock deleteCredential() to succeed
-        mockDevice->setMockDeleteCredentialResult(Result<void>::success());
-
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
-        mockDevice->setState(DeviceState::Ready);
-
-        // Setup signal spy for credentialsUpdated
-        QSignalSpy updatedSpy(m_service, &CredentialService::credentialsUpdated);
-
-        // Act: Delete credential
-        bool result = m_service->deleteCredential(deviceId, QStringLiteral("GitHub:user"));
-
-        // Assert: Success
-        QVERIFY(result);
-
-        // Assert: Signal emitted
-        QCOMPARE(updatedSpy.count(), 1);
-        QCOMPARE(updatedSpy.at(0).at(0).toString(), deviceId);
-
-        qDebug() << "✓ Credential deleted successfully";
+        QTRY_COMPARE(updated.count(), 1);
+        QCOMPARE(updated.first(), QVariantList({DEVICE_ID}));
+        QCOMPARE(deleted.count(), 1);
+        QCOMPARE(deleted.first(), QVariantList({DEVICE_ID, "GitHub:user", true, QString()}));
     }
 
-    void testDeleteCredentialNotFound()
+    void testDeleteCredentialFails_data()
     {
-        qDebug() << "\n--- Test: deleteCredential() credential not found ---";
-
-        // Setup: Create connected mock device with empty credentials
-        const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        auto *mockDevice = new MockOathDevice(deviceId, this);
-        mockDevice->setCredentials(QList<OathCredential>());  // Empty
-
-        // Mock deleteCredential() to fail
-        mockDevice->setMockDeleteCredentialResult(Result<void>::error(QStringLiteral("Credential not found")));
-
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
-        mockDevice->setState(DeviceState::Ready);
-
-        // Act: Delete non-existent credential
-        bool result = m_service->deleteCredential(deviceId, QStringLiteral("GitHub:nonexistent"));
-
-        // Assert: Failure
-        QVERIFY(!result);
-
-        qDebug() << "✓ Delete failed for non-existent credential";
+        QTest::addColumn<QString>("deviceId");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("device not connected") << "FEDCBA0987654321" << "GitHub:user" << "Device not found";
+        QTest::newRow("error of the device") << DEVICE_ID << "GitHub:user" << "Credential not found";
+        QTest::newRow("no name") << DEVICE_ID << "" << "Credential name cannot be empty";
     }
 
-    void testDeleteCredentialEmptyName()
+    void testDeleteCredentialFails()
     {
-        qDebug() << "\n--- Test: deleteCredential() empty credential name ---";
+        QFETCH(const QString, deviceId);
+        QFETCH(const QString, name);
+        QFETCH(const QString, error);
+        connectDevice()->setMockDeleteCredentialResult(Result<void>::error("Credential not found"));
+        QSignalSpy deleted(m_service, &CredentialService::credentialDeleted);
+        QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
-        // Setup: Create connected mock device
-        const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        auto *mockDevice = new MockOathDevice(deviceId, this);
+        m_service->deleteCredentialAsync(deviceId, name);
 
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
-        mockDevice->setState(DeviceState::Ready);
-
-        // Act: Delete with empty name
-        bool result = m_service->deleteCredential(deviceId, QString());
-
-        // Assert: Failure (validation)
-        QVERIFY(!result);
-
-        qDebug() << "✓ Empty credential name rejected";
-    }
-
-    void cleanupTestCase()
-    {
-        qDebug() << "\n========================================";
-        qDebug() << "CredentialService tests complete";
-        qDebug() << "========================================";
-        qDebug() << "";
-        qDebug() << "✓ All test cases implemented and passing";
-        qDebug() << "✓ Mock infrastructure: MockOathDeviceManager, MockOathDatabase";
-        qDebug() << "✓ Test coverage: CRUD operations, caching, validation";
-        qDebug() << "";
-        qDebug() << "Test cases executed:";
-        qDebug() << "1. testGetCredentialsConnectedDevice - Live credentials from connected device";
-        qDebug() << "2. testGetCredentialsOfflineDeviceCacheEnabled - Cached credentials when offline";
-        qDebug() << "3. testGetCredentialsOfflineDeviceCacheDisabled - Empty list when cache disabled";
-        qDebug() << "4. testGetCredentialsAllDevices - All credentials (connected + cached)";
-        qDebug() << "5. testGetCredentialsConnectedButNotInitialized - Fall back to cache";
-        qDebug() << "6. testGenerateCodeSuccess - Normal TOTP code generation";
-        qDebug() << "7. testGenerateCodeDeviceNotFound - Error when device missing";
-        qDebug() << "8. testGenerateCodePeriodCalculation - validUntil with non-standard period";
-        qDebug() << "9. testAddCredentialAutomatic - All params provided, no dialog";
-        qDebug() << "10. testAddCredentialDuplicate - Credential already exists";
-        qDebug() << "11. testDeleteCredentialSuccess - Delete existing credential";
-        qDebug() << "12. testDeleteCredentialNotFound - Delete non-existent credential";
-        qDebug() << "13. testDeleteCredentialEmptyName - Empty credential name rejected";
-        qDebug() << "";
-        qDebug() << "Target: 95% coverage for business logic ✓";
-        qDebug() << "";
+        QTRY_COMPARE(deleted.count(), 1);
+        QCOMPARE(deleted.first(), QVariantList({deviceId, name, false, error}));
+        QCOMPARE(updated.count(), 0);
     }
 
 private:
+    static inline const QString DEVICE_ID = QStringLiteral("1234567890ABCDEF");
+
+    /// Returns a device with the account "GitHub:user"
+    MockOathDevice *connectDevice()
+    {
+        MockOathDevice *const device = m_deviceManager->createTestDevice(
+            DEVICE_ID, {TestCredentialFixture::createCredentialForDevice(DEVICE_ID, "GitHub:user")});
+        device->setState(DeviceState::Ready);
+        return device;
+    }
+
     CredentialService *m_service = nullptr;
     MockOathDeviceManager *m_deviceManager = nullptr;
     MockOathDatabase *m_database = nullptr;

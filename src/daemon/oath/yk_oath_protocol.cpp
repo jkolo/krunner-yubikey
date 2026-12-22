@@ -140,12 +140,6 @@ QString YKOathProtocol::parseCode(const QByteArray &response) const
             // First byte is number of digits
             quint8 const digits = data[i];
 
-            // Next 4 bytes are the code value (big-endian)
-            quint32 codeValue = 0;
-            for (int j = 0; j < 4; ++j) {
-                codeValue = (codeValue << 8) | static_cast<quint8>(data[i + 1 + j]);
-            }
-
             // Format code with proper digit count
             return formatCode(data.mid(i, length), digits);
         }

@@ -16,7 +16,7 @@ using namespace YubiKeyOath::Shared;
  * - Reader name pattern matching
  * - Serial number + firmware heuristics
  * - Model string detection
- * - Utility functions (brandName, brandPrefix, isBrandSupported)
+ * - Names of the brands
  */
 class TestBrandDetection : public QObject
 {
@@ -49,8 +49,6 @@ private Q_SLOTS:
 
     // Utility function tests
     void testBrandName();
-    void testBrandPrefix();
-    void testIsBrandSupported();
 };
 
 // ========== detectBrand() - Reader Name Pattern Matching ==========
@@ -223,20 +221,6 @@ void TestBrandDetection::testBrandName()
     QVERIFY(!brandName(DeviceBrand::YubiKey).isEmpty());
     QVERIFY(!brandName(DeviceBrand::Nitrokey).isEmpty());
     QVERIFY(!brandName(DeviceBrand::Unknown).isEmpty());
-}
-
-void TestBrandDetection::testBrandPrefix()
-{
-    QCOMPARE(brandPrefix(DeviceBrand::YubiKey), QStringLiteral("yubikey"));
-    QCOMPARE(brandPrefix(DeviceBrand::Nitrokey), QStringLiteral("nitrokey"));
-    QCOMPARE(brandPrefix(DeviceBrand::Unknown), QStringLiteral("oath-device"));
-}
-
-void TestBrandDetection::testIsBrandSupported()
-{
-    QVERIFY(isBrandSupported(DeviceBrand::YubiKey));
-    QVERIFY(isBrandSupported(DeviceBrand::Nitrokey));
-    QVERIFY(!isBrandSupported(DeviceBrand::Unknown));
 }
 
 QTEST_MAIN(TestBrandDetection)

@@ -117,7 +117,7 @@ private Q_SLOTS:
 
         stopDaemon();
 
-        QVERIFY(!database.requiresPassword(KEY_ID));
+        QVERIFY(!database.getDevice(KEY_ID)->requiresPassword);
     }
 
     void testAnswersWhileKeyIsBusy_data()

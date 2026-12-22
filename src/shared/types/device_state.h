@@ -6,8 +6,6 @@
 #pragma once
 
 #include <QString>
-#include <QDBusArgument>
-#include <QMetaType>
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -44,26 +42,6 @@ enum class DeviceState : uint8_t {
 QString deviceStateToString(DeviceState state);
 
 /**
- * @brief Parses device state from string
- *
- * Case-insensitive parsing for D-Bus deserialization.
- *
- * @param stateStr String representation
- * @return Parsed device state, DeviceState::Disconnected if invalid
- */
-DeviceState deviceStateFromString(const QString& stateStr);
-
-/**
- * @brief Gets localized human-readable state name
- *
- * Used for UI display (KRunner, KCM, notifications).
- *
- * @param state Device state
- * @return Localized state name (e.g., "Connecting...", "Ready", "Error")
- */
-QString deviceStateName(DeviceState state);
-
-/**
  * @brief Checks if device is in transitional state
  *
  * Transitional states indicate ongoing async operations.
@@ -73,31 +51,5 @@ QString deviceStateName(DeviceState state);
  */
 [[nodiscard]] bool isDeviceStateTransitional(DeviceState state);
 
-/**
- * @brief Checks if device is usable for operations
- *
- * Only Ready state allows generating codes, adding credentials, etc.
- *
- * @param state Device state
- * @return true if state == Ready
- */
-[[nodiscard]] bool isDeviceStateReady(DeviceState state);
-
-/**
- * @brief Checks if device should be visible in UI
- *
- * Disconnected devices are typically filtered out from lists.
- *
- * @param state Device state
- * @return true if state != Disconnected
- */
-[[nodiscard]] bool isDeviceStateVisible(DeviceState state);
-
 } // namespace Shared
 } // namespace YubiKeyOath
-
-// D-Bus marshaling operators (must be outside namespace)
-QDBusArgument& operator<<(QDBusArgument& argument, YubiKeyOath::Shared::DeviceState state);
-const QDBusArgument& operator>>(const QDBusArgument& argument, YubiKeyOath::Shared::DeviceState& state);
-
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::DeviceState)

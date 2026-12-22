@@ -87,13 +87,6 @@ public:
 
 Q_SIGNALS:
     /**
-     * @brief Emitted when user accepts dialog with valid data
-     * @param data Final credential data
-     * @param deviceId Selected device ID
-     */
-    void credentialAccepted(const OathCredentialData &data, const QString &deviceId);
-
-    /**
      * @brief Emitted when credential is ready to be saved to YubiKey
      * @param data Validated credential data
      * @param deviceId Target device ID

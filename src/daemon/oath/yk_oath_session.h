@@ -86,7 +86,6 @@ public:
                                 const QString &newPassword,
                                 const QString &deviceId);
     virtual Result<ExtendedDeviceInfo> getExtendedDeviceInfo(const QString &readerName = QString());
-    virtual void cancelOperation();
     [[nodiscard]] virtual QString deviceId() const { return m_deviceId; }
     [[nodiscard]] virtual bool requiresPassword() const { return m_requiresPassword; }
     [[nodiscard]] virtual quint32 selectSerialNumber() const { return m_selectSerialNumber; }

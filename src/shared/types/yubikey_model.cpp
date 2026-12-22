@@ -34,23 +34,6 @@ YubiKeyCapabilities getModelCapabilities(YubiKeyModel model)
     return {static_cast<YubiKeyCapability>(model & 0xFF)};
 }
 
-bool hasNFC(YubiKeyModel model)
-{
-    return getModelPorts(model).testFlag(YubiKeyPort::NFC);
-}
-
-bool isFIPS(YubiKeyModel model)
-{
-    auto series = getModelSeries(model);
-    return series == YubiKeySeries::YubiKey5FIPS || series == YubiKeySeries::YubiKey4FIPS;
-}
-
-bool supportsOATH(YubiKeyModel model)
-{
-    auto caps = getModelCapabilities(model);
-    return caps.testFlag(YubiKeyCapability::OATH_HOTP) || caps.testFlag(YubiKeyCapability::OATH_TOTP);
-}
-
 YubiKeyModel createModel(YubiKeySeries series, YubiKeyVariant variant,
                          YubiKeyPorts ports, YubiKeyCapabilities capabilities)
 {
@@ -197,126 +180,6 @@ QString formFactorToString(quint8 formFactor)
 namespace {
 
 /**
- * @brief Parses model name from ykman output
- *
- * Examples:
- * - "YubiKey 5C NFC (5.4.3) [OTP+FIDO+CCID]"
- * - "YubiKey NEO (3.4.0) [OTP+FIDO+CCID]"
- * - "Security Key NFC by Yubico"
- */
-struct YkmanParseResult {
-    YubiKeySeries series = YubiKeySeries::Unknown;
-    YubiKeyVariant variant = YubiKeyVariant::Standard;
-    YubiKeyPorts ports = YubiKeyPort::NoPort;
-    YubiKeyCapabilities capabilities = YubiKeyCapability::NoCapability;
-    bool valid = false;
-};
-
-YkmanParseResult parseYkmanOutput(const QString& ykmanOutput)
-{
-    YkmanParseResult result;
-
-    if (ykmanOutput.isEmpty()) {
-        return result;
-    }
-
-    QString const line = ykmanOutput.trimmed();
-
-    // Detect Series
-    if (line.contains(QStringLiteral("YubiKey 5"), Qt::CaseInsensitive)) {
-        if (line.contains(QStringLiteral("FIPS"), Qt::CaseInsensitive)) {
-            result.series = YubiKeySeries::YubiKey5FIPS;
-        } else {
-            result.series = YubiKeySeries::YubiKey5;
-        }
-    } else if (line.contains(QStringLiteral("YubiKey Bio"), Qt::CaseInsensitive)) {
-        result.series = YubiKeySeries::YubiKeyBio;
-    } else if (line.contains(QStringLiteral("Security Key"), Qt::CaseInsensitive)) {
-        result.series = YubiKeySeries::SecurityKey;
-    } else if (line.contains(QStringLiteral("YubiKey NEO"), Qt::CaseInsensitive)) {
-        result.series = YubiKeySeries::YubiKeyNEO;
-    } else if (line.contains(QStringLiteral("YubiKey 4"), Qt::CaseInsensitive)) {
-        if (line.contains(QStringLiteral("FIPS"), Qt::CaseInsensitive)) {
-            result.series = YubiKeySeries::YubiKey4FIPS;
-        } else {
-            result.series = YubiKeySeries::YubiKey4;
-        }
-    } else {
-        return result;  // Unknown series
-    }
-
-    // Detect Variant
-    if (line.contains(QStringLiteral("Nano"), Qt::CaseInsensitive)) {
-        result.variant = YubiKeyVariant::Nano;
-    } else if (line.contains(QStringLiteral("Ci"), Qt::CaseInsensitive) ||
-               line.contains(QStringLiteral("5Ci"), Qt::CaseInsensitive)) {
-        result.variant = YubiKeyVariant::DualConnector;
-    } else if (line.contains(QStringLiteral("Enhanced PIN"), Qt::CaseInsensitive)) {
-        result.variant = YubiKeyVariant::EnhancedPIN;
-    } else {
-        result.variant = YubiKeyVariant::Standard;
-    }
-
-    // Detect Ports from model name
-    if (line.contains(QStringLiteral("5Ci"), Qt::CaseInsensitive) ||
-        line.contains(QStringLiteral("Ci"), Qt::CaseInsensitive)) {
-        result.ports = YubiKeyPort::USB_C | YubiKeyPort::Lightning;
-    } else if (line.contains(QStringLiteral("5C"), Qt::CaseInsensitive) ||
-               line.contains(QStringLiteral("4C"), Qt::CaseInsensitive)) {
-        result.ports = YubiKeyPort::USB_C;
-    } else {
-        result.ports = YubiKeyPort::USB_A;  // Default to USB-A
-    }
-
-    if (line.contains(QStringLiteral("NFC"), Qt::CaseInsensitive)) {
-        result.ports |= YubiKeyPort::NFC;
-    }
-
-    // Detect Capabilities from [OTP+FIDO+CCID] brackets
-    // Default capabilities based on series if no brackets found
-    switch (result.series) {
-    case YubiKeySeries::YubiKey5:
-    case YubiKeySeries::YubiKey5FIPS:
-        // YubiKey 5 has all capabilities except fingerprint
-        result.capabilities = YubiKeyCapability::FIDO2 |
-                              YubiKeyCapability::FIDO_U2F |
-                              YubiKeyCapability::YubicoOTP |
-                              YubiKeyCapability::OATH_HOTP |
-                              YubiKeyCapability::OATH_TOTP |
-                              YubiKeyCapability::PIV |
-                              YubiKeyCapability::OpenPGP |
-                              YubiKeyCapability::HMAC_SHA1;
-        break;
-
-    case YubiKeySeries::YubiKeyBio:
-    case YubiKeySeries::SecurityKey:
-        // Bio and Security Key: FIDO2 + U2F only
-        result.capabilities = YubiKeyCapability::FIDO2 | YubiKeyCapability::FIDO_U2F;
-        break;
-
-    case YubiKeySeries::YubiKeyNEO:
-    case YubiKeySeries::YubiKey4:
-    case YubiKeySeries::YubiKey4FIPS:
-        // NEO and 4: All capabilities except FIDO2
-        result.capabilities = YubiKeyCapability::FIDO_U2F |
-                              YubiKeyCapability::YubicoOTP |
-                              YubiKeyCapability::OATH_HOTP |
-                              YubiKeyCapability::OATH_TOTP |
-                              YubiKeyCapability::PIV |
-                              YubiKeyCapability::OpenPGP |
-                              YubiKeyCapability::HMAC_SHA1;
-        break;
-
-    default:
-        result.capabilities = YubiKeyCapability::NoCapability;
-        break;
-    }
-
-    result.valid = (result.series != YubiKeySeries::Unknown);
-    return result;
-}
-
-/**
  * @brief Detects series from firmware version ranges
  *
  * Firmware version ranges (from Yubico documentation):
@@ -326,7 +189,7 @@ YkmanParseResult parseYkmanOutput(const QString& ykmanOutput)
  * - YubiKey NEO: 3.0.0 - 3.x.x
  * - YubiKey 4: 4.0.0 - 4.x.x
  *
- * Note: Cannot distinguish FIPS from non-FIPS by firmware alone - need ykman output
+ * Note: Cannot distinguish FIPS from non-FIPS by firmware alone
  */
 YubiKeySeries detectSeriesFromFirmware(const Version& firmware)
 {
@@ -335,15 +198,9 @@ YubiKeySeries detectSeriesFromFirmware(const Version& firmware)
     }
 
     int const major = firmware.major();
-    int const minor = firmware.minor();
 
     if (major == 5) {
         // YubiKey 5 series (cannot distinguish FIPS from firmware alone)
-        if (minor >= 5) {
-            // Could be YubiKey 5 or YubiKey Bio
-            // Default to YubiKey 5 (Bio needs ykman output for reliable detection)
-            return YubiKeySeries::YubiKey5;
-        }
         return YubiKeySeries::YubiKey5;
     } else if (major == 4) {
         return YubiKeySeries::YubiKey4;
@@ -393,23 +250,13 @@ YubiKeyPorts formFactorToPorts(quint8 formFactor)
 
 } // anonymous namespace
 
-YubiKeyModel detectYubiKeyModel(const Version& firmware, const QString& ykmanOutput, quint8 formFactor, quint16 nfcSupported)
+YubiKeyModel detectYubiKeyModel(const Version& firmware, quint8 formFactor, quint16 nfcSupported)
 {
-    // Try parsing ykman output first (most reliable)
-    if (!ykmanOutput.isEmpty()) {
-        auto result = parseYkmanOutput(ykmanOutput);
-        if (result.valid) {
-            return createModel(result.series, result.variant, result.ports, result.capabilities);
-        }
-    }
-
-    // Fallback: detect series from firmware version
     auto series = detectSeriesFromFirmware(firmware);
     if (series == YubiKeySeries::Unknown) {
         return 0x00000000;  // Unknown model
     }
 
-    // Default assumptions when no ykman output available
     YubiKeyVariant const variant = YubiKeyVariant::Standard;
 
     // Use formFactor to determine ports if available, otherwise assume USB-A

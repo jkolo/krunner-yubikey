@@ -47,13 +47,11 @@ public:
      *
      * @param deviceId Unique device identifier (from SELECT response)
      * @param card Connection to the key
-     * @param challenge Challenge from Nitrokey SELECT
      * @param requiresPassword Whether device requires password (from TAG_CHALLENGE presence in SELECT)
      * @param parent Parent QObject
      */
     NitrokeyOathDevice(const QString &deviceId,
                       std::unique_ptr<CardConnection> card,
-                      const QByteArray &challenge,
                       bool requiresPassword,
                       QObject *parent = nullptr);
 
@@ -108,30 +106,6 @@ public:
         const QMutexLocker locker(&m_credentialsMutex);
         return m_credentials;
     }
-
-    /**
-     * @brief Checks if credential cache update is in progress
-     * @return true if async update running
-     */
-
-    // NOTE: All OATH operations (generateCode, authenticateWithPassword, addCredential,
-    // deleteCredential, changePassword, setPassword, hasPassword,
-    // updateCredentialCacheAsync, cancelPendingOperation, fetchCredentialsSync)
-    // are now implemented in OathDevice base class using polymorphic m_session
-
-    // NOTE: All signals are declared in OathDevice base class
-    // DO NOT redeclare signals here - it causes Qt signal shadowing where:
-    // - Base class signal (OathDevice::credentialCacheFetched) is never emitted
-    // - Derived class shadow signal (NitrokeyOathDevice::credentialCacheFetched) is emitted
-    // - External connections to &OathDevice::credentialCacheFetched receive nothing
-    // See: src/daemon/oath/oath_device.h for signal declarations
-
-private:
-    // Note: All common device state members moved to OathDevice base class
-    // (m_deviceId, m_card,
-    //  m_challenge, m_firmwareVersion, m_deviceModel, m_serialNumber,
-    //  m_formFactor, m_requiresPassword, m_credentials, m_password,
-    //  m_updateInProgress, m_cardMutex, m_session)
 };
 
 } // namespace Daemon

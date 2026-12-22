@@ -372,12 +372,6 @@ namespace Daemon {
             qCInfo(OathDaemonLog) << "YubiKeyManagerObject: Device removed successfully:" << deviceId;
         }
 
-        OathDeviceObject* OathManagerObject::getDevice(const QString& deviceId) const
-        {
-            return m_devices.value(deviceId, nullptr);
-        }
-
-
         QString OathManagerObject::devicePath(const QString& deviceId, quint32 serialNumber)
         {
             if (serialNumber > 0)

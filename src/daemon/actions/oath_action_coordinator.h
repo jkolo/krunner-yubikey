@@ -69,22 +69,6 @@ public:
     ~OathActionCoordinator() override;
 
     /**
-     * @brief Copies TOTP code to clipboard
-     * @param deviceId Device ID
-     * @param credentialName Credential name
-     * @return true if the action has been started, false on failure
-     */
-    bool copyCodeToClipboard(const QString &deviceId, const QString &credentialName);
-
-    /**
-     * @brief Types TOTP code via keyboard emulation
-     * @param deviceId Device ID
-     * @param credentialName Credential name
-     * @return true if the action has been started, false on failure
-     */
-    bool typeCode(const QString &deviceId, const QString &credentialName);
-
-    /**
      * @brief Defers a credential action until the device becomes Ready, then runs it.
      * @param deviceId Target device ID (known from the cached credential object)
      * @param credentialName Credential to act on
@@ -99,9 +83,6 @@ public:
     void deferActionUntilDeviceReady(const QString &deviceId,
                                      const QString &credentialName,
                                      const QString &actionType);
-
-    // Note: addCredentialFromScreen() removed - not yet implemented
-    // Use addCredential() in OathService for direct credential adding
 
     /**
      * @brief Executes action with code and shows notification according to policy

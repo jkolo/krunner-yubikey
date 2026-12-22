@@ -358,16 +358,6 @@ void OathDevice::updateCredentialCacheAsync(const QString& password)
     });
 }
 
-void OathDevice::cancelPendingOperation()
-{
-    qCDebug(YubiKeyOathDeviceLog) << "cancelPendingOperation() for device" << m_deviceId;
-
-    // Serialize card access to prevent race conditions between threads
-    QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
-
-    m_session->cancelOperation();
-}
-
 QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
 {
     qCDebug(YubiKeyOathDeviceLog) << "fetchCredentialsSync() for device" << m_deviceId;

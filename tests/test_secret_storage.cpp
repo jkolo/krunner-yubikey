@@ -3,254 +3,168 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include <QtTest>
-#include "mocks/mock_secret_storage.h"
-#include "daemon/utils/secure_memory.h"
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QTest>
+#include <QTestEventLoop>
+#include <QThread>
+
+#include <memory>
+
+#include "daemon/storage/secret_storage.h"
+#include "fakes/fake_wallet.h"
+#include "helpers/private_session.h"
 
 using namespace YubiKeyOath::Daemon;
 
+namespace {
+
+const QString KEY_ID = QStringLiteral("1234567890abcdef");
+const QString PASSWORD = QStringLiteral("a password that does not fit into the string object");
+
+} // namespace
+
 /**
- * @brief Test SecretStorage API using MockSecretStorage
- *
- * Tests the SecretStorage interface without requiring real KWallet.
- * Real KWallet integration is tested manually as it requires user interaction.
+ * @brief Tests SecretStorage with the KWallet library and a stand-in for the KWallet service
  */
 class TestSecretStorage : public QObject
 {
     Q_OBJECT
 
-private:
-    MockSecretStorage *m_storage = nullptr;
-
 private Q_SLOTS:
     void initTestCase()
     {
-        qDebug() << "";
-        qDebug() << "========================================";
-        qDebug() << "Test: SecretStorage API";
-        qDebug() << "========================================";
-        qDebug() << "Note: Testing interface with mock (real KWallet requires user interaction)";
-        qDebug() << "";
+        QVERIFY(m_session.start());
+        m_wallet = m_session.offer<FakeWallet>();
+        QVERIFY(m_wallet);
+        m_wallet->msToOpen = 100;
     }
 
     void init()
     {
-        m_storage = new MockSecretStorage(this);
+        m_wallet->clear();
+        m_wallet->setPassword("yubikey_1234567890abcdef", PASSWORD);
     }
 
-    void cleanup()
+    void testKeepsPasswordOfEachKey()
     {
-        delete m_storage;
-        m_storage = nullptr;
+        const QString other = QStringLiteral("pąśswörd 😀");
+        SecretStorage storage;
+
+        QVERIFY(storage.savePassword(other, "00000000218a715f"));
+
+        // Older versions have written these entries, and the user can go back to them
+        QCOMPARE(m_wallet->password("yubikey_00000000218a715f"), other);
+        QCOMPARE(storage.loadPasswordSync("00000000218a715f").data(), other);
+        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
+
+        QVERIFY(storage.removePassword("00000000218a715f"));
+
+        QCOMPARE(storage.loadPasswordSync("00000000218a715f").data(), QString());
+        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
+        QVERIFY(!storage.removePassword("00000000218a715f"));
     }
 
-    void testSavePasswordSuccess()
+    void testKeepsRestoreToken()
     {
-        qDebug() << "\n--- Test: savePassword() success ---";
+        SecretStorage storage;
+        QCOMPARE(storage.loadRestoreToken().data(), QString());
 
-        // Act
-        bool success = m_storage->savePassword(QStringLiteral("test123"), QStringLiteral("device1"));
+        QVERIFY(storage.saveRestoreToken("token"));
 
-        // Assert
-        QVERIFY(success);
-        QVERIFY(m_storage->wasPasswordSaved(QStringLiteral("device1")));
-        QCOMPARE(m_storage->savePasswordCallCount(QStringLiteral("device1")), 1);
-
-        qDebug() << "✓ Password saved successfully";
+        QCOMPARE(storage.loadRestoreToken().data(), QStringLiteral("token"));
+        QCOMPARE(m_wallet->password("yubikey_portal_restore_token"), QStringLiteral("token"));
     }
 
-    void testLoadPasswordSuccess()
+    /// The KWallet library notices a closed wallet only in a thread with an event loop, which a worker does not have
+    void testOpensClosedWalletAgain_data()
     {
-        qDebug() << "\n--- Test: loadPasswordSync() success ---";
-
-        // Setup: Save password
-        m_storage->savePassword(QStringLiteral("mypassword"), QStringLiteral("device2"));
-
-        // Act
-        auto password = m_storage->loadPasswordSync(QStringLiteral("device2"));
-
-        // Assert
-        QVERIFY(!password.isEmpty());
-        QCOMPARE(password.data(), QStringLiteral("mypassword"));
-
-        qDebug() << "✓ Password loaded successfully";
+        QTest::addColumn<bool>("openedByWorker");
+        QTest::newRow("opened by the GUI thread") << false;
+        QTest::newRow("opened by a worker") << true;
     }
 
-    void testRemovePasswordSuccess()
+    void testOpensClosedWalletAgain()
     {
-        qDebug() << "\n--- Test: removePassword() success ---";
+        QFETCH(const bool, openedByWorker);
+        SecretStorage storage;
+        QString password;
+        const auto load = [&storage, &password] { password = storage.loadPasswordSync(KEY_ID).data(); };
+        if (openedByWorker) {
+            const std::unique_ptr<QThread> worker(QThread::create(load));
+            worker->start();
+            QVERIFY(worker->wait());
+        } else {
+            load();
+        }
+        QCOMPARE(password, PASSWORD);
+        closeWallet();
 
-        // Setup: Save password
-        m_storage->savePassword(QStringLiteral("temp"), QStringLiteral("device3"));
-        QVERIFY(m_storage->hasPassword(QStringLiteral("device3")));
+        load();
 
-        // Act
-        bool success = m_storage->removePassword(QStringLiteral("device3"));
-
-        // Assert
-        QVERIFY(success);
-        QVERIFY(!m_storage->hasPassword(QStringLiteral("device3")));
-        QCOMPARE(m_storage->removePasswordCallCount(QStringLiteral("device3")), 1);
-
-        qDebug() << "✓ Password removed successfully";
+        QCOMPARE(password, PASSWORD);
     }
 
-    void testLoadPasswordNotFound()
+    /// The user can remove the folder in the wallet manager
+    void testKeepsWalletOpenWithoutFolder()
     {
-        qDebug() << "\n--- Test: loadPasswordSync() not found ---";
+        SecretStorage storage;
+        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
+        m_wallet->timesOpened = 0;
+        m_wallet->folderExists = false;
 
-        // Act: Load password for non-existent device
-        auto password = m_storage->loadPasswordSync(QStringLiteral("nonexistent"));
+        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
 
-        // Assert: Returns empty SecureString
-        QVERIFY(password.isEmpty());
-        QCOMPARE(password.data(), QString());
-
-        qDebug() << "✓ Returns empty SecureString for non-existent device";
+        QCOMPARE(m_wallet->timesOpened.load(), 0);
     }
 
-    void testSecureStringMemoryWipe()
+    /// When a key with a password appears, a worker loads the password while the GUI thread checks whether there is one
+    void testThreadsOpenWalletOnce_data()
     {
-        qDebug() << "\n--- Test: SecureString memory wipe ---";
+        QTest::addColumn<bool>("usedBefore");
+        QTest::newRow("first use") << false;
+        QTest::newRow("KWallet has closed the wallet") << true;
+    }
 
-        QString testPassword = QStringLiteral("sensitive123");
-
-        {
-            // Create SecureString in scope
-            SecureMemory::SecureString securePass(testPassword);
-            QCOMPARE(securePass.data(), testPassword);
-
-            // SecureString should wipe memory on destruction when scope ends
+    void testThreadsOpenWalletOnce()
+    {
+        QFETCH(const bool, usedBefore);
+        SecretStorage storage;
+        m_wallet->timesOpened = 0;
+        if (usedBefore) {
+            QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
+            closeWallet();
         }
 
-        // Note: Memory wiping is verified by SecureMemory implementation
-        // We can only verify the API works correctly
-        qDebug() << "✓ SecureString API works correctly (memory wipe on destruction)";
+        QString loadedByWorker;
+        const std::unique_ptr<QThread> worker(
+            QThread::create([&] { loadedByWorker = storage.loadPasswordSync(KEY_ID).data(); }));
+        worker->start();
+        const QString loaded = storage.loadPasswordSync(KEY_ID).data();
+        QVERIFY(worker->wait());
+
+        QCOMPARE(loaded, PASSWORD);
+        QCOMPARE(loadedByWorker, PASSWORD);
+        QCOMPARE(m_wallet->timesOpened.load(), usedBefore ? 2 : 1);
     }
 
-    void testMultipleDevices()
+private:
+    /// KWallet does this with a wallet that nobody has used for a while
+    void closeWallet()
     {
-        qDebug() << "\n--- Test: Multiple devices ---";
-
-        // Act: Save passwords for multiple devices
-        m_storage->savePassword(QStringLiteral("pass1"), QStringLiteral("device_a"));
-        m_storage->savePassword(QStringLiteral("pass2"), QStringLiteral("device_b"));
-        m_storage->savePassword(QStringLiteral("pass3"), QStringLiteral("device_c"));
-
-        // Assert: Passwords isolated by deviceId
-        auto pass1 = m_storage->loadPasswordSync(QStringLiteral("device_a"));
-        auto pass2 = m_storage->loadPasswordSync(QStringLiteral("device_b"));
-        auto pass3 = m_storage->loadPasswordSync(QStringLiteral("device_c"));
-
-        QCOMPARE(pass1.data(), QStringLiteral("pass1"));
-        QCOMPARE(pass2.data(), QStringLiteral("pass2"));
-        QCOMPARE(pass3.data(), QStringLiteral("pass3"));
-        QCOMPARE(m_storage->passwordCount(), 3);
-
-        qDebug() << "✓ Passwords correctly isolated by deviceId";
+        QTestEventLoop closed;
+        QVERIFY(QDBusConnection::sessionBus().connect(FakeWallet::SERVICE, FakeWallet::PATH, FakeWallet::INTERFACE,
+                                                      "walletClosedId", &closed, SLOT(exitLoop())));
+        QDBusMessage signal = QDBusMessage::createSignal(FakeWallet::PATH, FakeWallet::INTERFACE, "walletClosedId");
+        signal << m_wallet->validHandle++;
+        QVERIFY(QDBusConnection(FakeWallet::SERVICE).send(signal));
+        closed.enterLoop(5);
+        QVERIFY(!closed.timeout());
+        QCoreApplication::processEvents();  // the KWallet library has to notice it as well
     }
 
-    void testPasswordEncoding()
-    {
-        qDebug() << "\n--- Test: UTF-8 password encoding ---";
-
-        // Test UTF-8 passwords with special characters
-        QString utf8Password = QStringLiteral("pąśswörd™😀");
-
-        // Act
-        m_storage->savePassword(utf8Password, QStringLiteral("device_utf8"));
-        auto loaded = m_storage->loadPasswordSync(QStringLiteral("device_utf8"));
-
-        // Assert: UTF-8 characters preserved
-        QCOMPARE(loaded.data(), utf8Password);
-
-        qDebug() << "✓ UTF-8 passwords handled correctly";
-    }
-
-    void testSavePasswordFailure()
-    {
-        qDebug() << "\n--- Test: savePassword() failure handling ---";
-
-        // Setup: Configure mock to fail
-        m_storage->setSavePasswordResult(false);
-
-        // Act
-        bool success = m_storage->savePassword(QStringLiteral("test"), QStringLiteral("device_fail"));
-
-        // Assert
-        QVERIFY(!success);
-        QVERIFY(!m_storage->wasPasswordSaved(QStringLiteral("device_fail")));
-
-        qDebug() << "✓ Handles save failure gracefully";
-    }
-
-    void testRemovePasswordFailure()
-    {
-        qDebug() << "\n--- Test: removePassword() failure handling ---";
-
-        // Setup
-        m_storage->savePassword(QStringLiteral("test"), QStringLiteral("device_remove"));
-        m_storage->setRemovePasswordResult(false);
-
-        // Act
-        bool success = m_storage->removePassword(QStringLiteral("device_remove"));
-
-        // Assert
-        QVERIFY(!success);
-        QVERIFY(m_storage->hasPassword(QStringLiteral("device_remove"))); // Password still there
-
-        qDebug() << "✓ Handles remove failure gracefully";
-    }
-
-    void testPortalRestoreToken()
-    {
-        qDebug() << "\n--- Test: Portal restore token operations ---";
-
-        QString testToken = QStringLiteral("portal_token_12345");
-
-        // Test save
-        bool saved = m_storage->saveRestoreToken(testToken);
-        QVERIFY(saved);
-
-        // Test load
-        QString loaded = m_storage->loadRestoreToken();
-        QCOMPARE(loaded, testToken);
-
-        // Test remove
-        bool removed = m_storage->removeRestoreToken();
-        QVERIFY(removed);
-
-        QString afterRemove = m_storage->loadRestoreToken();
-        QVERIFY(afterRemove.isEmpty());
-
-        qDebug() << "✓ Portal restore token operations work correctly";
-    }
-
-    void cleanupTestCase()
-    {
-        qDebug() << "";
-        qDebug() << "========================================";
-        qDebug() << "SecretStorage API tests complete";
-        qDebug() << "========================================";
-        qDebug() << "";
-        qDebug() << "✓ All test cases passing";
-        qDebug() << "✓ Test coverage: SecretStorage API (via mock)";
-        qDebug() << "";
-        qDebug() << "Test cases executed:";
-        qDebug() << "1. testSavePasswordSuccess - Save password";
-        qDebug() << "2. testLoadPasswordSuccess - Load password";
-        qDebug() << "3. testRemovePasswordSuccess - Remove password";
-        qDebug() << "4. testLoadPasswordNotFound - Not found handling";
-        qDebug() << "5. testSecureStringMemoryWipe - Memory security";
-        qDebug() << "6. testMultipleDevices - Device isolation";
-        qDebug() << "7. testPasswordEncoding - UTF-8 support";
-        qDebug() << "8. testSavePasswordFailure - Error handling";
-        qDebug() << "9. testRemovePasswordFailure - Error handling";
-        qDebug() << "10. testPortalRestoreToken - Token operations";
-        qDebug() << "";
-        qDebug() << "Note: Real KWallet integration tested manually (requires user interaction)";
-        qDebug() << "";
-    }
+    PrivateSession m_session;
+    FakeWallet *m_wallet = nullptr;
 };
 
 QTEST_GUILESS_MAIN(TestSecretStorage)

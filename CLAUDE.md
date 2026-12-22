@@ -127,7 +127,7 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 
 **Add a brand:** extend `DeviceBrand` enum → `detectBrand()` → new `*OathSession` → new `*OathDevice` → factory cases.
 
-**Brand/model types** (`src/shared/types/`): `DeviceBrand` (`detectBrand()`, `detectBrandFromModelString()`), `DeviceModel` (unified encoding `0xSSVVPPFF`/`0xGGVVPPFF`, `hasNFC()`, `supportsOATH()`, `isFIPS()`), `DeviceCapabilities` (runtime `detect()`, `hasOATH()`, `hasNFC()`). `NitrokeyModelDetector` (`src/daemon/oath/`) does firmware-based generation detection with confidence tracking.
+**Brand/model types** (`src/shared/types/`): `DeviceBrand` (`detectBrand()`, `detectBrandFromModelString()`), `DeviceModel` (unified encoding `0xSSVVPPFF`/`0xGGVVPPFF`), `DeviceCapabilities` (what the brand and version can do, from `detect()`). `NitrokeyModelDetector` (`src/daemon/oath/`) does firmware-based generation detection with confidence tracking.
 
 ### Core Components
 
@@ -164,10 +164,9 @@ Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), 
 D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread, so daemon startup and hot-plug never block.
 
 - **`PcscWorkerPool`** (`src/daemon/infrastructure/`): singleton thread pool (default 4) for all PC/SC ops; priority queue `Background < Normal < UserInteraction`. `PcscWorkerPool::instance().submit(deviceId, op, priority)`. (Rate limiting itself lives in `YkOathSession`, config `PcscRateLimitMs`.)
-- **`DeviceState`** (`src/shared/types/`): enum `Disconnected → Connecting → Authenticating → FetchingCredentials → Ready ↔ Error`; helpers `deviceStateToString()`, `isDeviceStateTransitional()`, `isDeviceStateReady()`; D-Bus marshaling + Qt metatype.
-- **`AsyncResult<T>`** (`src/shared/common/async_result.h`): `operationId` (UUID) + `QFuture<Result<T>>`; `void` specialization; `AsyncResult<T>::create(future)`. Standalone utility (tested by `test_async_result`); currently used narrowly (e.g. `PortalTextInput`), **not** the service-layer return type.
+- **`DeviceState`** (`src/shared/types/`): enum `Disconnected → Connecting → Authenticating → FetchingCredentials → Ready ↔ Error`; helpers `deviceStateToString()` and `isDeviceStateTransitional()`. The D-Bus property `State` has the type `y`.
 - **State machine:** `OathDevice::setState()` emits D-Bus `PropertiesChanged`; transitions happen on worker threads.
-- **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` exposes sync ops (`generateCode()`, `addCredential()`, `deleteCredential()`) plus fire-and-forget `*Async()` variants (`generateCodeAsync()`, `deleteCredentialAsync()`, `copyCodeToClipboardAsync()`, `typeCodeAsync()`) that emit `codeGenerated()`/`credentialDeleted()`. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool` or `QtConcurrent::run()`.
+- **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` generates and deletes in the background: `generateCodeAsync()` and `deleteCredentialAsync()` answer with the signals `codeGenerated()` and `credentialDeleted()`. `addCredential()` waits for the key, so it is called in a worker. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool` or `QtConcurrent::run()`.
 - **Fire-and-forget D-Bus** (`Credential.xml`): methods `GenerateCode()` / `Delete()` are **NoReply**; results arrive via signals `CodeGenerated(string code, int64 validUntil, string error)` / `Deleted(bool success, string error)`. `OathCredentialProxy::generateCode()`/`deleteCredential()` issue these and cache codes to avoid redundant calls.
 - **KRunner filtering:** `OathRunner::match()` skips devices in transitional states and shows "X device(s) initializing" instead of stale data; only `Ready` devices contribute credentials.
 
@@ -185,7 +184,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 **`OathCredential`** (`src/shared/types/oath_credential.{h,cpp}`) — rich domain model (Tell-Don't-Ask):
 - Data: `originalName`, `issuer`, `account`, `code`, `validUntil`, `requiresTouch`, `isTotp`, `deviceId`, `digits`, `period`, `algorithm` (`OathAlgorithm` enum class), `type` (`OathType` enum class).
-- Behavior: `getDisplayName(options)`, `getDisplayNameWithCode(...)`, `matches(name, deviceId)`, `isExpired()`, `needsRegeneration(threshold)`.
+- Behavior: `getDisplayName(options)`, `getDisplayNameWithCode(...)`, `matches(name, deviceId)`.
 
 `CredentialFormatter` (`src/shared/formatting/`) is a namespace facade delegating to `OathCredential`. `CredentialFinder` (`src/shared/utils/`) wraps `OathCredential::matches()`.
 

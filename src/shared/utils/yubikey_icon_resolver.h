@@ -71,15 +71,6 @@ public:
     static QString getIconName(const DeviceModel& deviceModel);
 
     /**
-     * @brief Gets icon theme name for YubiKey model (legacy overload)
-     * @param model Encoded YubiKey model (0xSSVVPPFF format)
-     * @return Icon theme name for model-specific icon, or generic icon if not found
-     *
-     * @deprecated Use getIconName(const DeviceModel&) for multi-brand support
-     */
-    static QString getIconName(YubiKeyModel model);
-
-    /**
      * @brief Gets generic OATH icon theme name (fallback)
      * @return Icon theme name for generic OATH icon ("yubikey-oath")
      */

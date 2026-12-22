@@ -209,20 +209,6 @@ QString formatDisplayName(const OathCredential &credential,
                           const FormatOptions &options);
 
 /**
- * @brief Formats CredentialInfo for display with flexible options
- *
- * Overload for D-Bus CredentialInfo type. Converts to OathCredential internally.
- *
- * @param credential Credential to format (from D-Bus)
- * @param options Formatting options (see FormatOptions)
- * @return Formatted string
- *
- * @note Thread-safe
- */
-QString formatDisplayName(const CredentialInfo &credential,
-                          const FormatOptions &options);
-
-/**
  * @brief Formats credential with explicit code and touch status
  *
  * Similar to formatDisplayName(), but handles explicit code and touch status.

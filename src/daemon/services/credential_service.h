@@ -70,15 +70,6 @@ public:
     QList<Shared::OathCredential> getCredentials();
 
     /**
-     * @brief Generates TOTP/HOTP code for credential
-     * @param deviceId Device ID
-     * @param credentialName Full credential name
-     * @return Result with code and validUntil timestamp
-     */
-    Shared::GenerateCodeResult generateCode(const QString &deviceId,
-                                            const QString &credentialName);
-
-    /**
      * @brief Tells whether addCredential() opens a dialog instead of writing to the device
      * @param deviceId Device ID
      * @param name Credential name
@@ -119,17 +110,6 @@ public:
                                               int counter,
                                               bool requireTouch);
 
-    /**
-     * @brief Deletes credential from YubiKey
-     * @param deviceId Device ID
-     * @param credentialName Full credential name (issuer:username)
-     * @return true on success, false on failure
-     *
-     * Removes credential from device.
-     * Requires authentication if YubiKey is password protected.
-     */
-    bool deleteCredential(const QString &deviceId, const QString &credentialName);
-
     // === ASYNC API (for new D-Bus interface in Phase 4) ===
 
     /**
@@ -151,27 +131,6 @@ public:
      * Non-blocking - uses worker pool for PC/SC operations.
      */
     void deleteCredentialAsync(const QString &deviceId, const QString &credentialName);
-
-    /**
-     * @brief Copies code to clipboard asynchronously
-     * @param deviceId Device ID
-     * @param credentialName Full credential name
-     *
-     * Returns immediately. Result emitted via clipboardCopied signal.
-     * Generates code, then copies to clipboard.
-     */
-    void copyCodeToClipboardAsync(const QString &deviceId, const QString &credentialName);
-
-    /**
-     * @brief Types code via input system asynchronously
-     * @param deviceId Device ID
-     * @param credentialName Full credential name
-     * @param fallbackToCopy If true, copies to clipboard if typing fails
-     *
-     * Returns immediately. Result emitted via codeTyped signal.
-     * Generates code, then types it.
-     */
-    void typeCodeAsync(const QString &deviceId, const QString &credentialName, bool fallbackToCopy);
 
 Q_SIGNALS:
     /**

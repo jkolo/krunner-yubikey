@@ -98,11 +98,6 @@ void CredentialObjectManager::removeCredential(const QString &credentialId)
     qCInfo(OathDaemonLog) << "CredentialObjectManager: Credential removed:" << credentialId;
 }
 
-OathCredentialObject* CredentialObjectManager::getCredential(const QString &credentialId) const
-{
-    return m_credentials.value(credentialId, nullptr);
-}
-
 QStringList CredentialObjectManager::credentialPaths() const
 {
     QStringList paths;

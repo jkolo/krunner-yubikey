@@ -49,20 +49,6 @@ DeviceBrand detectBrand(const QString& readerName,
 QString brandName(DeviceBrand brand);
 
 /**
- * @brief Gets brand prefix for icon paths
- * @param brand Device brand
- * @return Lowercase brand prefix ("yubikey", "nitrokey", "oath-device")
- */
-QString brandPrefix(DeviceBrand brand);
-
-/**
- * @brief Checks if brand is known/supported
- * @param brand Device brand
- * @return true if brand is YubiKey or Nitrokey, false if Unknown
- */
-bool isBrandSupported(DeviceBrand brand);
-
-/**
  * @brief Detects device brand from model string
  *
  * Simple pattern matching on model string for UI purposes.

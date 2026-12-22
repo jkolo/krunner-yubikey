@@ -89,87 +89,12 @@ struct DeviceModel {
     QStringList capabilities;
 
     /**
-     * @brief Checks if device has NFC capability
-     * @return true if NFC is supported
-     */
-    bool hasNFC() const {
-        // NFC is encoded in ports byte (0x08 bit in PP byte)
-        return (modelCode & 0x00000800) != 0;
-    }
-
-    /**
-     * @brief Checks if device supports OATH (HOTP/TOTP)
-     * @return true if OATH is supported
-     */
-    bool supportsOATH() const {
-        // Check if "OATH-HOTP" or "OATH-TOTP" in capabilities
-        for (const QString& cap : capabilities) {
-            if (cap.contains(QStringLiteral("OATH"), Qt::CaseInsensitive)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @brief Checks if device supports FIDO2
-     * @return true if FIDO2 is supported
-     */
-    bool supportsFIDO2() const {
-        // Check if "FIDO2" in capabilities
-        for (const QString& cap : capabilities) {
-            if (cap.contains(QStringLiteral("FIDO2"), Qt::CaseInsensitive)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @brief Checks if device supports FIDO U2F
-     * @return true if FIDO U2F is supported
-     */
-    bool supportsFIDO_U2F() const {
-        // Check if "FIDO U2F" in capabilities
-        for (const QString& cap : capabilities) {
-            if (cap.contains(QStringLiteral("FIDO U2F"), Qt::CaseInsensitive)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @brief Checks if device is FIPS certified
-     * @return true if FIPS certified (YubiKey only)
-     */
-    bool isFIPS() const {
-        // FIPS is encoded in series byte for YubiKey
-        // Check modelString for "FIPS" keyword as fallback
-        return modelString.contains(QStringLiteral("FIPS"), Qt::CaseInsensitive);
-    }
-
-    /**
-     * @brief Checks if this is an unknown/undetected device
-     * @return true if brand is Unknown or modelCode is 0
-     */
-    bool isUnknown() const {
-        return brand == DeviceBrand::Unknown || modelCode == 0x00000000;
-    }
-
-    /**
      * @brief Equality comparison
      */
     bool operator==(const DeviceModel& other) const {
         return brand == other.brand && modelCode == other.modelCode;
     }
 
-    /**
-     * @brief Inequality comparison
-     */
-    bool operator!=(const DeviceModel& other) const {
-        return !(*this == other);
-    }
 };
 
 /**

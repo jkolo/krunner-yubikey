@@ -26,15 +26,7 @@ void OathDBusService::registerDBusTypes()
         return;
     }
 
-    // Register all custom types used in D-Bus communication
-    // These types are used by Manager, Device, and Credential interfaces
-    qDBusRegisterMetaType<DeviceInfo>();
-    qDBusRegisterMetaType<CredentialInfo>();
-    qDBusRegisterMetaType<GenerateCodeResult>();
     qDBusRegisterMetaType<AddCredentialResult>();
-    qDBusRegisterMetaType<QList<DeviceInfo>>();
-    qDBusRegisterMetaType<QList<CredentialInfo>>();
-    qDBusRegisterMetaType<DeviceState>();
 
     // Register ObjectManager types (used by GetManagedObjects)
     qDBusRegisterMetaType<InterfacePropertiesMap>();

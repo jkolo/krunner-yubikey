@@ -369,11 +369,5 @@ QString DeviceLifecycleService::generateDefaultDeviceName(const QString &deviceI
     return DeviceNameFormatter::generateDefaultName(deviceId, deviceModel, serialNumber, database);
 }
 
-QString DeviceLifecycleService::getDeviceName(const QString &deviceId) const
-{
-    // Delegate to DeviceNameFormatter for consistent name handling
-    return DeviceNameFormatter::getDeviceDisplayName(deviceId, m_database);
-}
-
 } // namespace Daemon
 } // namespace YubiKeyOath

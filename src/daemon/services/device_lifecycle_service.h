@@ -96,13 +96,6 @@ public:
      */
     void forgetDevice(const QString &deviceId);
 
-    /**
-     * @brief Gets device name (custom or generated default)
-     * @param deviceId Device ID
-     * @return Custom name from database or generated default
-     */
-    QString getDeviceName(const QString &deviceId) const;
-
 Q_SIGNALS:
     /**
      * @brief Emitted when a device is connected

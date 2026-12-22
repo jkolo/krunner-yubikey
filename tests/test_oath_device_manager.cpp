@@ -360,19 +360,21 @@ private Q_SLOTS:
         QTest::addColumn<Request>("request");
         const auto addRequest = [](const char *name, const Request &request) { QTest::newRow(name) << request; };
         addRequest("generate code", [](CredentialService &credentials, PasswordService &) {
-            credentials.generateCode(KEY_ID, NAME);
+            credentials.generateCodeAsync(KEY_ID, NAME);
         });
         addRequest("add credential", [](CredentialService &credentials, PasswordService &) {
-            credentials.addCredential(KEY_ID, NAME, SECRET, {}, {}, 0, 0, 0, false);
+            PcscWorkerPool::instance().submit(KEY_ID, [&credentials] {
+                credentials.addCredential(KEY_ID, NAME, SECRET, {}, {}, 0, 0, 0, false);
+            });
         });
         addRequest("delete credential", [](CredentialService &credentials, PasswordService &) {
-            credentials.deleteCredential(KEY_ID, NAME);
+            credentials.deleteCredentialAsync(KEY_ID, NAME);
         });
         addRequest("save password", [](CredentialService &, PasswordService &passwords) {
-            passwords.savePassword(KEY_ID, QStringLiteral("password"));
+            PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { passwords.savePassword(KEY_ID, "password"); });
         });
         addRequest("change password", [](CredentialService &, PasswordService &passwords) {
-            passwords.changePassword(KEY_ID, {}, QStringLiteral("password"));
+            PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { passwords.changePassword(KEY_ID, {}, "password"); });
         });
     }
 
@@ -389,7 +391,7 @@ private Q_SLOTS:
         PasswordService passwords(m_manager.get(), &database, &storage);
         const QPointer<OathDevice> device = m_manager->getDevice(KEY_ID);
         HeldCommand answer;
-        PcscWorkerPool::instance().submit(KEY_ID, [&] { request(credentials, passwords); });
+        request(credentials, passwords);
         QTRY_VERIFY(answer.isHeld());
 
         VirtualPcsc::unplug(READER);

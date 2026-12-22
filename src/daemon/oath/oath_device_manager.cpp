@@ -65,9 +65,9 @@ std::unique_ptr<OathDevice> connectToDevice(const QString &readerName)
     qCDebug(OathDeviceManagerLog) << "Found" << brandName(brand) << "device" << session->deviceId() << "in" << readerName;
 
     if (brand == DeviceBrand::Nitrokey) {
-        return std::make_unique<NitrokeyOathDevice>(session->deviceId(), std::move(*card), challenge, session->requiresPassword());
+        return std::make_unique<NitrokeyOathDevice>(session->deviceId(), std::move(*card), session->requiresPassword());
     }
-    return std::make_unique<YubiKeyOathDevice>(session->deviceId(), std::move(*card), challenge, session->requiresPassword());
+    return std::make_unique<YubiKeyOathDevice>(session->deviceId(), std::move(*card), session->requiresPassword());
 }
 
 } // namespace
@@ -106,15 +106,6 @@ void OathDeviceManager::cleanup()
     onPcscServiceLost();
     PcscWorkerPool::instance().waitForDone();
     QThreadPool::globalInstance()->waitForDone();
-}
-
-bool OathDeviceManager::hasConnectedDevices() const {
-    QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
-    // Return true if ANY device is connected
-    const bool anyConnected = !m_devices.empty();
-    qCDebug(OathDeviceManagerLog) << "hasConnectedDevices() - connected devices:" << m_devices.size()
-             << "returning:" << anyConnected;
-    return anyConnected;
 }
 
 // ===== Keys that come and go =====

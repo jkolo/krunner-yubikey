@@ -5,6 +5,8 @@
 
 #include "version.h"
 
+#include <QStringList>
+
 namespace YubiKeyOath {
 namespace Shared {
 
@@ -87,24 +89,3 @@ bool Version::operator>=(const Version& other) const noexcept
 
 } // namespace Shared
 } // namespace YubiKeyOath
-
-// D-Bus marshaling operators
-QDBusArgument &operator<<(QDBusArgument &arg, const YubiKeyOath::Shared::Version &version)
-{
-    arg.beginStructure();
-    arg << version.major() << version.minor() << version.patch();
-    arg.endStructure();
-    return arg;
-}
-
-const QDBusArgument &operator>>(const QDBusArgument &arg, YubiKeyOath::Shared::Version &version)
-{
-    int major = 0;
-    int minor = 0;
-    int patch = 0;
-    arg.beginStructure();
-    arg >> major >> minor >> patch;
-    arg.endStructure();
-    version = YubiKeyOath::Shared::Version(major, minor, patch);
-    return arg;
-}

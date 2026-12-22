@@ -617,17 +617,6 @@ Result<ExtendedDeviceInfo> YkOathSession::getExtendedDeviceInfo(const QString &r
     return fetcher.fetch(readerName);
 }
 
-void YkOathSession::cancelOperation()
-{
-    qCDebug(YubiKeyOathDeviceLog) << "cancelOperation() for device" << m_deviceId;
-
-    // Send SELECT command to reset device state
-    const QByteArray command = OathProtocol::createSelectCommand();
-    sendApdu(command);
-
-    qCDebug(YubiKeyOathDeviceLog) << "Operation cancelled";
-}
-
 void YkOathSession::setRateLimitMs(qint64 intervalMs)
 {
     m_rateLimitMs = intervalMs;

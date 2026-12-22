@@ -15,26 +15,6 @@ namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
-Result<QString> QrCodeParser::parse(const QString &imagePath)
-{
-    // Check if file exists
-    if (!QFile::exists(imagePath)) {
-        return Result<QString>::error(i18n("Image file not found: %1", imagePath));
-    }
-
-    // Load image
-    const QImage image(imagePath);
-    if (image.isNull()) {
-        return Result<QString>::error(i18n("Failed to load image: %1", imagePath));
-    }
-
-    qCDebug(QrCodeParserLog) << "Processing image from file" << imagePath
-             << "size:" << image.width() << "x" << image.height();
-
-    // Delegate to in-memory parsing
-    return parse(image);
-}
-
 Result<QString> QrCodeParser::parse(const QImage &image)
 {
     // Check if image is valid

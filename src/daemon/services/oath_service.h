@@ -136,15 +136,6 @@ public:
     QDateTime getDeviceLastSeen(const QString &deviceId) const;
 
     /**
-     * @brief Generates TOTP/HOTP code for credential
-     * @param deviceId Device ID
-     * @param credentialName Full credential name
-     * @return Result with code and validUntil timestamp
-     */
-    GenerateCodeResult generateCode(const QString &deviceId,
-                                    const QString &credentialName);
-
-    /**
      * @brief Saves and validates password for device
      * @param deviceId Device ID
      * @param password Password to save
@@ -212,40 +203,6 @@ public:
                                      int period,
                                      int counter,
                                      bool requireTouch);
-
-    /**
-     * @brief Deletes credential from YubiKey
-     * @param deviceId Device ID (empty = use first available device)
-     * @param credentialName Full credential name (issuer:username)
-     * @return true on success, false on failure
-     *
-     * Removes credential from device.
-     * Requires authentication if YubiKey is password protected.
-     * Emits credentialsUpdated signal on success.
-     */
-    bool deleteCredential(const QString &deviceId, const QString &credentialName);
-
-    /**
-     * @brief Copies TOTP code to clipboard
-     * @param deviceId Device ID (empty = use first available device)
-     * @param credentialName Full credential name (issuer:username)
-     * @return true if the action has been started, false on failure
-     *
-     * Generates code and copies to clipboard with auto-clear support.
-     * Shows notification if enabled in configuration.
-     */
-    bool copyCodeToClipboard(const QString &deviceId, const QString &credentialName);
-
-    /**
-     * @brief Types TOTP code via keyboard emulation
-     * @param deviceId Device ID (empty = use first available device)
-     * @param credentialName Full credential name (issuer:username)
-     * @return true if the action has been started, false on failure
-     *
-     * Generates code and types it using appropriate input method (Portal/Wayland/X11).
-     * Handles touch requirements with user notifications.
-     */
-    bool typeCode(const QString &deviceId, const QString &credentialName);
 
 Q_SIGNALS:
     // ========================================================================
@@ -348,23 +305,6 @@ private:
      * @return true if credentials should be saved
      */
     bool shouldSaveCredentialsToCache(const QString &deviceId);
-
-    /**
-     * @brief Gets list of all known devices (connected and disconnected)
-     * @return List of device info with isConnected flag
-     */
-    QList<DeviceInfo> getAvailableDevices();
-
-    /**
-     * @brief Validates credential data before saving to device
-     * @param data Credential data to validate
-     * @param selectedDeviceId Device ID
-     * @param errorMessage Output parameter for error message
-     * @return OathDevice* if validation passed, nullptr otherwise
-     */
-    OathDevice* validateCredentialBeforeSave(const OathCredentialData &data,
-                                                     const QString &selectedDeviceId,
-                                                     QString &errorMessage);
 
     // Rate limiting for credential saves (per device)
     QHash<QString, qint64> m_lastCredentialSave;

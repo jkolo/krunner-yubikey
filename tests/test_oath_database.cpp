@@ -300,25 +300,9 @@ private Q_SLOTS:
 
         // Assert: Flag updated
         QVERIFY(success);
-        QVERIFY(m_db->requiresPassword(QStringLiteral("AAAA000000000000")));
+        QVERIFY(m_db->getDevice(QStringLiteral("AAAA000000000000"))->requiresPassword);
 
         qDebug() << "✓ Password requirement flag updated";
-    }
-
-    void testRequiresPassword()
-    {
-        qDebug() << "\n--- Test: requiresPassword() ---";
-
-        // Setup: Add devices with different password requirements
-        m_db->addDevice(QStringLiteral("BBBB111111111111"), QStringLiteral("Device 1"), true);
-        m_db->addDevice(QStringLiteral("CCCC222222222222"), QStringLiteral("Device 2"), false);
-
-        // Assert: Returns correct password requirements
-        QVERIFY(m_db->requiresPassword(QStringLiteral("BBBB111111111111")));
-        QVERIFY(!m_db->requiresPassword(QStringLiteral("CCCC222222222222")));
-        QVERIFY(!m_db->requiresPassword(QStringLiteral("0000FFFFFFFFFFFF")));
-
-        qDebug() << "✓ Password requirements checked correctly";
     }
 
     void testUpdateDeviceInfo()

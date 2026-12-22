@@ -131,27 +131,6 @@ YubiKeyCapabilities getModelCapabilities(YubiKeyModel model);
 QString modelToString(YubiKeyModel model);
 
 /**
- * @brief Checks if model has NFC support
- * @param model Encoded model
- * @return true if NFC port is present
- */
-bool hasNFC(YubiKeyModel model);
-
-/**
- * @brief Checks if model is FIPS certified
- * @param model Encoded model
- * @return true if Series is FIPS variant (YubiKey5FIPS or YubiKey4FIPS)
- */
-bool isFIPS(YubiKeyModel model);
-
-/**
- * @brief Checks if model supports OATH (HOTP/TOTP)
- * @param model Encoded model
- * @return true if OATH_HOTP or OATH_TOTP capability is present
- */
-bool supportsOATH(YubiKeyModel model);
-
-/**
  * @brief Converts capabilities bitfield to list of human-readable strings
  * @param capabilities Capabilities bitfield
  * @return List of capability names (e.g., ["FIDO2", "OATH-TOTP", "PIV"])
@@ -166,21 +145,18 @@ QStringList capabilitiesToStringList(YubiKeyCapabilities capabilities);
 QString formFactorToString(quint8 formFactor);
 
 /**
- * @brief Detects YubiKey model from firmware version, optional ykman output, form factor, and NFC support
+ * @brief Detects YubiKey model from firmware version, form factor, and NFC support
  * @param firmware Firmware version from OATH TAG_VERSION or Management Interface
- * @param ykmanOutput Output from "ykman list" (e.g., "YubiKey 5C NFC (5.4.3) [OTP+FIDO+CCID]")
  * @param formFactor FormFactor from Management Interface GET_DEVICE_INFO (0x00=unknown, 0x01=USB-A, 0x03=USB-C, etc.)
  * @param nfcSupported NFC interfaces supported from Management Interface (2-byte bitfield, 0x0000=no NFC, non-zero=NFC present)
  * @return Detected model as encoded uint32, or 0x00000000 (Unknown) if detection fails
  *
  * Detection algorithm:
- * 1. If ykmanOutput available: parse model name, detect ports from name, detect capabilities from brackets
- * 2. If ykmanOutput unavailable: fallback to firmware version ranges for series detection
- *    - Use formFactor to determine USB port type (USB-A vs USB-C) if available
- *    - Use nfcSupported to add NFC port if device has NFC capability
+ * 1. Series from the range of the firmware version
+ * 2. USB port type (USB-A vs USB-C) from formFactor if available, NFC port from nfcSupported
  * 3. Combine series + variant + ports + capabilities into single uint32
  */
-YubiKeyModel detectYubiKeyModel(const Version& firmware, const QString& ykmanOutput = QString(), quint8 formFactor = 0, quint16 nfcSupported = 0);
+YubiKeyModel detectYubiKeyModel(const Version& firmware, quint8 formFactor = 0, quint16 nfcSupported = 0);
 
 /**
  * @brief Converts YubiKeyModel to brand-agnostic DeviceModel

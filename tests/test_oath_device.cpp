@@ -541,9 +541,9 @@ private:
         const CardTransaction transaction(**card, nullptr, true);
         QVERIFY(transaction.isValid());
         if (nitrokey) {
-            m_device = std::make_unique<NitrokeyOathDevice>(DEVICE_ID, std::move(*card), QByteArray(), false);
+            m_device = std::make_unique<NitrokeyOathDevice>(DEVICE_ID, std::move(*card), false);
         } else {
-            m_device = std::make_unique<YubiKeyOathDevice>(DEVICE_ID, std::move(*card), QByteArray(), false);
+            m_device = std::make_unique<YubiKeyOathDevice>(DEVICE_ID, std::move(*card), false);
         }
     }
 

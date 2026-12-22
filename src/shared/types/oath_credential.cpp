@@ -80,29 +80,5 @@ bool OathCredential::matches(const QString &name, const QString &targetDeviceId)
     return originalName == name && deviceId == targetDeviceId;
 }
 
-bool OathCredential::isExpired() const
-{
-    // HOTP credentials don't expire
-    if (!isTotp) {
-        return false;
-    }
-
-    // Check if validUntil timestamp is in the past
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
-    return validUntil > 0 && now >= validUntil;
-}
-
-bool OathCredential::needsRegeneration(int thresholdSeconds) const
-{
-    // HOTP credentials don't need regeneration based on time
-    if (!isTotp) {
-        return false;
-    }
-
-    // Check if code will expire within threshold
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
-    return validUntil > 0 && (validUntil - now) <= thresholdSeconds;
-}
-
 } // namespace Shared
 } // namespace YubiKeyOath

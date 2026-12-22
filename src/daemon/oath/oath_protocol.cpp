@@ -541,11 +541,6 @@ quint16 OathProtocol::getStatusWord(const QByteArray &response)
     return (sw1 << 8) | sw2;
 }
 
-bool OathProtocol::hasMoreData(quint16 sw)
-{
-    return (sw & 0xFF00) == 0x6100;
-}
-
 bool OathProtocol::isSuccess(quint16 sw)
 {
     return sw == SW_SUCCESS;

@@ -25,12 +25,6 @@ QString YubiKeyIconResolver::getIconName(const DeviceModel& deviceModel)
     }
 }
 
-QString YubiKeyIconResolver::getIconName(YubiKeyModel model)
-{
-    // Legacy overload - delegate to brand-specific implementation
-    return getYubiKeyIconName(model);
-}
-
 QString YubiKeyIconResolver::getNitrokeyIconName(const DeviceModel& deviceModel)
 {
     // Convert model string to icon theme name: "Nitrokey 3C NFC" → "nitrokey-3c-nfc"

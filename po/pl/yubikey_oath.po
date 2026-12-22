@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 21:23+0100\n"
+"POT-Creation-Date: 2026-12-23 00:08+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -47,31 +47,6 @@ msgstr "Podłączone"
 #, kde-format
 msgid "Authorize"
 msgstr "Autoryzuj"
-
-#: src/config/oath_device_list_model.cpp src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Password cannot be empty"
-msgstr "Hasło nie może być puste"
-
-#: src/config/oath_device_list_model.cpp src/daemon/dbus/oath_device_object.cpp
-#: src/daemon/services/credential_service.cpp
-#: src/shared/ui/change_password_dialog_helper.cpp
-#: src/shared/ui/password_dialog_helper.cpp
-#, kde-format
-msgid "Device not found"
-msgstr "Nie znaleziono urządzenia"
-
-#: src/config/oath_device_list_model.cpp
-#: src/shared/ui/password_dialog_helper.cpp
-#, kde-format
-msgid "Device session not found"
-msgstr "Nie znaleziono sesji urządzenia"
-
-#: src/config/oath_device_list_model.cpp
-#: src/shared/ui/password_dialog_helper.cpp
-#, kde-format
-msgid "Invalid password. Please try again."
-msgstr "Nieprawidłowe hasło. Spróbuj ponownie."
 
 #: src/config/relative_time_formatter.cpp
 #, kde-format
@@ -188,6 +163,14 @@ msgstr "Nie udało się wygenerować kodu"
 #, kde-format
 msgid "Failed to type code"
 msgstr "Nie udało się wpisać kodu"
+
+#: src/daemon/dbus/oath_device_object.cpp
+#: src/daemon/services/credential_service.cpp
+#: src/shared/ui/change_password_dialog_helper.cpp
+#: src/shared/ui/password_dialog_helper.cpp
+#, kde-format
+msgid "Device not found"
+msgstr "Nie znaleziono urządzenia"
 
 #: src/daemon/input/modifier_key_checker.cpp
 #, kde-format
@@ -344,6 +327,11 @@ msgstr "Nieprawidłowy format nazwy danych"
 #, kde-format
 msgid "Failed to delete credential (error code: 0x%1)"
 msgstr "Nie udało się usunąć danych (kod błędu: 0x%1)"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Password cannot be empty"
+msgstr "Hasło nie może być puste"
 
 #: src/daemon/oath/yk_oath_session.cpp
 #, kde-format
@@ -530,12 +518,12 @@ msgstr "Algorytm:"
 msgid "Digits:"
 msgstr "Cyfry:"
 
-#. i18n: file: src/config/oath_config.ui:184
-#. i18n: ectx: property (suffix), widget (QSpinBox, notificationExtraTimeSpinbox)
-#. i18n: file: src/config/oath_config.ui:240
-#. i18n: ectx: property (suffix), widget (QSpinBox, touchTimeoutSpinbox)
-#. i18n: file: src/config/oath_config.ui:289
-#. i18n: ectx: property (suffix), widget (QSpinBox, deviceReconnectTimeoutSpinbox)
+#. i18n: file: src/config/oath_config.ui:187
+#. i18n: ectx: property (suffix), widget (QSpinBox, kcfg_notificationExtraTime)
+#. i18n: file: src/config/oath_config.ui:237
+#. i18n: ectx: property (suffix), widget (QSpinBox, kcfg_touchTimeout)
+#. i18n: file: src/config/oath_config.ui:286
+#. i18n: ectx: property (suffix), widget (QSpinBox, kcfg_deviceReconnectTimeout)
 #: src/daemon/ui/add_credential_dialog.cpp rc.cpp
 #, kde-format
 msgid " seconds"
@@ -691,16 +679,6 @@ msgstr "Nieprawidłowa wartość licznika"
 
 #: src/daemon/utils/qr_code_parser.cpp
 #, kde-format
-msgid "Image file not found: %1"
-msgstr "Nie znaleziono pliku obrazu: %1"
-
-#: src/daemon/utils/qr_code_parser.cpp
-#, kde-format
-msgid "Failed to load image: %1"
-msgstr "Nie udało się wczytać obrazu: %1"
-
-#: src/daemon/utils/qr_code_parser.cpp
-#, kde-format
 msgid "Image is null or invalid"
 msgstr "Obraz jest pusty lub nieprawidłowy"
 
@@ -807,15 +785,15 @@ msgstr "Anulowano ponowne łączenie z '%1'"
 msgid "Touch operation cancelled for '%1'"
 msgstr "Operacja dotknięcia anulowana dla '%1'"
 
-#. i18n: file: src/config/oath_config.ui:211
-#. i18n: ectx: property (text), item, widget (QComboBox, primaryActionCombo)
+#. i18n: file: src/config/oath_config.ui:214
+#. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
 #: src/krunner/actions/action_manager.cpp src/krunner/oathrunner.cpp rc.cpp
 #, kde-format
 msgid "Copy to clipboard"
 msgstr "Kopiuj do schowka"
 
 #. i18n: file: src/config/oath_config.ui:219
-#. i18n: ectx: property (text), item, widget (QComboBox, primaryActionCombo)
+#. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
 #: src/krunner/actions/action_manager.cpp src/krunner/oathrunner.cpp rc.cpp
 #, kde-format
 msgid "Type code"
@@ -909,48 +887,6 @@ msgstr "Nitrokey"
 msgctxt "@label Unknown device brand"
 msgid "Unknown"
 msgstr "Nieznana"
-
-#: src/shared/types/device_state.cpp
-#, kde-format
-msgctxt "@label Device state"
-msgid "Disconnected"
-msgstr "Rozłączone"
-
-#: src/shared/types/device_state.cpp
-#, kde-format
-msgctxt "@label Device state - operation in progress"
-msgid "Connecting..."
-msgstr "Łączenie..."
-
-#: src/shared/types/device_state.cpp
-#, kde-format
-msgctxt "@label Device state - operation in progress"
-msgid "Authenticating..."
-msgstr "Uwierzytelnianie..."
-
-#: src/shared/types/device_state.cpp
-#, kde-format
-msgctxt "@label Device state - operation in progress"
-msgid "Loading credentials..."
-msgstr "Wczytywanie danych..."
-
-#: src/shared/types/device_state.cpp
-#, kde-format
-msgctxt "@label Device state"
-msgid "Ready"
-msgstr "Gotowe"
-
-#: src/shared/types/device_state.cpp
-#, kde-format
-msgctxt "@label Device state - error occurred"
-msgid "Error"
-msgstr "Błąd"
-
-#: src/shared/types/device_state.cpp
-#, kde-format
-msgctxt "@label Device state unknown"
-msgid "Unknown"
-msgstr "Nieznany"
 
 #: src/shared/types/oath_credential_data.h
 #, kde-format
@@ -1115,6 +1051,16 @@ msgstr "OK"
 msgid "Verifying password..."
 msgstr "Weryfikacja hasła..."
 
+#: src/shared/ui/password_dialog_helper.cpp
+#, kde-format
+msgid "Device session not found"
+msgstr "Nie znaleziono sesji urządzenia"
+
+#: src/shared/ui/password_dialog_helper.cpp
+#, kde-format
+msgid "Invalid password. Please try again."
+msgstr "Nieprawidłowe hasło. Spróbuj ponownie."
+
 #. i18n: file: src/config/oath_config.ui:14
 #. i18n: ectx: property (windowTitle), widget (QWidget, OathConfigForm)
 #: rc.cpp
@@ -1144,14 +1090,14 @@ msgid "Notifications:"
 msgstr "Powiadomienia:"
 
 #. i18n: file: src/config/oath_config.ui:70
-#. i18n: ectx: property (text), widget (QCheckBox, showNotificationsCheckbox)
+#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showNotifications)
 #: rc.cpp
 #, kde-format
 msgid "Show system notifications"
 msgstr "Pokazuj powiadomienia systemowe"
 
 #. i18n: file: src/config/oath_config.ui:73
-#. i18n: ectx: property (toolTip), widget (QCheckBox, showNotificationsCheckbox)
+#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showNotifications)
 #: rc.cpp
 #, kde-format
 msgid "Display notifications for YubiKey touch requirements and copied codes"
@@ -1167,14 +1113,14 @@ msgid "Show username:"
 msgstr "Pokazuj nazwę użytkownika:"
 
 #. i18n: file: src/config/oath_config.ui:90
-#. i18n: ectx: property (text), widget (QCheckBox, showUsernameCheckbox)
+#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showUsername)
 #: rc.cpp
 #, kde-format
 msgid "Display username in credential names"
 msgstr "Wyświetlaj nazwę użytkownika w nazwach danych"
 
 #. i18n: file: src/config/oath_config.ui:93
-#. i18n: ectx: property (toolTip), widget (QCheckBox, showUsernameCheckbox)
+#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showUsername)
 #: rc.cpp
 #, kde-format
 msgid "Show username in parentheses after issuer name"
@@ -1188,14 +1134,14 @@ msgid "Show code:"
 msgstr "Pokazuj kod:"
 
 #. i18n: file: src/config/oath_config.ui:110
-#. i18n: ectx: property (text), widget (QCheckBox, showCodeCheckbox)
+#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showCode)
 #: rc.cpp
 #, kde-format
 msgid "Display code if no touch required"
 msgstr "Wyświetlaj kod, jeśli nie wymaga dotknięcia"
 
 #. i18n: file: src/config/oath_config.ui:113
-#. i18n: ectx: property (toolTip), widget (QCheckBox, showCodeCheckbox)
+#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showCode)
 #: rc.cpp
 #, kde-format
 msgid ""
@@ -1213,28 +1159,28 @@ msgid "Show device name:"
 msgstr "Pokazuj nazwę urządzenia:"
 
 #. i18n: file: src/config/oath_config.ui:130
-#. i18n: ectx: property (text), widget (QCheckBox, showDeviceNameCheckbox)
+#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showDeviceName)
 #: rc.cpp
 #, kde-format
 msgid "Display YubiKey device name"
 msgstr "Wyświetlaj nazwę urządzenia YubiKey"
 
 #. i18n: file: src/config/oath_config.ui:133
-#. i18n: ectx: property (toolTip), widget (QCheckBox, showDeviceNameCheckbox)
+#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showDeviceName)
 #: rc.cpp
 #, kde-format
 msgid "Show the name of the YubiKey device in credential display"
 msgstr "Pokazuje przy danych nazwę urządzenia YubiKey"
 
 #. i18n: file: src/config/oath_config.ui:158
-#. i18n: ectx: property (text), widget (QCheckBox, showDeviceNameOnlyWhenMultipleCheckbox)
+#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showDeviceNameOnlyWhenMultiple)
 #: rc.cpp
 #, kde-format
 msgid "Only when multiple devices connected"
 msgstr "Tylko gdy podłączono kilka urządzeń"
 
 #. i18n: file: src/config/oath_config.ui:161
-#. i18n: ectx: property (toolTip), widget (QCheckBox, showDeviceNameOnlyWhenMultipleCheckbox)
+#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showDeviceNameOnlyWhenMultiple)
 #: rc.cpp
 #, kde-format
 msgid "Only show device name when more than one YubiKey is connected"
@@ -1242,15 +1188,15 @@ msgstr ""
 "Pokazuje nazwę urządzenia tylko wtedy, gdy podłączono więcej niż jeden "
 "YubiKey"
 
-#. i18n: file: src/config/oath_config.ui:174
+#. i18n: file: src/config/oath_config.ui:177
 #. i18n: ectx: property (text), widget (QLabel, notificationExtraTimeLabel)
 #: rc.cpp
 #, kde-format
 msgid "Extra notification time:"
 msgstr "Dodatkowy czas powiadomienia:"
 
-#. i18n: file: src/config/oath_config.ui:181
-#. i18n: ectx: property (toolTip), widget (QSpinBox, notificationExtraTimeSpinbox)
+#. i18n: file: src/config/oath_config.ui:184
+#. i18n: ectx: property (toolTip), widget (QSpinBox, kcfg_notificationExtraTime)
 #: rc.cpp
 #, kde-format
 msgid ""
@@ -1258,71 +1204,57 @@ msgid ""
 msgstr ""
 "Jak długo powiadomienie z kodem ma być widoczne po wygaśnięciu kodu TOTP"
 
-#. i18n: file: src/config/oath_config.ui:200
+#. i18n: file: src/config/oath_config.ui:203
 #. i18n: ectx: property (text), widget (QLabel, primaryActionLabel)
 #: rc.cpp
 #, kde-format
 msgid "Primary action:"
 msgstr "Główna akcja:"
 
-#. i18n: file: src/config/oath_config.ui:207
-#. i18n: ectx: property (toolTip), widget (QComboBox, primaryActionCombo)
+#. i18n: file: src/config/oath_config.ui:210
+#. i18n: ectx: property (toolTip), widget (QComboBox, kcfg_primaryAction)
 #: rc.cpp
 #, kde-format
 msgid "Default action when pressing Enter on a match"
 msgstr "Domyślna akcja po naciśnięciu Enter na wyniku"
 
-#. i18n: file: src/config/oath_config.ui:214
-#. i18n: ectx: property (userData), item, widget (QComboBox, primaryActionCombo)
-#: rc.cpp
-#, kde-format
-msgid "copy"
-msgstr "kopiuj"
-
-#. i18n: file: src/config/oath_config.ui:222
-#. i18n: ectx: property (userData), item, widget (QComboBox, primaryActionCombo)
-#: rc.cpp
-#, kde-format
-msgid "type"
-msgstr "wpisz"
-
-#. i18n: file: src/config/oath_config.ui:230
+#. i18n: file: src/config/oath_config.ui:227
 #. i18n: ectx: property (text), widget (QLabel, timeoutLabel)
 #: rc.cpp
 #, kde-format
 msgid "Touch timeout:"
 msgstr "Limit czasu na dotknięcie:"
 
-#. i18n: file: src/config/oath_config.ui:237
-#. i18n: ectx: property (toolTip), widget (QSpinBox, touchTimeoutSpinbox)
+#. i18n: file: src/config/oath_config.ui:234
+#. i18n: ectx: property (toolTip), widget (QSpinBox, kcfg_touchTimeout)
 #: rc.cpp
 #, kde-format
 msgid "Maximum time to wait for YubiKey touch confirmation (0 = no timeout)"
 msgstr "Najdłuższy czas oczekiwania na dotknięcie YubiKey (0 = bez limitu)"
 
-#. i18n: file: src/config/oath_config.ui:243
-#. i18n: ectx: property (specialValueText), widget (QSpinBox, touchTimeoutSpinbox)
+#. i18n: file: src/config/oath_config.ui:240
+#. i18n: ectx: property (specialValueText), widget (QSpinBox, kcfg_touchTimeout)
 #: rc.cpp
 #, kde-format
 msgid "No timeout"
 msgstr "Bez limitu"
 
-#. i18n: file: src/config/oath_config.ui:259
+#. i18n: file: src/config/oath_config.ui:256
 #. i18n: ectx: property (text), widget (QLabel, credentialsCacheLabel)
 #: rc.cpp
 #, kde-format
 msgid "Credentials cache:"
 msgstr "Pamięć podręczna danych:"
 
-#. i18n: file: src/config/oath_config.ui:266
-#. i18n: ectx: property (text), widget (QCheckBox, enableCredentialsCacheCheckbox)
+#. i18n: file: src/config/oath_config.ui:263
+#. i18n: ectx: property (text), widget (QCheckBox, kcfg_enableCredentialsCache)
 #: rc.cpp
 #, kde-format
 msgid "Keep data about available codes for searching"
 msgstr "Zapamiętuj informacje o dostępnych kodach na potrzeby wyszukiwania"
 
-#. i18n: file: src/config/oath_config.ui:269
-#. i18n: ectx: property (toolTip), widget (QCheckBox, enableCredentialsCacheCheckbox)
+#. i18n: file: src/config/oath_config.ui:266
+#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_enableCredentialsCache)
 #: rc.cpp
 #, kde-format
 msgid ""
@@ -1332,15 +1264,15 @@ msgstr ""
 "Zapamiętuje listę danych, gdy YubiKey jest podłączony, dzięki czemu "
 "wyszukiwanie działa także bez urządzenia"
 
-#. i18n: file: src/config/oath_config.ui:279
+#. i18n: file: src/config/oath_config.ui:276
 #. i18n: ectx: property (text), widget (QLabel, reconnectTimeoutLabel)
 #: rc.cpp
 #, kde-format
 msgid "Reconnect timeout:"
 msgstr "Limit czasu na podłączenie:"
 
-#. i18n: file: src/config/oath_config.ui:286
-#. i18n: ectx: property (toolTip), widget (QSpinBox, deviceReconnectTimeoutSpinbox)
+#. i18n: file: src/config/oath_config.ui:283
+#. i18n: ectx: property (toolTip), widget (QSpinBox, kcfg_deviceReconnectTimeout)
 #: rc.cpp
 #, kde-format
 msgid ""

@@ -171,11 +171,6 @@ QString OathDeviceObject::stateMessage() const
     return m_stateMessage;
 }
 
-QString OathDeviceObject::deviceId() const
-{
-    return m_deviceId;
-}
-
 bool OathDeviceObject::requiresPassword() const
 {
     return m_requiresPassword;
@@ -219,17 +214,6 @@ QString OathDeviceObject::formFactorString() const
 QStringList OathDeviceObject::capabilitiesList() const
 {
     return m_capabilities;
-}
-
-// Internal getters for raw values
-Shared::YubiKeyModel OathDeviceObject::deviceModel() const
-{
-    return m_rawDeviceModel;
-}
-
-quint8 OathDeviceObject::formFactor() const
-{
-    return m_rawFormFactor;
 }
 
 qint64 OathDeviceObject::lastSeen() const
@@ -458,21 +442,6 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
         PcscOperationPriority::UserInteraction);
 
     return {};  // ignored — reply is delayed
-}
-
-OathCredentialObject* OathDeviceObject::addCredential(const Shared::OathCredential &credential)
-{
-    return m_credentialManager->addCredential(credential);
-}
-
-void OathDeviceObject::removeCredential(const QString &credentialId)
-{
-    m_credentialManager->removeCredential(credentialId);
-}
-
-OathCredentialObject* OathDeviceObject::getCredential(const QString &credentialId) const
-{
-    return m_credentialManager->getCredential(credentialId);
 }
 
 QStringList OathDeviceObject::credentialPaths() const

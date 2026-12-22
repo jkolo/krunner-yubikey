@@ -69,13 +69,6 @@ public:
     void removeCredential(const QString &credentialId);
 
     /**
-     * @brief Gets credential object by ID
-     * @param credentialId Credential ID (encoded name)
-     * @return Pointer to CredentialObject or nullptr if not found
-     */
-    [[nodiscard]] OathCredentialObject* getCredential(const QString &credentialId) const;
-
-    /**
      * @brief Gets all credential object paths
      * @return List of D-Bus paths for all managed credentials
      */

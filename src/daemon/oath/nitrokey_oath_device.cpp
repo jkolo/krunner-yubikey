@@ -18,7 +18,6 @@ using namespace YubiKeyOath::Shared;
 
 NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
                                      std::unique_ptr<CardConnection> card,
-                                     const QByteArray &challenge,
                                      bool requiresPassword,
                                      QObject *parent)
     : OathDevice(parent)
@@ -26,7 +25,6 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
     // Initialize base class protected members
     m_deviceId = deviceId;
     m_card = std::move(card);
-    m_challenge = challenge;
     m_requiresPassword = requiresPassword;
 
     // Initialize session after all members are set
@@ -77,20 +75,6 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
                                        << "serial=" << m_serialNumber
                                        << "formFactor=" << m_formFactor;
     }
-
-    // NOTE: credentialCacheFetched signal handler is no longer needed here
-    // m_credentials and m_updateInProgress are now updated directly in OathDevice::updateCredentialCacheAsync()
-    // This eliminates the signal delivery race condition that caused empty credentials cache
-    // The lambda handler below is commented out but kept for reference:
-    /*
-    connect(this, &OathDevice::credentialCacheFetched,
-            this, [this](const QList<OathCredential> &credentials) {
-                qCDebug(YubiKeyOathDeviceLog) << "Updating credential cache with" << credentials.size() << "credentials";
-                m_credentials = credentials;
-                m_updateInProgress = false;
-                qCDebug(YubiKeyOathDeviceLog) << "Credential cache updated, updateInProgress reset to false";
-            }, Qt::QueuedConnection);
-    */
 }
 
 QString NitrokeyOathDevice::readerName() const

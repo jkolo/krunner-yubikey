@@ -112,7 +112,6 @@ QList<DeviceInfo> OathService::listDevices()
     return m_deviceLifecycleService->listDevices();
 }
 
-
 QList<OathCredential> OathService::getCredentials(const QString &deviceId)
 {
     qCDebug(OathDaemonLog) << "OathService: Delegating getCredentials to CredentialService";
@@ -144,13 +143,6 @@ QList<QString> OathService::getConnectedDeviceIds() const
 QDateTime OathService::getDeviceLastSeen(const QString &deviceId) const
 {
     return m_deviceLifecycleService->getDeviceLastSeen(deviceId);
-}
-
-GenerateCodeResult OathService::generateCode(const QString &deviceId,
-                                                 const QString &credentialName)
-{
-    qCDebug(OathDaemonLog) << "OathService: Delegating generateCode to CredentialService";
-    return m_credentialService->generateCode(deviceId, credentialName);
 }
 
 bool OathService::savePassword(const QString &deviceId, const QString &password)
@@ -191,23 +183,6 @@ AddCredentialResult OathService::addCredential(const QString &deviceId,
 {
     qCDebug(OathDaemonLog) << "OathService: Delegating addCredential to CredentialService";
     return m_credentialService->addCredential(deviceId, name, secret, type, algorithm, digits, period, counter, requireTouch);
-}
-
-bool OathService::deleteCredential(const QString &deviceId, const QString &credentialName)
-{
-    qCDebug(OathDaemonLog) << "OathService: Delegating deleteCredential to CredentialService";
-    return m_credentialService->deleteCredential(deviceId, credentialName);
-}
-bool OathService::copyCodeToClipboard(const QString &deviceId, const QString &credentialName)
-{
-    qCDebug(OathDaemonLog) << "OathService: copyCodeToClipboard" << credentialName << "device:" << deviceId;
-    return m_actionCoordinator->copyCodeToClipboard(deviceId, credentialName);
-}
-
-bool OathService::typeCode(const QString &deviceId, const QString &credentialName)
-{
-    qCDebug(OathDaemonLog) << "OathService: typeCode" << credentialName << "device:" << deviceId;
-    return m_actionCoordinator->typeCode(deviceId, credentialName);
 }
 
 void OathService::onCredentialCacheFetched(const QString &deviceId,

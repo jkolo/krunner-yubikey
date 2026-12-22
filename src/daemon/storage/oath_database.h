@@ -129,15 +129,6 @@ public:
     bool setRequiresPassword(const QString &deviceId, bool requiresPassword);
 
     /**
-     * @brief Checks if device requires password
-     * @param deviceId Device ID to check
-     * @return true if device requires password, false otherwise
-     *
-     * Returns false if device not found in database
-     */
-    bool requiresPassword(const QString &deviceId);
-
-    /**
      * @brief Checks if device exists in database
      * @param deviceId Device ID to check
      * @return true if device exists in database

@@ -79,27 +79,6 @@ public:
     Q_INVOKABLE void refreshDevices();
 
     /**
-     * @brief Opens password dialog and authorizes device
-     * @param deviceId Device ID to authorize
-     *
-     * This method is called from QML when user clicks "Authorize" button.
-     * Shows QML PasswordDialog for password entry.
-     */
-    Q_INVOKABLE void authorizeDevice(const QString &deviceId);
-
-    /**
-     * @brief Tests and saves password for device
-     * @param deviceId Device ID
-     * @param password Password to test
-     * @return true if password valid and saved, false otherwise
-     *
-     * This method is called from PasswordDialog.qml.
-     * It tests the password via D-Bus and saves it if valid.
-     * Emits passwordTestFailed signal if password invalid.
-     */
-    Q_INVOKABLE bool testAndSavePassword(const QString &deviceId, const QString &password);
-
-    /**
      * @brief Shows password dialog and handles password entry
      * @param deviceId Device ID
      * @param deviceName Friendly device name
@@ -145,16 +124,6 @@ public:
      */
     Q_INVOKABLE bool setDeviceName(const QString &deviceId, const QString &newName);
 
-Q_SIGNALS:
-    /**
-     * @brief Emitted when password test failed
-     * @param deviceId Device ID
-     * @param error Error message
-     *
-     * Used by PasswordDialog.qml to display error messages.
-     */
-    void passwordTestFailed(const QString &deviceId, const QString &error);
-
 private Q_SLOTS:
     /**
      * @brief Handles device connection event from daemon
@@ -192,7 +161,6 @@ private:
      * @return Pointer to DeviceInfo or nullptr if not found
      */
     DeviceInfo* findDevice(const QString &deviceId);
-    const DeviceInfo* findDevice(const QString &deviceId) const;
 
     /**
      * @brief Finds device index by ID

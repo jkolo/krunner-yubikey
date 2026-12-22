@@ -113,7 +113,6 @@ public:
     virtual void setPassword(const QString &password);
     [[nodiscard]] virtual bool hasPassword() const { return !password().isEmpty(); }
     virtual void updateCredentialCacheAsync(const QString &password = QString());
-    virtual void cancelPendingOperation();
     virtual QList<OathCredential> fetchCredentialsSync(const QString &password = QString());
 
     /**
@@ -162,7 +161,6 @@ protected:
     std::unique_ptr<CardConnection> m_card;
 
     // Device info from SELECT response
-    QByteArray m_challenge;
     Version m_firmwareVersion;
     DeviceModel m_deviceModel;
     quint32 m_serialNumber{0};

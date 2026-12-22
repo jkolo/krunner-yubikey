@@ -86,7 +86,6 @@ bool SecretStorage::savePassword(const QString &password, const QString &deviceI
     return false;
 }
 
-
 bool SecretStorage::ensureWalletOpen()
 {
     // createFolder() only does something if the folder is missing. The user can remove it at any time.
@@ -158,12 +157,6 @@ bool SecretStorage::saveRestoreToken(const QString &token)
 {
     qCDebug(SecretStorageLog) << "Saving portal restore token to KWallet";
     return savePassword(token, QString::fromLatin1(PORTAL_TOKEN_KEY));
-}
-
-bool SecretStorage::removeRestoreToken()
-{
-    qCDebug(SecretStorageLog) << "Removing portal restore token from KWallet";
-    return removePassword(QString::fromLatin1(PORTAL_TOKEN_KEY));
 }
 
 } // namespace Daemon

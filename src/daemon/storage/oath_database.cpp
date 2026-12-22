@@ -548,35 +548,6 @@ bool OathDatabase::setRequiresPassword(const QString &deviceId, bool requiresPas
     return true;
 }
 
-bool OathDatabase::requiresPassword(const QString &deviceId)
-{
-    qCDebug(OathDatabaseLog) << "OathDatabase: Checking if device requires password:" << deviceId;
-
-    if (!isValidDeviceId(deviceId)) {
-        qCWarning(OathDatabaseLog) << "OathDatabase: Cannot check requires_password - invalid device ID format:" << deviceId;
-        return false;
-    }
-
-    QSqlQuery query(m_db);
-    query.prepare(QStringLiteral("SELECT requires_password FROM devices WHERE device_id = :device_id"));
-    query.bindValue(QStringLiteral(":device_id"), deviceId);
-
-    if (!query.exec()) {
-        qCWarning(OathDatabaseLog) << "OathDatabase: Failed to query requires_password:"
-                                      << query.lastError().text();
-        return false;
-    }
-
-    if (!query.next()) {
-        qCDebug(OathDatabaseLog) << "OathDatabase: Device not found, returning false";
-        return false;
-    }
-
-    bool const requiresPass = query.value(0).toInt() != 0;
-    qCDebug(OathDatabaseLog) << "OathDatabase: Device requires password:" << requiresPass;
-    return requiresPass;
-}
-
 bool OathDatabase::hasDevice(const QString &deviceId)
 {
     qCDebug(OathDatabaseLog) << "OathDatabase: Checking if device exists:" << deviceId;

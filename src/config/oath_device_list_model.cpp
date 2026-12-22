@@ -142,83 +142,6 @@ void OathDeviceListModel::refreshDevices()
     }
 }
 
-void OathDeviceListModel::authorizeDevice(const QString &deviceId)
-{
-    qCDebug(OathConfigLog) << "OathDeviceListModel: Authorization requested for device:" << deviceId;
-
-    const DeviceInfo * const device = findDevice(deviceId);
-    if (!device) {
-        qCWarning(OathConfigLog) << "OathDeviceListModel: Device not found:" << deviceId;
-        return;
-    }
-
-    if (!device->isConnected()) {
-        qCWarning(OathConfigLog) << "OathDeviceListModel: Device not connected:" << deviceId;
-        return;
-    }
-
-    if (!device->requiresPassword) {
-        qCDebug(OathConfigLog) << "OathDeviceListModel: Device does not require password:" << deviceId;
-        return;
-    }
-
-    // PasswordDialog will be opened from QML via authorizeDevice() signal/method
-    qCDebug(OathConfigLog) << "OathDeviceListModel: Device ready for authorization";
-}
-
-bool OathDeviceListModel::testAndSavePassword(const QString &deviceId, const QString &password)
-{
-    qCDebug(OathConfigLog) << "OathDeviceListModel: Testing password for device:" << deviceId;
-
-    if (password.isEmpty()) {
-        qCWarning(OathConfigLog) << "OathDeviceListModel: Empty password provided";
-        Q_EMIT passwordTestFailed(deviceId, i18n("Password cannot be empty"));
-        return false;
-    }
-
-    // Get device proxy
-    const OathDeviceProxy * const deviceProxy = m_manager->getDevice(deviceId);
-    if (!deviceProxy) {
-        qCWarning(OathConfigLog) << "OathDeviceListModel: Device not found:" << deviceId;
-        Q_EMIT passwordTestFailed(deviceId, i18n("Device not found"));
-        return false;
-    }
-
-    // Get session proxy for password operations
-    OathDeviceSessionProxy * const sessionProxy = m_manager->getDeviceSession(deviceId);
-    if (!sessionProxy) {
-        qCWarning(OathConfigLog) << "OathDeviceListModel: Session proxy not found:" << deviceId;
-        Q_EMIT passwordTestFailed(deviceId, i18n("Device session not found"));
-        return false;
-    }
-
-    // Test and save password via session proxy
-    const bool success = sessionProxy->savePassword(password);
-
-    if (success) {
-        qCDebug(OathConfigLog) << "OathDeviceListModel: Password saved successfully";
-
-        // Update device info
-        DeviceInfo * const device = findDevice(deviceId);
-        if (device) {
-            device->hasValidPassword = true;
-            device->requiresPassword = true;
-
-            // Notify QML of change
-            const int row = findDeviceIndex(deviceId);
-            if (row >= 0) {
-                const QModelIndex idx = index(row);
-                Q_EMIT dataChanged(idx, idx);
-            }
-        }
-        return true;
-    } else {
-        qCWarning(OathConfigLog) << "OathDeviceListModel: Invalid password or save failed";
-        Q_EMIT passwordTestFailed(deviceId, i18n("Invalid password. Please try again."));
-        return false;
-    }
-}
-
 void OathDeviceListModel::showPasswordDialog(const QString &deviceId,
                                              const QString &deviceName)
 {
@@ -422,16 +345,6 @@ void OathDeviceListModel::onDevicePropertyChanged(OathDeviceProxy *device)
 DeviceInfo* OathDeviceListModel::findDevice(const QString &deviceId)
 {
     for (DeviceInfo &device : m_devices) {
-        if (device._internalDeviceId == deviceId) {
-            return &device;
-        }
-    }
-    return nullptr;
-}
-
-const DeviceInfo* OathDeviceListModel::findDevice(const QString &deviceId) const
-{
-    for (const DeviceInfo &device : m_devices) {
         if (device._internalDeviceId == deviceId) {
             return &device;
         }

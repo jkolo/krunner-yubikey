@@ -123,7 +123,7 @@ private Q_SLOTS:
         QCOMPARE(m_secretStorage->getStoredPassword(deviceId), correctPassword);
 
         // Verify database updated
-        QVERIFY(m_database->requiresPassword(deviceId));
+        QVERIFY(m_database->getDevice(deviceId)->requiresPassword);
 
         qDebug() << "✓ Password saved successfully";
     }
@@ -406,9 +406,9 @@ private Q_SLOTS:
 
         QVERIFY(runInWorker(request, deviceId));
 
-        QCOMPARE(m_database->requiresPassword(deviceId), !requiresPassword);
+        QCOMPARE(m_database->getDevice(deviceId)->requiresPassword, !requiresPassword);
         QCoreApplication::processEvents();
-        QCOMPARE(m_database->requiresPassword(deviceId), requiresPassword);
+        QCOMPARE(m_database->getDevice(deviceId)->requiresPassword, requiresPassword);
     }
 
     /// "Forget" removes the password and the database entry, while a worker can still be waiting for the device

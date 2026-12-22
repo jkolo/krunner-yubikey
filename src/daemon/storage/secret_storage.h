@@ -76,12 +76,6 @@ public:
      */
     bool saveRestoreToken(const QString &token);
 
-    /**
-     * @brief Removes portal restore token from KWallet
-     * @return true if successful
-     */
-    bool removeRestoreToken();
-
 private:
     KWallet::Wallet *m_wallet;
     QMutex m_walletMutex;  // Protects m_wallet

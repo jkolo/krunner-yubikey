@@ -19,22 +19,6 @@ QString formatDisplayName(const OathCredential &credential,
     return credential.getDisplayName(options);
 }
 
-QString formatDisplayName(const CredentialInfo &credential,
-                          const FormatOptions &options)
-{
-    // Convert CredentialInfo to OathCredential for formatting
-    OathCredential oathCred;
-    oathCred.originalName = credential.name;
-    oathCred.issuer = credential.issuer;
-    oathCred.account = credential.account;
-    oathCred.requiresTouch = credential.requiresTouch;
-    oathCred.isTotp = true; // Default to TOTP (daemon doesn't distinguish)
-    oathCred.code = QString(); // No code in CredentialInfo
-    oathCred.deviceId = credential.deviceId;
-
-    return formatDisplayName(oathCred, options);
-}
-
 QString formatWithCode(const OathCredential &credential,
                        const QString &code,
                        bool requiresTouch,

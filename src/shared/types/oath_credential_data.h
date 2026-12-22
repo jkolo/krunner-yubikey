@@ -6,7 +6,6 @@
 #pragma once
 
 #include <QString>
-#include <QMetaType>
 #include <QDebug>
 #include <KLocalizedString>
 
@@ -130,8 +129,3 @@ inline OathAlgorithm algorithmFromString(const QString &str) {
 
 } // namespace Shared
 } // namespace YubiKeyOath
-
-// Register with Qt meta-type system for use in signals/slots
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::OathCredentialData)
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::OathAlgorithm)
-Q_DECLARE_METATYPE(YubiKeyOath::Shared::OathType)

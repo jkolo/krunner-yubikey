@@ -7,7 +7,6 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDBusConnection>
-#include <QDBusMetaType>
 #include <QLatin1String>
 #include <QLoggingCategory>
 #include <QDateTime>
@@ -18,16 +17,6 @@ Q_LOGGING_CATEGORY(OathCredentialProxyLog, "pl.jkolo.yubikey.oath.client.credent
 namespace YubiKeyOath {
 namespace Shared {
 
-// Register D-Bus types on first use
-static void registerDBusTypes()
-{
-    static bool registered = false;
-    if (!registered) {
-        qDBusRegisterMetaType<GenerateCodeResult>();
-        registered = true;
-    }
-}
-
 OathCredentialProxy::OathCredentialProxy(const QString &objectPath,
                                                const QVariantMap &properties,
                                                QObject *parent)
@@ -36,8 +25,6 @@ OathCredentialProxy::OathCredentialProxy(const QString &objectPath,
     , m_digits(6)
     , m_period(30)
 {
-    // Register D-Bus types
-    registerDBusTypes();
     // Create D-Bus interface for method calls
     m_interface = new QDBusInterface(QLatin1String(SERVICE_NAME),
                                      objectPath,

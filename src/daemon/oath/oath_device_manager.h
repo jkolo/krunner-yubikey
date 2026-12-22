@@ -121,12 +121,6 @@ public:
      */
     void cleanup();
 
-    /**
-     * @brief Checks if any devices are currently connected
-     * @return true if at least one device is connected
-     */
-    bool hasConnectedDevices() const;
-
     // Credential operations
     /**
      * @brief Gets list of available OATH credentials from all connected devices
@@ -136,8 +130,6 @@ public:
      * connected devices. For device-specific operations, use getDevice(deviceId).
      */
     virtual QList<OathCredential> getCredentials();
-
-
 
     // Device query operations
     /**

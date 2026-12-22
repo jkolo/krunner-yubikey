@@ -126,11 +126,6 @@ public:
     QStringList capabilitiesList() const;
     qint64 lastSeen() const;
 
-    // Internal getters for raw values (used internally, not exposed via D-Bus)
-    QString deviceId() const;
-    Shared::YubiKeyModel deviceModel() const;
-    quint8 formFactor() const;
-
     // Property setters
     void setName(const QString &name);
     void setState(quint8 state, const QString &message = QString());
@@ -199,26 +194,6 @@ Q_SIGNALS:
     void credentialRemoved();
 
 public:
-    /**
-     * @brief Creates and registers a Credential object
-     * @param credential OathCredential data
-     * @return Pointer to created CredentialObject (owned by this device)
-     */
-    OathCredentialObject* addCredential(const Shared::OathCredential &credential);
-
-    /**
-     * @brief Removes and unregisters a Credential object
-     * @param credentialId Credential ID (encoded name)
-     */
-    void removeCredential(const QString &credentialId);
-
-    /**
-     * @brief Gets Credential object by ID
-     * @param credentialId Credential ID
-     * @return Pointer to CredentialObject or nullptr
-     */
-    OathCredentialObject* getCredential(const QString &credentialId) const;
-
     /**
      * @brief Gets all credential object paths
      * @return List of credential paths

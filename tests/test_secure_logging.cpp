@@ -34,10 +34,6 @@ private Q_SLOTS:
     void testMaskSerialString_Long();
 
     // maskCredentialName
-    void testMaskCredentialName_Empty();
-    void testMaskCredentialName_WithIssuer();
-    void testMaskCredentialName_NoIssuer_Short();
-    void testMaskCredentialName_NoIssuer_Long();
 
     // apduDescription
     void testApduDescription_KnownInstructions();
@@ -48,8 +44,6 @@ private Q_SLOTS:
     void testSafeApduInfo_TooShort();
 
     // swDescription
-    void testSwDescription_KnownCodes();
-    void testSwDescription_UnknownCode();
 };
 
 void TestSecureLogging::testSafeByteInfo_Empty()
@@ -99,33 +93,6 @@ void TestSecureLogging::testMaskSerialString_Long()
     QCOMPARE(SecureLogging::maskSerial(QStringLiteral("12345678")), "****5678");
 }
 
-void TestSecureLogging::testMaskCredentialName_Empty()
-{
-    QCOMPARE(SecureLogging::maskCredentialName(QString()), "(empty)");
-}
-
-void TestSecureLogging::testMaskCredentialName_WithIssuer()
-{
-    const QString result = SecureLogging::maskCredentialName("GitHub:user@example.com");
-    QCOMPARE(result, "GitHub:****");
-    // Must not expose account
-    QVERIFY(!result.contains("user"));
-    QVERIFY(!result.contains("example"));
-}
-
-void TestSecureLogging::testMaskCredentialName_NoIssuer_Short()
-{
-    // <= 4 chars shown as-is (no way to meaningfully mask)
-    QCOMPARE(SecureLogging::maskCredentialName("test"), "test");
-}
-
-void TestSecureLogging::testMaskCredentialName_NoIssuer_Long()
-{
-    const QString result = SecureLogging::maskCredentialName("mysecretaccount");
-    // Shows first 2 chars + ****
-    QCOMPARE(result, "my****");
-}
-
 void TestSecureLogging::testApduDescription_KnownInstructions()
 {
     QCOMPARE(SecureLogging::apduDescription(0xA1), "LIST");
@@ -156,24 +123,6 @@ void TestSecureLogging::testSafeApduInfo_TooShort()
     QByteArray apdu = QByteArray::fromHex("00A1");
     const QString result = SecureLogging::safeApduInfo(apdu);
     QVERIFY(result.contains("invalid"));
-}
-
-void TestSecureLogging::testSwDescription_KnownCodes()
-{
-    QCOMPARE(SecureLogging::swDescription(0x9000), "SUCCESS");
-    QCOMPARE(SecureLogging::swDescription(0x6985), "TOUCH_REQUIRED");
-    QCOMPARE(SecureLogging::swDescription(0x6982), "AUTH_REQUIRED");
-    QCOMPARE(SecureLogging::swDescription(0x6984), "WRONG_PASSWORD");
-    QCOMPARE(SecureLogging::swDescription(0x6A80), "INVALID_DATA");
-    QCOMPARE(SecureLogging::swDescription(0x6A82), "NOT_FOUND");
-    QCOMPARE(SecureLogging::swDescription(0x6A84), "NO_SPACE");
-}
-
-void TestSecureLogging::testSwDescription_UnknownCode()
-{
-    const QString result = SecureLogging::swDescription(0x1234);
-    QVERIFY(result.startsWith("SW_0x"));
-    QVERIFY(result.contains("1234"));
 }
 
 QTEST_MAIN(TestSecureLogging)

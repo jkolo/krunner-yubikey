@@ -64,25 +64,6 @@ QString brandName(DeviceBrand brand)
     }
 }
 
-QString brandPrefix(DeviceBrand brand)
-{
-    switch (brand) {
-    case DeviceBrand::YubiKey:
-        return QStringLiteral("yubikey");
-    case DeviceBrand::Nitrokey:
-        return QStringLiteral("nitrokey");
-    case DeviceBrand::Unknown:
-    default:
-        return QStringLiteral("oath-device");
-    }
-}
-
-bool isBrandSupported(DeviceBrand brand)
-{
-    return brand == DeviceBrand::YubiKey ||
-           brand == DeviceBrand::Nitrokey;
-}
-
 DeviceBrand detectBrandFromModelString(const QString& modelString)
 {
     // Simple pattern matching on model string

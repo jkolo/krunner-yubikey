@@ -50,7 +50,6 @@ target_link_libraries(daemon_test PUBLIC yubikey_oath_core test_fakes Qt6::Test)
 ecm_add_tests(
     test_action_executor.cpp
     test_action_readiness.cpp
-    test_async_result.cpp
     test_brand_detection.cpp
     test_credential_finder.cpp
     test_credential_formatter.cpp
@@ -72,7 +71,6 @@ ecm_add_tests(
     test_password_service.cpp
     test_pcsc_worker_pool.cpp
     test_result.cpp
-    test_secret_storage.cpp
     test_secure_logging.cpp
     test_secure_memory.cpp
     test_settings.cpp
@@ -90,7 +88,7 @@ ecm_add_test(test_clipboard_manager.cpp
 ecm_add_tests(
     test_add_credential.cpp
     test_oath_dbus_service.cpp
-    test_secret_storage_wallet.cpp
+    test_secret_storage.cpp
     LINK_LIBRARIES test_environment daemon_test
 )
 

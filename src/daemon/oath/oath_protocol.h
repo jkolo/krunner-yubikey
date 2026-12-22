@@ -304,13 +304,6 @@ public:
     static quint16 getStatusWord(const QByteArray &response);
 
     /**
-     * @brief Checks if status word indicates more data available
-     * @param sw Status word
-     * @return true if more data available (0x61XX)
-     */
-    static bool hasMoreData(quint16 sw);
-
-    /**
      * @brief Checks if status word indicates success
      * @param sw Status word
      * @return true if success (0x9000)

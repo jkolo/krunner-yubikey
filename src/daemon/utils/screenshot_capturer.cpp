@@ -43,20 +43,6 @@ ScopedFileDescriptor::~ScopedFileDescriptor() noexcept
     close();
 }
 
-ScopedFileDescriptor::ScopedFileDescriptor(ScopedFileDescriptor&& other) noexcept
-    : m_fd(std::exchange(other.m_fd, -1))
-{
-}
-
-ScopedFileDescriptor& ScopedFileDescriptor::operator=(ScopedFileDescriptor&& other) noexcept
-{
-    if (this != &other) {
-        close();
-        m_fd = std::exchange(other.m_fd, -1);
-    }
-    return *this;
-}
-
 int ScopedFileDescriptor::release() noexcept
 {
     return std::exchange(m_fd, -1);

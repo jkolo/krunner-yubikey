@@ -35,7 +35,6 @@ private Q_SLOTS:
     // Helper function tests
     void testGetStatusWord();
     void testIsSuccess();
-    void testHasMoreData();
     void testFormatCode();
     void testFormatCodeOfUnusualKeys_data();
     void testFormatCodeOfUnusualKeys();
@@ -107,15 +106,6 @@ void TestOathProtocol::testIsSuccess()
     QVERIFY(!OathProtocol::isSuccess(0x6982)); // Security not satisfied
     QVERIFY(!OathProtocol::isSuccess(0x6A80)); // Wrong data
     QVERIFY(!OathProtocol::isSuccess(0x0000)); // Invalid
-}
-
-void TestOathProtocol::testHasMoreData()
-{
-    QVERIFY(OathProtocol::hasMoreData(0x6100));  // SW_MORE_DATA
-    QVERIFY(OathProtocol::hasMoreData(0x61FF));  // Any 0x61XX
-    QVERIFY(OathProtocol::hasMoreData(0x6110));  // 0x61XX variant
-    QVERIFY(!OathProtocol::hasMoreData(0x9000)); // Success
-    QVERIFY(!OathProtocol::hasMoreData(0x6200)); // Different pattern
 }
 
 void TestOathProtocol::testFormatCode()

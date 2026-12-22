@@ -94,7 +94,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A44 | Wynik skrócony bez maski `0x7FFFFFFF` | `oath_protocol.cpp` (`formatCode()`) | niska | czytanie, yubikit | 1 | naprawione: `test_oath_protocol` (`testFormatCodeOfUnusualKeys`) |
 | A45 | Base32: błędny znak trafia do logu, spacje nie są pomijane | `oath_protocol.cpp` (`decodeBase32()`) | niska | czytanie | 1 (log), 3 | log naprawiony: `test_oath_protocol` (`testBase32`); spacje w etapie 3 |
 | A46 | W logu długość hasła i pozostawione ostrzeżenie „>>> onCredentialCacheFetched CALLED” | `daemon/oath/oath_device.cpp:466`, `oath_service.cpp:218` | niska | czytanie | 1 | naprawione: `test_oath_device` (`testLogsNoSecrets`); usunięte też inne krzykliwe wpisy „>>>” |
-| A47 | Nitrokey z NFC dostaje nazwę ikony, której nie ma (`nitrokey-3c-nfc`) | `shared/utils/yubikey_icon_resolver.cpp` | średnia | czytanie, lista plików paczki | 3 | otwarte |
+| A47 | Nitrokey z NFC dostaje nazwę ikony, której nie ma (`nitrokey-3c-nfc`), a YubiKey 4C `yubikey-4c`; pliku `yubikey-neo-n` nikt nie używa | `shared/utils/yubikey_icon_resolver.cpp` | średnia | czytanie, lista plików paczki | 3 | otwarte |
 | A48 | SHA-512 i dotyk proponowane także kluczom, które ich nie obsługują | `daemon/ui/add_credential_dialog.cpp:124,234,550` | niska | czytanie, ykman | 3 | otwarte |
 | A49 | Sekret dłuższy niż blok skrótu nie jest skracany, a jego długość od 128 bajtów zapisywana jest błędnie, więc takiego konta nie da się dodać | `oath_protocol.cpp:163-192` | niska | czytanie, yubikit | 3 | otwarte |
 | A50 | Nitrokey 3 czeka na dotknięcie przy usuwaniu konta i przy dodawaniu konta z dotykiem, a program o tym nie mówi | `daemon/oath/oath_device.cpp` (`deleteCredential()`), `daemon/ui/add_credential_dialog.cpp` | średnia | czytanie, kod Nitrokey | 5 | otwarte |
@@ -130,10 +130,10 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | B11 | 2,5 tys. linii ręcznych proxy D-Bus zamiast generowanych interfejsów; 15 połączeń przez `SLOT()` | `shared/dbus/` | 6 | otwarte |
 | B12 | Własne okna haseł (ok. 700 linii) zamiast gotowych z KDE | `shared/ui/` | 5, 6 | otwarte |
 | B13 | Część wspólna korzysta z nagłówków daemona | `shared/dbus/oath_manager_proxy.cpp:7`, `shared/utils/device_name_formatter.cpp` | 2, 6 | w części: `device_name_formatter` jest w daemonie (etap 2), `oath_manager_proxy.cpp` zniknie w etapie 6 razem ze swoim nagłówkiem daemona |
-| B14 | Martwy kod: `async_waiter.*`, `parseYkmanOutput()`, `reconnectCard()` (usunięte z B06), `cancelPendingOperation()`, `hasConnectedDevices()`, pośrednie metody `OathService`, stare typy D-Bus | różne | 2 | otwarte |
-| B15 | Zbędne opakowania: `DeferredExecution`, `FormatOptionsBuilder`, `CredentialFormatter`, `CredentialFinder`, ręczne porównania `Version` | `shared/`, `daemon/utils/` | 2, 3, 5 | otwarte |
+| B14 | Martwy kod: `async_waiter.*`, `parseYkmanOutput()`, `reconnectCard()` (usunięte z B06), `cancelPendingOperation()`, `hasConnectedDevices()`, pośrednie metody `OathService`, stare typy D-Bus | różne | 2 | zrobione: ok. 2100 wierszy mniej; to, czego nie używa żaden program, wskazał linker (`--gc-sections`), a testy usuniętych funkcji sprawdzają teraz te, których program używa |
+| B15 | Zbędne opakowania: `DeferredExecution`, `FormatOptionsBuilder`, `CredentialFormatter`, `CredentialFinder`, ręczne porównania `Version` | `shared/`, `daemon/utils/` | 2, 3, 5 | częściowo: `DeferredExecution` usunięte, reszta w etapach 3 i 5 |
 | B16 | Trzy osobne instancje klienta powiadomień | `daemon/actions/`, `daemon/services/credential_service.cpp`, `daemon/services/oath_service.cpp` | 4 | otwarte |
-| B17 | `AsyncResult` używany tylko we własnym nagłówku, `DBusConnectionHelper` tylko przez klienta powiadomień | `shared/common/async_result.h`, `shared/dbus/dbus_connection_helper.h` | 2, 4 | otwarte |
+| B17 | `AsyncResult` używany tylko we własnym nagłówku, `DBusConnectionHelper` tylko przez klienta powiadomień | `shared/common/async_result.h`, `shared/dbus/dbus_connection_helper.h` | 2, 4 | częściowo: `AsyncResult` usunięty, `DBusConnectionHelper` w etapie 4 |
 | B18 | Klient podaje stałą wersję „2.0.0” i obsługuje właściwość `Credentials`, której nie ma | `shared/dbus/oath_manager_proxy.cpp:56,431` | 6 | otwarte |
 
 ### C. Budowanie, testy, pakiet, dokumentacja

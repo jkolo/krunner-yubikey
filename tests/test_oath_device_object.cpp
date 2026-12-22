@@ -107,8 +107,6 @@ bool OathService::savePassword(const QString &, const QString &) { return checkP
 bool OathService::changePassword(const QString &, const QString &, const QString &) { return checkPassword(); }
 void OathService::forgetDevice(const QString &) {}
 void OathService::onCredentialCacheFetched(const QString &, const QList<OathCredential> &) {}
-void OathService::onReconnectStarted(const QString &) {}
-void OathService::onReconnectCompleted(const QString &, bool) {}
 void OathService::onConfigurationChanged() {}
 
 CredentialObjectManager::CredentialObjectManager(QString deviceId, QString devicePath, OathService *service,

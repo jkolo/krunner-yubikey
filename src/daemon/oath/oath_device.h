@@ -124,8 +124,6 @@ public:
     [[nodiscard]] virtual bool hasPassword() const { return !password().isEmpty(); }
     virtual void updateCredentialCacheAsync(const QString &password = QString());
     virtual void cancelPendingOperation();
-    virtual void onReconnectResult(bool success);
-    virtual Result<void> reconnectCardHandle(const QString &readerName);
     virtual QList<OathCredential> fetchCredentialsSync(const QString &password = QString());
 
     /**
@@ -149,7 +147,6 @@ public:
 Q_SIGNALS:
     void touchRequired();
     void credentialCacheFetched(const QList<OathCredential> &credentials);
-    void needsReconnect(const QString &deviceId, const QString &readerName, const QByteArray &command);
 
     /**
      * @brief Emitted when device state changes
@@ -160,15 +157,6 @@ Q_SIGNALS:
      * - Any state → Error on failure
      */
     void stateChanged(Shared::DeviceState newState);
-
-protected Q_SLOTS:
-    /**
-     * @brief Handles cardResetDetected signal from session
-     * @param command APDU command that failed due to card reset
-     *
-     * Forwards the signal as needsReconnect with device information.
-     */
-    void onCardResetDetected(const QByteArray &command);
 
 protected:
     /// Returns a copy, because another thread can set a new password at any time
@@ -216,20 +204,6 @@ protected:
     // OATH session (polymorphic base type)
     // Each derived class provides brand-specific session implementation
     std::unique_ptr<YkOathSession> m_session;
-
-    /**
-     * @brief Factory method for creating temporary session during reconnect
-     *
-     * This is needed because reconnectCardHandle() creates a temporary session
-     * to verify card connection, and each brand needs different session type.
-     *
-     * @param handle PC/SC card handle
-     * @param protocol PC/SC protocol
-     * @return Brand-specific session instance
-     */
-    virtual std::unique_ptr<YkOathSession> createTempSession(
-        SCARDHANDLE handle,
-        DWORD protocol) = 0;
 };
 
 } // namespace Daemon

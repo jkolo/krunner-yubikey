@@ -303,8 +303,6 @@ Q_SIGNALS:
 private Q_SLOTS:
     void onCredentialCacheFetched(const QString &deviceId,
                                  const QList<OathCredential> &credentials);
-    void onReconnectStarted(const QString &deviceId);
-    void onReconnectCompleted(const QString &deviceId, bool success);
     void onConfigurationChanged();
 
 private:
@@ -364,9 +362,6 @@ private:
     OathDevice* validateCredentialBeforeSave(const OathCredentialData &data,
                                                      const QString &selectedDeviceId,
                                                      QString &errorMessage);
-
-    // Reconnect notification state
-    uint m_reconnectNotificationId = 0;
 
     // Rate limiting for credential saves (per device)
     QHash<QString, qint64> m_lastCredentialSave;

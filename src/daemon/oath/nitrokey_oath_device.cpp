@@ -23,8 +23,6 @@ namespace Daemon {
 using namespace YubiKeyOath::Shared;
 #endif
 
-// NOTE: SCardConnectWithTimeout moved to oath_device.cpp (base class)
-
 NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
                                      const QString &readerName,
                                      SCARDHANDLE cardHandle,
@@ -45,14 +43,10 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
     m_requiresPassword = requiresPassword;
 
     // Initialize session after all members are set
-    m_session = std::make_unique<NitrokeyOathSession>(cardHandle, protocol, deviceId, this);
+    m_session = std::make_unique<NitrokeyOathSession>(cardHandle, protocol, deviceId);
 
     qCDebug(YubiKeyOathDeviceLog) << "Created for device" << m_deviceId
              << "reader:" << m_readerName;
-
-    // Forward signals from session
-    connect(m_session.get(), &NitrokeyOathSession::cardResetDetected,
-            this, &NitrokeyOathDevice::onCardResetDetected);
 
     // Initialize OATH session immediately (following Yubico yubikey-manager pattern)
     // This ensures the session is active and ready for CALCULATE ALL without
@@ -110,22 +104,6 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
                 qCDebug(YubiKeyOathDeviceLog) << "Credential cache updated, updateInProgress reset to false";
             }, Qt::QueuedConnection);
     */
-}
-
-// NOTE: OATH Operations (generateCode, authenticateWithPassword, addCredential,
-// deleteCredential, changePassword, setPassword, updateCredentialCacheAsync,
-// cancelPendingOperation, onReconnectResult, onCardResetDetected,
-// fetchCredentialsSync, reconnectCardHandle) are now implemented in
-// OathDevice base class using polymorphic m_session and factory pattern
-
-
-std::unique_ptr<YkOathSession> NitrokeyOathDevice::createTempSession(
-    SCARDHANDLE handle,
-    DWORD protocol)
-{
-    qCDebug(YubiKeyOathDeviceLog) << "Creating temporary Nitrokey session for reconnect verification";
-    // Cast to base type (YkOathSession) for polymorphism
-    return std::make_unique<NitrokeyOathSession>(handle, protocol, m_deviceId);
 }
 
 } // namespace Daemon

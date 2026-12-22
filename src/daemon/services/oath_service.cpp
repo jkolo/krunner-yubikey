@@ -73,10 +73,6 @@ OathService::OathService(QObject *parent)
             this, &OathService::credentialsUpdated);
     connect(m_deviceManager.get(), &OathDeviceManager::credentialCacheFetchedForDevice,
             this, &OathService::onCredentialCacheFetched);
-    connect(m_deviceManager.get(), &OathDeviceManager::reconnectStarted,
-            this, &OathService::onReconnectStarted);
-    connect(m_deviceManager.get(), &OathDeviceManager::reconnectCompleted,
-            this, &OathService::onReconnectCompleted);
     connect(m_config.get(), &DaemonConfiguration::configurationChanged,
             this, &OathService::onConfigurationChanged);
 
@@ -258,52 +254,6 @@ void OathService::onCredentialCacheFetched(const QString &deviceId,
 
         qCDebug(OathDaemonLog) << "OathService: >>> Not rate-limited, calling handleAuthenticationSuccess";
         handleAuthenticationSuccess(deviceId, device, credentials);
-    }
-}
-
-void OathService::onReconnectStarted(const QString &deviceId)
-{
-    qCDebug(OathDaemonLog) << "OathService: Reconnect started for device:" << deviceId;
-
-    // Show persistent notification that reconnect is in progress
-    if (m_config->showNotifications() && m_actionCoordinator) {
-        const QString deviceName = m_deviceLifecycleService->getDeviceName(deviceId);
-        const QString title = i18n("Reconnecting to YubiKey");
-        const QString message = i18n("Restoring connection to %1...", deviceName);
-
-        // Show persistent notification (no timeout) - will be closed when reconnect completes
-        m_reconnectNotificationId = m_actionCoordinator->showPersistentNotification(title, message, 0);
-        qCDebug(OathDaemonLog) << "OathService: Reconnect notification shown with ID:" << m_reconnectNotificationId;
-    }
-}
-
-void OathService::onReconnectCompleted(const QString &deviceId, bool success)
-{
-    qCDebug(OathDaemonLog) << "OathService: Reconnect completed for device:" << deviceId
-                              << "success:" << success;
-
-    if (!m_config->showNotifications() || !m_actionCoordinator) {
-        return;
-    }
-
-    // Get device name for user-friendly notification
-    const QString deviceName = m_deviceLifecycleService->getDeviceName(deviceId);
-
-    if (success) {
-        // Success - close the reconnecting notification
-        qCDebug(OathDaemonLog) << "OathService: Reconnect successful, closing notification ID:" << m_reconnectNotificationId;
-        m_actionCoordinator->closeNotification(m_reconnectNotificationId);
-        m_reconnectNotificationId = 0;
-    } else {
-        // Failure - close reconnecting notification and show error
-        qCDebug(OathDaemonLog) << "OathService: Reconnect failed, closing old notification and showing error";
-        m_actionCoordinator->closeNotification(m_reconnectNotificationId);
-        m_reconnectNotificationId = 0;
-
-        const QString title = i18n("Reconnect Failed");
-        const QString message = i18n("Could not restore connection to %1. Please remove and reinsert the YubiKey.", deviceName);
-
-        m_actionCoordinator->showSimpleNotification(title, message, 1);
     }
 }
 

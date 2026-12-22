@@ -825,26 +825,6 @@ msgstr "Urządzenie: %1 - Kliknij, aby wprowadzić hasło"
 
 #: src/daemon/services/oath_service.cpp
 #, kde-format
-msgid "Reconnecting to YubiKey"
-msgstr "Ponowne łączenie z YubiKey"
-
-#: src/daemon/services/oath_service.cpp
-#, kde-format
-msgid "Restoring connection to %1..."
-msgstr "Przywracanie połączenia z %1..."
-
-#: src/daemon/services/oath_service.cpp
-#, kde-format
-msgid "Reconnect Failed"
-msgstr "Ponowne połączenie nie powiodło się"
-
-#: src/daemon/services/oath_service.cpp
-#, kde-format
-msgid "Could not restore connection to %1. Please remove and reinsert the YubiKey."
-msgstr "Nie udało się przywrócić połączenia z %1. Proszę wyjąć i włożyć ponownie YubiKey."
-
-#: src/daemon/services/oath_service.cpp
-#, kde-format
 msgid "Wrong password"
 msgstr "Błędne hasło"
 
@@ -912,11 +892,6 @@ msgstr "Urządzenie niepodłączone - program poczeka na podłączenie"
 #, kde-format
 msgid "Device session not found"
 msgstr "Nie znaleziono sesji urządzenia"
-
-#: src/daemon/oath/oath_device.cpp
-#, kde-format
-msgid "Failed to reconnect after multiple attempts"
-msgstr "Nie udało się połączyć ponownie mimo kilku prób"
 
 #: src/daemon/services/credential_service.cpp
 #, kde-format

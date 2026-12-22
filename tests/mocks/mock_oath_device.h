@@ -50,22 +50,6 @@ public:
 
     // ========== OathDevice Pure Virtual Method Implementations ==========
 
-protected:
-    /**
-     * @brief Factory method for creating temporary session during reconnect
-     * @param handle PC/SC card handle
-     * @param protocol PC/SC protocol
-     * @return Mock session (nullptr for testing - not used in password service tests)
-     */
-    std::unique_ptr<YkOathSession> createTempSession(SCARDHANDLE handle, DWORD protocol) override
-    {
-        // For password service tests, this method is not called
-        // Return nullptr as we don't need actual PC/SC sessions in tests
-        return nullptr;
-    }
-
-public:
-
     QString deviceId() const override { return m_mockDeviceId; }
     QString readerName() const override { return m_mockReaderName; }
     Shared::Version firmwareVersion() const override { return m_mockFirmwareVersion; }

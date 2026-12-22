@@ -63,21 +63,6 @@ public:
         // Don't call base class
     }
 
-    uint showPersistentNotification(const QString &title, const QString &message, int type = 0)
-    {
-        uint id = m_nextNotificationId++;
-        m_callHistory.append(QString("showPersistentNotification(%1, %2, %3) -> %4")
-            .arg(title, message).arg(type).arg(id));
-        // Don't call base class
-        return id;
-    }
-
-    void closeNotification(uint notificationId)
-    {
-        m_callHistory.append(QString("closeNotification(%1)").arg(notificationId));
-        // Don't call base class
-    }
-
     void showModifierReleaseNotification(const QStringList& modifiers, int timeoutSeconds)
     {
         m_callHistory.append(QString("showModifierReleaseNotification([%1], %2)")

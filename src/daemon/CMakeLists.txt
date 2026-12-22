@@ -99,7 +99,6 @@ add_executable(yubikey-oath-daemon
 
     # Infrastructure
     infrastructure/pcsc_worker_pool.cpp
-    infrastructure/device_reconnect_coordinator.cpp
 
     # Clipboard
     clipboard/clipboard_manager.cpp

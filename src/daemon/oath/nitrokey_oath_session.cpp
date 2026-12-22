@@ -16,9 +16,8 @@ using namespace YubiKeyOath::Shared;
 
 NitrokeyOathSession::NitrokeyOathSession(SCARDHANDLE cardHandle,
                                          DWORD protocol,
-                                         const QString &deviceId,
-                                         QObject *parent)
-    : YkOathSession(cardHandle, protocol, deviceId, parent)
+                                         const QString &deviceId)
+    : YkOathSession(cardHandle, protocol, deviceId)
 {
     // Override with Nitrokey-specific protocol implementation
     m_oathProtocol = std::make_unique<NitrokeySecretsOathProtocol>();

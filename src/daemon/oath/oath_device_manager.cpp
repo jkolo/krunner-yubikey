@@ -5,7 +5,6 @@
 #include "nitrokey_oath_session.h"
 #include "../logging_categories.h"
 #include "../infrastructure/pcsc_worker_pool.h"
-#include "../infrastructure/device_reconnect_coordinator.h"
 #include "../pcsc/card_transaction.h"
 #include "../../shared/types/device_brand.h"
 #include "../../shared/config/configuration_provider.h"
@@ -96,7 +95,6 @@ std::unique_ptr<OathDevice> connectToDevice(const QString &readerName)
 OathDeviceManager::OathDeviceManager(QObject* parent)
     : QObject(parent)
     , m_readerMonitor(new CardReaderMonitor(this))
-    , m_reconnectCoordinator(std::make_unique<DeviceReconnectCoordinator>(this))
 {
     connect(m_readerMonitor, &CardReaderMonitor::cardInserted,
             this, &OathDeviceManager::onCardInserted);
@@ -104,12 +102,6 @@ OathDeviceManager::OathDeviceManager(QObject* parent)
             this, &OathDeviceManager::onCardRemoved);
     connect(m_readerMonitor, &CardReaderMonitor::pcscServiceLost,
             this, &OathDeviceManager::onPcscServiceLost);
-
-    // Forward reconnect coordinator signals
-    connect(m_reconnectCoordinator.get(), &DeviceReconnectCoordinator::reconnectStarted,
-            this, &OathDeviceManager::reconnectStarted);
-    connect(m_reconnectCoordinator.get(), &DeviceReconnectCoordinator::reconnectCompleted,
-            this, &OathDeviceManager::reconnectCompleted);
 }
 
 OathDeviceManager::~OathDeviceManager()
@@ -235,19 +227,6 @@ void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
         // The signal comes from a worker, so the device can be retired by now
         if (getDevice(deviceId) == device) {
             Q_EMIT credentialCacheFetchedForDevice(deviceId, credentials);
-        }
-    });
-
-    // Connect reconnect signals for card reset handling
-    connect(device, &OathDevice::needsReconnect,
-            this, [this, device](const QString &id, const QString &readerName, const QByteArray &command) {
-        reconnectDeviceAsync(id, device, readerName, command);
-    });
-    connect(this, &OathDeviceManager::reconnectCompleted,
-            device, [device, deviceId](const QString &reconnectedDeviceId, bool success) {
-        // Only forward to this device if the reconnect was for this device
-        if (reconnectedDeviceId == deviceId) {
-            device->onReconnectResult(success);
         }
     });
 
@@ -423,29 +402,6 @@ void OathDeviceManager::removeDeviceFromMemory(const QString &deviceId)
     Q_EMIT deviceForgotten(deviceIdCopy);
     qCDebug(OathDeviceManagerLog) << "Emitted deviceForgotten signal for" << deviceIdCopy
                                       << (wasConnected ? "(was connected)" : "(was NOT connected)");
-}
-
-void OathDeviceManager::reconnectDeviceAsync(const QString &deviceId, const OathDevice *device,
-                                             const QString &readerName, const QByteArray &command)
-{
-    qCDebug(OathDeviceManagerLog) << "reconnectDeviceAsync() called for device" << deviceId
-             << "reader:" << readerName << "command length:" << command.length();
-
-    // Set up reconnect function that will be called by the coordinator. It now runs on a
-    // PcscWorkerPool worker (TASK-024), so it must hold a DeviceLease for the duration of
-    // the blocking reconnect instead of using a raw getDevice() pointer (TASK-021).
-    m_reconnectCoordinator->setReconnectFunction(
-        [this, deviceId, device](const QString &reader) -> Result<void> {
-            const DeviceLease lease = acquireDevice(deviceId);
-            if (lease.get() != device) {  // removed, and maybe back as a new one
-                qCWarning(OathDeviceManagerLog) << "Device" << deviceId << "no longer exists";
-                return Result<void>::error(QStringLiteral("Device no longer exists"));
-            }
-            return lease->reconnectCardHandle(reader);
-        });
-
-    // Start reconnection (coordinator handles timing and signals)
-    m_reconnectCoordinator->startReconnect(deviceId, readerName, command);
 }
 
 } // namespace Daemon

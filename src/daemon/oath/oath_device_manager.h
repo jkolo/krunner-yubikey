@@ -29,7 +29,6 @@ namespace Shared {
     class ConfigurationProvider;       // Forward declaration
 }
 namespace Daemon {
-    class DeviceReconnectCoordinator;  // Forward declaration
     class OathDeviceManager;           // Forward declaration (for DeviceLease)
 
 /**
@@ -200,25 +199,6 @@ public:
      */
     virtual void removeDeviceFromMemory(const QString &deviceId);
 
-    /**
-     * @brief Asynchronously reconnects to YubiKey after card reset
-     * @param deviceId Device ID to reconnect
-     * @param device The device that needs it. If another one has taken its place, the reconnect fails.
-     * @param readerName PC/SC reader name to reconnect to
-     * @param command APDU command to retry after successful reconnect
-     *
-     * This method handles card reset (SCARD_W_RESET_CARD) by performing:
-     * 1. Full disconnect of device (frees card handle)
-     * 2. Exponential backoff retry: 100ms, 200ms, 400ms, 800ms, 1600ms, 3000ms
-     * 3. Reconnect attempt on each timer tick
-     * 4. Emits reconnectCompleted(deviceId, success) when done
-     *
-     * The exponential backoff allows external apps (like ykman) to release
-     * the card before we retry connection.
-     */
-    void reconnectDeviceAsync(const QString &deviceId, const OathDevice *device,
-                              const QString &readerName, const QByteArray &command);
-
 Q_SIGNALS:
     /**
      * @brief Emitted when a YubiKey device is connected
@@ -244,26 +224,6 @@ Q_SIGNALS:
      * @param credentials List of fetched credentials for this device
      */
     void credentialCacheFetchedForDevice(const QString &deviceId, const QList<OathCredential> &credentials);
-
-    /**
-     * @brief Emitted when device reconnect starts
-     * @param deviceId Device ID that is being reconnected
-     *
-     * This signal is emitted when reconnectDeviceAsync() begins reconnect attempt.
-     * Used by OathService to show reconnect notification.
-     */
-    void reconnectStarted(const QString &deviceId);
-
-    /**
-     * @brief Emitted when device reconnect completes (success or failure)
-     * @param deviceId Device ID that was reconnected
-     * @param success true if reconnect succeeded, false otherwise
-     *
-     * This signal is emitted after reconnectDeviceAsync() completes.
-     * Used to notify YubiKeyOathDevice::onReconnectResult() which forwards
-     * to OathSession to unblock waiting sendApdu().
-     */
-    void reconnectCompleted(const QString &deviceId, bool success);
 
 private Q_SLOTS:
     void onCardInserted(const QString &readerName);
@@ -310,9 +270,6 @@ private:
 
     /// @return Null if the device is unknown. The caller must hold m_devicesMutex.
     ManagedDevice *findDevice(const OathDevice *device);
-
-    // Reconnect coordinator (extracted from inline state management)
-    std::unique_ptr<DeviceReconnectCoordinator> m_reconnectCoordinator;
 };
 } // namespace Daemon
 } // namespace YubiKeyOath

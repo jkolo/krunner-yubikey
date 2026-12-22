@@ -7,9 +7,9 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 54 usterki w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
-i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A55 znalazły się dopiero w etapie 1, przy pisaniu
-emulatora kluczy według ich specyfikacji i kodu źródłowego.
+Zakres: 56 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A56 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
+emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`.
 
 ## Decyzje właściciela
 
@@ -86,7 +86,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 4 (token), 7 | otwarte |
 | A38 | Klucz widoczny w dwóch czytnikach rozłącza się po wyjęciu z drugiego | `daemon/oath/oath_device_manager.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
 | A39 | Klucz włożony do 500 ms po „Zapomnij” zostaje niewidoczny; hasło zapomnianego klucza może zostać | `device_lifecycle_service.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
-| A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa | `daemon/oath/oath_device.cpp:54,553` | średnia | wcześniejsze zadanie | 7 | otwarte |
+| A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa (usunięty w etapie 1 razem z B06) | `daemon/oath/oath_device_manager.cpp` (`onConnected()`) | średnia | wcześniejsze zadanie | 7 | otwarte |
 | A41 | Jeden zajęty klucz może zająć wszystkie wątki robocze; część pracy z kartą idzie drugą pulą | `daemon/infrastructure/pcsc_worker_pool.cpp`, `credential_service.cpp:463` | średnia | czytanie | 7 | otwarte |
 | A42 | Zrzut ekranu do odczytu kodu QR blokuje wątek główny | `daemon/utils/screenshot_capturer.cpp:253` | średnia | czytanie | 5 | otwarte |
 | A43 | Adres `otpauth://`: etykieta dekodowana dwa razy, „+” nie staje się spacją | `daemon/utils/otpauth_uri_parser.cpp:43` | niska | czytanie | 3 | otwarte |
@@ -102,6 +102,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A53 | Nitrokey z kilkoma lub kilkunastoma kontami (lista dłuższa niż 256 bajtów) nie pokazuje żadnego | `yk_oath_session.cpp` (`sendApdu()`) | wysoka | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsMoreThanOneAnswerHolds`); do sprawdzenia na prawdziwym kluczu |
 | A54 | Zapisane hasła i inne wpisy Nitrokeya bez kodów pokazywane jako konta HOTP | `nitrokey_secrets_oath_protocol.cpp` (`parseCredentialListV1()`) | średnia | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsOnlyAccountsWithCodes`) |
 | A55 | Znany klucz ma w ustawieniach nazwę, model i numer seryjny z chwili startu usługi, także gdy przy podłączeniu okazały się inne | `daemon/dbus/oath_device_object.cpp` (`connectToDevice()`) | niska | czytanie | 3 | otwarte |
+| A56 | GnuPG nie dostaje klucza, dopóki działa usługa: domyślnie używa własnego sterownika USB zamiast `pcscd`, a z `disable-ccid` chce klucza na wyłączność. Razem działają dopiero z `disable-ccid` i `pcsc-shared` w `~/.gnupg/scdaemon.conf` | stałe połączenie z kartą (`daemon/oath/oath_device.h`) | niska | sprawdzone z prawdziwym `pcscd` i GnuPG 2.4.9 | zakończenie (README) | otwarte |
 
 ### B. Budowa programu
 
@@ -112,7 +113,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | B03 | Sygnał o kluczu przechodzi przez pięć klas; `OathService` to głównie przekazywanie; deklaracje bez definicji | `daemon/services/oath_service.h:355,364`, `credential_service.h:163,174` | 7 | otwarte |
 | B04 | `listDevices()` wygląda na odczyt, a pisze do bazy i czyta portfel | `device_lifecycle_service.cpp` | 7 | otwarte |
 | B05 | Klasy YubiKey i Nitrokey mają prawie identyczne konstruktory, które rozmawiają z kartą; „blokada → transakcja → hasło → operacja” powtórzone 4–5 razy | `daemon/oath/*_oath_device.cpp`, `oath_device.cpp` | 7 | otwarte |
-| B06 | Reset karty: zagnieżdżona pętla, koordynator i osobny wątek zamiast jednego wywołania | `yk_oath_session.cpp:119`, `daemon/infrastructure/device_reconnect_coordinator.cpp` | 7 | otwarte |
+| B06 | Reset karty: zagnieżdżona pętla, koordynator i osobny wątek zamiast jednego wywołania | `yk_oath_session.cpp:119`, `daemon/infrastructure/device_reconnect_coordinator.cpp` | 1 | usunięte już w etapie 1: ta droga nigdy nie działała (A07), a nowe połączenie z kroku 1.8 nie może istnieć obok niej |
 | B07 | Komendy do karty składane bajt po bajcie, 5–6 ręcznych pętli TLV | `oath_protocol.cpp`, `management_protocol.cpp`, `nitrokey_secrets_oath_protocol.cpp` | 3 | otwarte |
 | B08 | Warstwa protokołu zwraca przetłumaczone teksty zamiast rodzajów błędów | `yk_oath_session.cpp`, `nitrokey_oath_session.cpp` | 3 | otwarte |
 | B09 | 885 linii obsługi dwóch tabel, ręczna migracja bez numeru wersji schematu | `daemon/storage/oath_database.cpp` | 7 | otwarte |
@@ -120,7 +121,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | B11 | 2,5 tys. linii ręcznych proxy D-Bus zamiast generowanych interfejsów; 15 połączeń przez `SLOT()` | `shared/dbus/` | 6 | otwarte |
 | B12 | Własne okna haseł (ok. 700 linii) zamiast gotowych z KDE | `shared/ui/` | 5, 6 | otwarte |
 | B13 | Część wspólna korzysta z nagłówków daemona | `shared/dbus/oath_manager_proxy.cpp:7`, `shared/utils/device_name_formatter.cpp` | 2, 6 | otwarte |
-| B14 | Martwy kod: `async_waiter.*`, `parseYkmanOutput()`, `YkOathSession::listCredentials()`, `reconnectCard()`, `cancelPendingOperation()`, `hasConnectedDevices()`, pośrednie metody `OathService`, stare typy D-Bus | różne | 2 | otwarte |
+| B14 | Martwy kod: `async_waiter.*`, `parseYkmanOutput()`, `YkOathSession::listCredentials()`, `reconnectCard()` (usunięte z B06), `cancelPendingOperation()`, `hasConnectedDevices()`, pośrednie metody `OathService`, stare typy D-Bus | różne | 2 | otwarte |
 | B15 | Zbędne opakowania: `DeferredExecution`, `FormatOptionsBuilder`, `CredentialFormatter`, `CredentialFinder`, ręczne porównania `Version` | `shared/`, `daemon/utils/` | 2, 3, 5 | otwarte |
 | B16 | Trzy osobne instancje klienta powiadomień | `daemon/actions/`, `daemon/services/credential_service.cpp`, `daemon/services/oath_service.cpp` | 4 | otwarte |
 | B17 | `AsyncResult` używany tylko we własnym nagłówku, `DBusConnectionHelper` tylko przez klienta powiadomień | `shared/common/async_result.h`, `shared/dbus/dbus_connection_helper.h` | 2, 4 | otwarte |

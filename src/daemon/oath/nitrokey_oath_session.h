@@ -23,23 +23,19 @@ namespace Daemon {
  */
 class NitrokeyOathSession : public YkOathSession
 {
-    Q_OBJECT
-
 public:
     /**
      * @brief Constructs OATH session for Nitrokey device
      * @param cardHandle PC/SC card handle (non-owning reference)
      * @param protocol PC/SC protocol (T=0 or T=1)
      * @param deviceId Device ID (hex string) for logging/debugging
-     * @param parent Parent QObject
      *
      * IMPORTANT: Caller retains ownership of cardHandle.
      * NitrokeyOathSession will NOT disconnect or release the handle.
      */
     explicit NitrokeyOathSession(SCARDHANDLE cardHandle,
                                  DWORD protocol,
-                                 const QString &deviceId,
-                                 QObject *parent = nullptr);
+                                 const QString &deviceId);
 
     /**
      * @brief Destructor

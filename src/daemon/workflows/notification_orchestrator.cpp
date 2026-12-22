@@ -208,46 +208,6 @@ void NotificationOrchestrator::showSimpleNotification(const QString &title, cons
     qCDebug(NotificationOrchestratorLog) << "Simple notification shown";
 }
 
-uint NotificationOrchestrator::showPersistentNotification(const QString &title, const QString &message, int type)
-{
-    if (!m_config->showNotifications() || !m_notificationManager || !m_notificationManager->isAvailable()) {
-        return 0;
-    }
-
-    qCDebug(NotificationOrchestratorLog) << "Showing persistent notification:" << title << "-" << message << "type:" << type;
-
-    // type: 0 = info, 1 = warning/error
-    const uchar urgency = (type == 1) ? NotificationUrgency::Critical : NotificationUrgency::Normal;
-
-    // Prepare hints with proper urgency type
-    const QVariantMap hints = NotificationUtils::createNotificationHints(urgency);
-
-    // Show notification with NO timeout - must be closed manually
-    const uint notificationId = m_notificationManager->showNotification(
-        QStringLiteral("YubiKey OATH"),
-        0, // replaces_id - don't replace anything
-        YubiKeyIconResolver::getGenericIconName(),
-        title,
-        message,
-        QStringList(), // No actions
-        hints,
-        0 // NO timeout - stays until closed
-    );
-
-    qCDebug(NotificationOrchestratorLog) << "Persistent notification shown with ID:" << notificationId;
-    return notificationId;
-}
-
-void NotificationOrchestrator::closeNotification(uint notificationId)
-{
-    if (!m_notificationManager || !m_notificationManager->isAvailable() || notificationId == 0) {
-        return;
-    }
-
-    qCDebug(NotificationOrchestratorLog) << "Closing notification ID:" << notificationId;
-    m_notificationManager->closeNotification(notificationId);
-}
-
 void NotificationOrchestrator::showModifierReleaseNotification(const QStringList& modifiers, int timeoutSeconds)
 {
     if (!m_config->showNotifications() || !m_notificationManager || !m_notificationManager->isAvailable()) {

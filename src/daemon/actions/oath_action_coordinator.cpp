@@ -153,27 +153,6 @@ ActionExecutor::ActionResult OathActionCoordinator::executeActionWithNotificatio
     return result;
 }
 
-void OathActionCoordinator::showSimpleNotification(const QString &title, const QString &message, int type)
-{
-    qCDebug(OathActionCoordinatorLog) << "OathActionCoordinator: showSimpleNotification"
-                                << "title:" << title;
-    m_notificationOrchestrator->showSimpleNotification(title, message, type);
-}
-
-uint OathActionCoordinator::showPersistentNotification(const QString &title, const QString &message, int type)
-{
-    qCDebug(OathActionCoordinatorLog) << "OathActionCoordinator: showPersistentNotification"
-                                << "title:" << title;
-    return m_notificationOrchestrator->showPersistentNotification(title, message, type);
-}
-
-void OathActionCoordinator::closeNotification(uint notificationId)
-{
-    qCDebug(OathActionCoordinatorLog) << "OathActionCoordinator: closeNotification"
-                                << "id:" << notificationId;
-    m_notificationOrchestrator->closeNotification(notificationId);
-}
-
 void OathActionCoordinator::showTouchNotification(const QString &credentialName,
                                                     int timeoutSeconds,
                                                     const Shared::DeviceModel& deviceModel)

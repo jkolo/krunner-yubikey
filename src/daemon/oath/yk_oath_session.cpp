@@ -15,19 +15,12 @@
 #include <QMessageAuthenticationCode>
 #include <QRandomGenerator>
 #include <QDebug>
-#include <QEventLoop>
-#include <QTimer>
 #include <QDateTime>
 #include <QThread>
 
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
-
-// PC/SC error codes not always defined in headers
-#ifndef SCARD_W_RESET_CARD
-#define SCARD_W_RESET_CARD ((LONG)0x80100068)
-#endif
 
 namespace {
 
@@ -40,10 +33,8 @@ QString toHex(quint16 statusWord)
 
 YkOathSession::YkOathSession(SCARDHANDLE cardHandle,
                          DWORD protocol,
-                         const QString &deviceId, // NOLINT(modernize-pass-by-value) - const ref for consistency
-                         QObject *parent)
-    : QObject(parent)
-    , m_cardHandle(cardHandle)
+                         const QString &deviceId) // NOLINT(modernize-pass-by-value) - const ref for consistency
+    : m_cardHandle(cardHandle)
     , m_protocol(protocol)
     , m_deviceId(deviceId)
     , m_oathProtocol(std::make_unique<YKOathProtocol>())
@@ -61,11 +52,10 @@ YkOathSession::~YkOathSession()
 // PC/SC Communication
 // =============================================================================
 
-QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
+QByteArray YkOathSession::sendApdu(const QByteArray &command)
 {
     qCDebug(YubiKeyOathDeviceLog) << "sendApdu() for device:" << m_deviceId
-             << "command:" << SecureLogging::safeApduInfo(command)
-             << "retryCount:" << retryCount;
+             << "command:" << SecureLogging::safeApduInfo(command);
 
     if (m_cardHandle == 0) {
         qCDebug(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "not connected (invalid handle)";
@@ -110,62 +100,6 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
 
     if (result != SCARD_S_SUCCESS) {
         qCDebug(YubiKeyOathDeviceLog) << "Failed to send APDU, error code:" << QString::number(result, 16);
-
-        // Handle card reset - emit signal and wait for reconnect result
-        if (result == SCARD_W_RESET_CARD && retryCount == 0) {
-            qCWarning(YubiKeyOathDeviceLog) << "Card reset detected (SCARD_W_RESET_CARD), emitting signal and waiting for reconnect";
-
-            // Wait for reconnect result using QEventLoop
-            QEventLoop loop;
-            bool reconnectSuccess = false;
-
-            // Connect to signals from upper layer (YubiKeyOathDevice)
-            const QMetaObject::Connection connReady = connect(this, &YkOathSession::reconnectReady, &loop, [&]() {
-                qCInfo(YubiKeyOathDeviceLog) << "Received reconnectReady signal";
-                reconnectSuccess = true;
-                loop.quit();
-            });
-
-            const QMetaObject::Connection connFailed = connect(this, &YkOathSession::reconnectFailed, &loop, [&]() {
-                qCWarning(YubiKeyOathDeviceLog) << "Received reconnectFailed signal";
-                reconnectSuccess = false;
-                loop.quit();
-            });
-
-            // Set timeout (10 seconds) to prevent infinite waiting
-            QTimer::singleShot(10000, &loop, [&]() {
-                qCWarning(YubiKeyOathDeviceLog) << "Reconnect timeout after 10 seconds";
-                reconnectSuccess = false;
-                loop.quit();
-            });
-
-            // Emit signal to trigger reconnect workflow in upper layers
-            Q_EMIT cardResetDetected(command);
-
-            qCDebug(YubiKeyOathDeviceLog) << "Waiting for reconnect result...";
-            loop.exec(); // Block here until signal or timeout
-
-            // Disconnect temporary connections
-            disconnect(connReady);
-            disconnect(connFailed);
-
-            if (reconnectSuccess) {
-                qCInfo(YubiKeyOathDeviceLog) << "Reconnect successful, retrying APDU";
-                // Retry the command with incremented retry count to prevent infinite recursion
-                return sendApdu(command, retryCount + 1);
-            } else {
-                qCWarning(YubiKeyOathDeviceLog) << "Reconnect failed or timeout, cannot retry APDU";
-                return {};
-            }
-        }
-
-        // Check if card was removed/disconnected (non-recoverable errors)
-        if (result == SCARD_W_REMOVED_CARD ||
-            result == SCARD_E_NO_SMARTCARD ||
-            result == SCARD_W_RESET_CARD) {
-            qCDebug(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "was removed, disconnected, or reset (after retry)";
-        }
-
         return {};
     }
 
@@ -780,62 +714,10 @@ void YkOathSession::cancelOperation()
     qCDebug(YubiKeyOathDeviceLog) << "Operation cancelled";
 }
 
-void YkOathSession::updateCardHandle(SCARDHANDLE newHandle, DWORD newProtocol)
-{
-    qCDebug(YubiKeyOathDeviceLog) << "updateCardHandle() for device" << m_deviceId
-             << "newHandle:" << newHandle << "newProtocol:" << newProtocol;
-
-    m_cardHandle = newHandle;
-    m_protocol = newProtocol;
-
-    qCDebug(YubiKeyOathDeviceLog) << "Card handle updated, session marked as inactive";
-}
-
 void YkOathSession::setRateLimitMs(qint64 intervalMs)
 {
     m_rateLimitMs = intervalMs;
     qCDebug(YubiKeyOathDeviceLog) << "PC/SC rate limit set to" << intervalMs << "ms for device" << m_deviceId;
-}
-
-// =============================================================================
-// Helper Functions
-// =============================================================================
-
-bool YkOathSession::reconnectCard()
-{
-    qCDebug(YubiKeyOathDeviceLog) << "Attempting to reconnect card for device" << m_deviceId;
-
-    if (m_cardHandle == 0) {
-        qCWarning(YubiKeyOathDeviceLog) << "Cannot reconnect - invalid card handle";
-        return false;
-    }
-
-    // Use SCardReconnect to refresh the connection after card reset
-    // SCARD_LEAVE_CARD means don't do anything to the card on reconnect
-    DWORD activeProtocol = 0;
-    const LONG result = SCardReconnect(
-        m_cardHandle,
-        SCARD_SHARE_SHARED,     // Same share mode as original connect
-        SCARD_PROTOCOL_T1,      // Same protocol as original connect
-        SCARD_LEAVE_CARD,       // Don't reset the card
-        &activeProtocol
-    );
-
-    if (result == SCARD_S_SUCCESS) {
-        qCInfo(YubiKeyOathDeviceLog) << "Card reconnected successfully for device" << m_deviceId
-                                     << "protocol:" << activeProtocol;
-
-        // Update protocol if it changed
-        m_protocol = activeProtocol;
-
-        // Session must be reactivated - SELECT is needed
-
-        return true;
-    }
-
-    qCWarning(YubiKeyOathDeviceLog) << "SCardReconnect failed for device" << m_deviceId
-                                    << "error:" << QString::number(result, 16);
-    return false;
 }
 
 } // namespace Daemon

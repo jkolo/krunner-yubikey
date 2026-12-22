@@ -293,54 +293,6 @@ private Q_SLOTS:
         QCOMPARE(m_mockNotificationManager->showCallCount(), 0);
     }
 
-    // ========== Persistent Notification Tests ==========
-
-    void testShowPersistentNotification_ReturnsId()
-    {
-        m_mockNotificationManager->setNextNotificationId(400);
-
-        uint id = m_orchestrator->showPersistentNotification(QStringLiteral("Title"),
-                                                             QStringLiteral("Message"), 0);
-
-        QCOMPARE(id, 400u);
-    }
-
-    void testShowPersistentNotification_NoTimeout()
-    {
-        m_orchestrator->showPersistentNotification(QStringLiteral("Title"),
-                                                   QStringLiteral("Message"), 0);
-
-        // Should have timeout=0 (persistent)
-        QCOMPARE(m_mockNotificationManager->lastTimeout(), 0);
-    }
-
-    void testShowPersistentNotification_WhenDisabled_Returns0()
-    {
-        m_mockConfig->setShowNotifications(false);
-
-        uint id = m_orchestrator->showPersistentNotification(QStringLiteral("Title"),
-                                                             QStringLiteral("Message"), 0);
-
-        QCOMPARE(id, 0u);
-    }
-
-    // ========== Close Notification Tests ==========
-
-    void testCloseNotification_Success()
-    {
-        m_orchestrator->closeNotification(500);
-
-        QCOMPARE(m_mockNotificationManager->closeCallCount(), 1);
-        QCOMPARE(m_mockNotificationManager->lastClosedId(), 500u);
-    }
-
-    void testCloseNotification_WhenIdZero_DoesNothing()
-    {
-        m_orchestrator->closeNotification(0);
-
-        QCOMPARE(m_mockNotificationManager->closeCallCount(), 0);
-    }
-
     // ========== Modifier Release Notification Tests ==========
 
     void testShowModifierReleaseNotification_Success()

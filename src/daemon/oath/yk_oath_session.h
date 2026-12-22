@@ -10,7 +10,6 @@
 #include <QByteArray>
 #include <QString>
 #include <QList>
-#include <QObject>
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
 #include "types/yubikey_value_types.h"
@@ -67,31 +66,22 @@ struct ExtendedDeviceInfo {
  * Thread Safety:
  * - NOT thread-safe - caller must serialize access with mutex
  * - All PC/SC operations are synchronous blocking calls
- *
- * Signals:
- * - cardResetDetected() - emitted when SCARD_W_RESET_CARD detected
- * - reconnectReady() - emitted by upper layer after successful reconnect
- * - reconnectFailed() - emitted by upper layer when reconnect fails
  */
-class YkOathSession : public QObject, public IOathSelector
+class YkOathSession : public IOathSelector
 {
-    Q_OBJECT
-
 public:
     /**
      * @brief Constructs OATH session for YubiKey device
      * @param cardHandle PC/SC card handle (non-owning reference)
      * @param protocol PC/SC protocol (T=0 or T=1)
      * @param deviceId Device ID (hex string) for logging/debugging
-     * @param parent Parent QObject
      *
      * IMPORTANT: Caller retains ownership of cardHandle.
      * YkOathSession will NOT disconnect or release the handle.
      */
     explicit YkOathSession(SCARDHANDLE cardHandle,
                           DWORD protocol,
-                          const QString &deviceId,
-                          QObject *parent = nullptr);
+                          const QString &deviceId);
 
     /**
      * @brief Destructor - does NOT disconnect card handle
@@ -113,7 +103,6 @@ public:
                                 const QString &deviceId);
     virtual Result<ExtendedDeviceInfo> getExtendedDeviceInfo(const QString &readerName = QString());
     virtual void cancelOperation();
-    virtual void updateCardHandle(SCARDHANDLE newHandle, DWORD newProtocol);
     [[nodiscard]] virtual QString deviceId() const { return m_deviceId; }
     [[nodiscard]] virtual bool requiresPassword() const { return m_requiresPassword; }
     [[nodiscard]] virtual quint32 selectSerialNumber() const { return m_selectSerialNumber; }
@@ -133,65 +122,21 @@ public:
      */
     [[nodiscard]] qint64 rateLimitMs() const { return m_rateLimitMs; }
 
-Q_SIGNALS:
-    /**
-     * @brief Emitted when card reset is detected (SCARD_W_RESET_CARD)
-     * @param command The APDU command that failed due to reset
-     *
-     * Triggered when external application (like ykman) resets the card.
-     * This signal initiates reconnect workflow through upper layers.
-     */
-    void cardResetDetected(const QByteArray &command);
-
-    /**
-     * @brief Emitted when reconnect completed successfully
-     *
-     * This signal is emitted by upper layer (YubiKeyOathDevice) after
-     * successful reconnect. YkOathSession waits for this in sendApdu()
-     * to retry the failed command.
-     */
-    void reconnectReady();
-
-    /**
-     * @brief Emitted when reconnect failed
-     *
-     * This signal is emitted by upper layer (YubiKeyOathDevice) when
-     * reconnect attempts fail. YkOathSession waits for this in sendApdu()
-     * to abort the operation.
-     */
-    void reconnectFailed();
-
 protected:
     /**
      * @brief Sends APDU command to device with chained response handling
      * @param command APDU command bytes
-     * @param retryCount Internal parameter for retry recursion guard (default 0)
      * @return Response data including status word, or empty on error
      *
      * Handles chained responses:
      * - If SW=0x61XX (more data available), asks for the next part with the command of the brand
      * - Accumulates all data parts into single response
      * - Returns full data with final status word, or nothing if a part is missing
-     *
-     * Handles card reset (SCARD_W_RESET_CARD):
-     * - Emits cardResetDetected() signal to trigger reconnect workflow
-     * - Retries command once after successful reconnect
-     * - Prevents infinite recursion with retryCount guard
      */
-    QByteArray sendApdu(const QByteArray &command, int retryCount = 0);
+    QByteArray sendApdu(const QByteArray &command);
 
     // Note: PBKDF2 derivation moved to PasswordDerivation::deriveKeyPbkdf2 utility.
     // See src/daemon/utils/password_derivation.h
-
-    /**
-     * @brief Attempts to reconnect to card after reset
-     * @return true if reconnect successful, false otherwise
-     *
-     * Uses SCardReconnect() to refresh the card handle after external
-     * apps (like ykman) reset the card. This preserves the connection
-     * without requiring full disconnect/connect cycle.
-     */
-    bool reconnectCard();
 
     // Protected member variables (accessible to derived classes)
     SCARDHANDLE m_cardHandle;  ///< PC/SC card handle (non-owning)

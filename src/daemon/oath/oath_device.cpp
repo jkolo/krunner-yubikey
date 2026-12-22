@@ -12,14 +12,9 @@
 #include "shared/types/device_state.h"
 
 #include <QMutexLocker>
-#include <QThread>
 #include <QtConcurrent>
 
 #include <algorithm>
-
-// C++ standard library for timeout support
-#include <future>
-#include <chrono>
 
 // PC/SC includes
 #ifdef __APPLE__
@@ -31,51 +26,6 @@
 
 namespace YubiKeyOath {
 namespace Daemon {
-
-namespace {
-
-/**
- * @brief SCardConnect with timeout support
- * @param context PC/SC context
- * @param readerName Reader name
- * @param shareMode Share mode (SCARD_SHARE_SHARED, etc.)
- * @param protocols Protocols (SCARD_PROTOCOL_T0, etc.)
- * @param handle Output: Card handle
- * @param activeProtocol Output: Active protocol
- * @param timeoutMs Timeout in milliseconds (default: 2000ms)
- * @return SCARD_* status code
- *
- * Launches SCardConnect in background thread and waits with timeout.
- * Returns SCARD_E_TIMEOUT if connection takes longer than timeout.
- *
- * SECURITY: Uses capture-by-value to avoid dangling references if timeout occurs.
- * Background thread may continue running after timeout, but safely with its own copies.
- */
-LONG SCardConnectWithTimeout(SCARDCONTEXT context,
-                              const char* readerName,
-                              DWORD shareMode,
-                              DWORD protocols,
-                              SCARDHANDLE* handle,
-                              DWORD* activeProtocol,
-                              int timeoutMs = 2000)
-{
-    // Launch SCardConnect in background thread
-    // SECURITY: Capture by value to avoid dangling references if timeout occurs
-    auto future = std::async(std::launch::async, [context, readerName, shareMode, protocols, handle, activeProtocol]() {
-        return SCardConnect(context, readerName, shareMode, protocols, handle, activeProtocol);
-    });
-
-    // Wait with timeout
-    if (future.wait_for(std::chrono::milliseconds(timeoutMs)) == std::future_status::timeout) {
-        qCWarning(YubiKeyOathDeviceLog) << "SCardConnect timeout after" << timeoutMs << "ms";
-        // Note: Background thread may still be running, but it has its own copies of parameters
-        return SCARD_E_TIMEOUT;
-    }
-
-    return future.get();
-}
-
-} // anonymous namespace
 
 // Constructor and destructor must be in .cpp for Qt MOC to generate vtable
 OathDevice::OathDevice(QObject *parent)
@@ -433,27 +383,6 @@ void OathDevice::cancelPendingOperation()
     m_session->cancelOperation();
 }
 
-void OathDevice::onReconnectResult(bool success)
-{
-    qCDebug(YubiKeyOathDeviceLog) << "onReconnectResult() for device" << m_deviceId
-             << "success:" << success;
-
-    // Forward result to session to unblock waiting sendApdu()
-    if (success) {
-        qCInfo(YubiKeyOathDeviceLog) << "Reconnect successful, emitting reconnectReady to session";
-        Q_EMIT m_session->reconnectReady();
-    } else {
-        qCWarning(YubiKeyOathDeviceLog) << "Reconnect failed, emitting reconnectFailed to session";
-        Q_EMIT m_session->reconnectFailed();
-    }
-}
-
-void OathDevice::onCardResetDetected(const QByteArray &command)
-{
-    qCDebug(YubiKeyOathDeviceLog) << "Card reset detected, emitting needsReconnect for device" << m_deviceId;
-    Q_EMIT needsReconnect(m_deviceId, m_readerName, command);
-}
-
 QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
 {
     qCDebug(YubiKeyOathDeviceLog) << "fetchCredentialsSync() for device" << m_deviceId;
@@ -517,73 +446,6 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
     }
 
     return credentials;
-}
-
-Result<void> OathDevice::reconnectCardHandle(const QString &readerName)
-{
-    qCDebug(YubiKeyOathDeviceLog) << "reconnectCardHandle() for device" << m_deviceId
-             << "reader:" << readerName;
-
-    // NOTE: No lock of m_cardMutex here. The thread that has asked for the reconnect holds it while it
-    // waits for the result, and does not use m_cardHandle meanwhile.
-
-    // 1. Disconnect old card handle to free PC/SC resource
-    if (m_cardHandle != 0) {
-        qCDebug(YubiKeyOathDeviceLog) << "Disconnecting old card handle";
-        SCardDisconnect(m_cardHandle, SCARD_LEAVE_CARD);
-        m_cardHandle = 0;
-    }
-
-    // 2. Exponential backoff reconnect attempts
-    static constexpr int delays[] = {100, 200, 400, 800, 1600, 3000};  // NOLINT(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays)
-    const int maxAttempts = 6;
-
-    for (int attempt = 0; attempt < maxAttempts; attempt++) {
-        if (attempt > 0) {
-            qCDebug(YubiKeyOathDeviceLog) << "Reconnect attempt" << attempt
-                     << "after" << delays[attempt - 1] << "ms delay";
-            QThread::msleep(delays[attempt - 1]);
-        }
-
-        SCARDHANDLE newHandle = 0;
-        DWORD activeProtocol = 0;
-        const LONG result = SCardConnectWithTimeout(m_context,
-                                              readerName.toUtf8().constData(),
-                                              SCARD_SHARE_SHARED,
-                                              SCARD_PROTOCOL_T0 | SCARD_PROTOCOL_T1,
-                                              &newHandle, &activeProtocol,
-                                              2000);  // 2 second timeout
-
-        if (result == SCARD_S_SUCCESS) {
-            qCDebug(YubiKeyOathDeviceLog) << "SCardConnect successful, handle:" << newHandle;
-
-            // 3. SELECT OATH applet to verify functionality
-            // Use factory method to create brand-specific session
-            auto tempSession = createTempSession(newHandle, activeProtocol);
-            QByteArray challenge;
-            Version firmwareVersion;  // Not used in reconnect verification
-            auto selectResult = tempSession->selectOathApplication(challenge, firmwareVersion);
-
-            if (selectResult.isSuccess()) {
-                qCInfo(YubiKeyOathDeviceLog) << "OATH SELECT successful, updating card handle";
-
-                // 4. Update handle in existing session without destroying it
-                m_cardHandle = newHandle;
-                m_session->updateCardHandle(newHandle, activeProtocol);
-
-                qCInfo(YubiKeyOathDeviceLog) << "Card handle reconnected successfully";
-                return Result<void>::success();
-            } else {
-                qCWarning(YubiKeyOathDeviceLog) << "OATH SELECT failed:" << selectResult.error();
-                SCardDisconnect(newHandle, SCARD_LEAVE_CARD);
-            }
-        } else {
-            qCDebug(YubiKeyOathDeviceLog) << "SCardConnect failed:" << QString::number(result, 16);
-        }
-    }
-
-    qCWarning(YubiKeyOathDeviceLog) << "Failed to reconnect after" << maxAttempts << "attempts";
-    return Result<void>::error(i18n("Failed to reconnect after multiple attempts"));
 }
 
 void OathDevice::setSessionRateLimitMs(qint64 intervalMs)

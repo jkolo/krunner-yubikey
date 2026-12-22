@@ -130,9 +130,8 @@ public:
 
     // NOTE: All OATH operations (generateCode, authenticateWithPassword, addCredential,
     // deleteCredential, changePassword, setPassword, hasPassword,
-    // updateCredentialCacheAsync, cancelPendingOperation, onReconnectResult,
-    // fetchCredentialsSync, reconnectCardHandle) are now implemented in
-    // OathDevice base class using polymorphic m_session and factory pattern
+    // updateCredentialCacheAsync, cancelPendingOperation, fetchCredentialsSync)
+    // are now implemented in OathDevice base class using polymorphic m_session
 
     // NOTE: All signals are declared in OathDevice base class
     // DO NOT redeclare signals here - it causes Qt signal shadowing where:
@@ -140,23 +139,6 @@ public:
     // - Derived class shadow signal (NitrokeyOathDevice::credentialCacheFetched) is emitted
     // - External connections to &OathDevice::credentialCacheFetched receive nothing
     // See: src/daemon/oath/oath_device.h for signal declarations
-
-    // NOTE: onCardResetDetected slot is now implemented in OathDevice base class
-
-protected:
-    /**
-     * @brief Factory method for creating temporary Nitrokey session
-     *
-     * Creates a NitrokeyOathSession instance for temporary use during reconnect.
-     * Implementation of pure virtual from OathDevice base class.
-     *
-     * @param handle PC/SC card handle
-     * @param protocol PC/SC protocol
-     * @return Nitrokey-specific session instance (cast to base type)
-     */
-    std::unique_ptr<YkOathSession> createTempSession(
-        SCARDHANDLE handle,
-        DWORD protocol) override;
 
 private:
     // Note: All common device state members moved to OathDevice base class

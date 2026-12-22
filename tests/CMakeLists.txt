@@ -125,15 +125,6 @@ add_yubikey_test(test_secure_logging
     SOURCES test_secure_logging.cpp
 )
 
-# Test: DeviceReconnectCoordinator (reconnection lifecycle with signals)
-add_yubikey_test(test_device_reconnect_coordinator
-    SOURCES test_device_reconnect_coordinator.cpp
-            ../src/daemon/infrastructure/device_reconnect_coordinator.cpp
-            ../src/daemon/infrastructure/pcsc_worker_pool.cpp
-            ../src/daemon/logging_categories.cpp
-    LIBRARIES KF6::I18n
-)
-
 # Test: NotificationUtils + NotificationHelper (notification hints and timer progress)
 add_yubikey_test(test_notification_utils
     SOURCES test_notification_utils.cpp
@@ -446,7 +437,6 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/daemon/oath/management_protocol.cpp
                     ../src/daemon/pcsc/card_reader_monitor.cpp
                     ../src/daemon/infrastructure/pcsc_worker_pool.cpp
-                    ../src/daemon/infrastructure/device_reconnect_coordinator.cpp
                     ../src/daemon/utils/secure_memory.cpp
                     ../src/daemon/logging_categories.cpp
                     ../src/shared/types/device_state.cpp
@@ -486,7 +476,6 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/daemon/oath/management_protocol.cpp
                     ../src/daemon/pcsc/card_reader_monitor.cpp
                     ../src/daemon/infrastructure/pcsc_worker_pool.cpp
-                    ../src/daemon/infrastructure/device_reconnect_coordinator.cpp
                     ../src/daemon/utils/secure_memory.cpp
                     ../src/daemon/logging_categories.cpp
                     ../src/shared/types/device_state.cpp
@@ -525,7 +514,6 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/daemon/oath/management_protocol.cpp
                     ../src/daemon/pcsc/card_reader_monitor.cpp
                     ../src/daemon/infrastructure/pcsc_worker_pool.cpp
-                    ../src/daemon/infrastructure/device_reconnect_coordinator.cpp
                     ../src/daemon/utils/secure_memory.cpp
                     ../src/daemon/logging_categories.cpp
                     ../src/daemon/ui/add_credential_dialog.cpp
@@ -754,7 +742,6 @@ add_executable(test_oath_manager_object
     ../src/daemon/storage/transaction_guard.cpp
     ../src/daemon/pcsc/card_reader_monitor.cpp
     ../src/daemon/infrastructure/pcsc_worker_pool.cpp
-    ../src/daemon/infrastructure/device_reconnect_coordinator.cpp
     ../src/daemon/oath/yk_oath_protocol.cpp
     ../src/daemon/oath/nitrokey_secrets_oath_protocol.cpp
     ../src/daemon/workflows/notification_utils.cpp

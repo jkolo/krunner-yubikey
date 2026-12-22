@@ -554,6 +554,7 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
         # Test: OathDevice (adding credentials to emulated keys)
         add_yubikey_test(test_oath_device
             SOURCES test_oath_device.cpp
+                    mocks/virtual_pcsc.cpp
                     mocks/virtual_oath_device.cpp
                     mocks/virtual_yubikey.cpp
                     mocks/virtual_nitrokey.cpp

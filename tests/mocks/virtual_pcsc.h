@@ -7,6 +7,7 @@
 
 #include "virtual_oath_device.h"
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 
@@ -50,9 +51,13 @@ void restartService();
 
 /// While true, another application has a transaction on every card
 void setCardsInUse(bool inUse);
+/// @return Whether somebody has begun to wait for this application
+bool isCardAwaited();
 
 /// Called without locks before a command reaches a key
 void setCommandHook(std::function<void()> hook);
+/// Called without locks after a key has answered. The caller gets what the hook makes of the answer.
+void setAnswerHook(std::function<void(const QByteArray &command, QByteArray &answer)> hook);
 /// Called without locks after the readers were listed, before the caller gets the list
 void setListHook(std::function<void()> hook);
 

@@ -5,24 +5,23 @@
 
 #include <QDeadlineTimer>
 #include <QFuture>
-#include <QMutex>
 #include <QSemaphore>
 #include <QTest>
 #include <QThread>
 #include <QThreadPool>
 #include <QtConcurrent>
 
-#include <algorithm>
 #include <atomic>
-#include <functional>
 #include <memory>
 #include <stop_token>
+#include <type_traits>
 
 #include <winscard.h>
 
 #include "daemon/oath/nitrokey_oath_device.h"
 #include "daemon/oath/yubikey_oath_device.h"
 #include "mocks/virtual_nitrokey.h"
+#include "mocks/virtual_pcsc.h"
 #include "mocks/virtual_yubikey.h"
 
 using namespace YubiKeyOath::Daemon;
@@ -31,17 +30,8 @@ using namespace YubiKeyOath::Shared;
 namespace {
 
 const QString DEVICE_ID = QStringLiteral("1234567890ABCDEF");
+const QString READER = QStringLiteral("Virtual reader");
 const QString NAME = QStringLiteral("GitHub:user");
-
-std::unique_ptr<VirtualOathDevice> key;             ///< the key in the virtual reader
-std::function<void(QByteArray &answer)> afterList;  ///< called before the code under test learns what is on the key
-QMutex cardInUse;                                   ///< locked by a test while another application uses the card
-std::atomic<bool> waitingForCard = false;           ///< the code under test wants to use the card
-
-qsizetype writes()
-{
-    return key->commands(0x01).size();
-}
 
 /// Accepts every password, but cannot prove that it knows it
 class ImpostorKey : public VirtualYubiKey
@@ -63,45 +53,6 @@ private:
 };
 
 } // namespace
-
-// ============================================================================
-// Link-time stand-ins for the PC/SC functions that talk to a card
-// ============================================================================
-
-extern "C" {
-
-LONG SCardBeginTransaction(SCARDHANDLE)
-{
-    waitingForCard = true;
-    const QMutexLocker waitUntilFree(&cardInUse);
-    return SCARD_S_SUCCESS;
-}
-
-LONG SCardEndTransaction(SCARDHANDLE, DWORD)
-{
-    return SCARD_S_SUCCESS;
-}
-
-LONG SCardTransmit(SCARDHANDLE, const SCARD_IO_REQUEST *, LPCBYTE command, DWORD commandLength,
-                   SCARD_IO_REQUEST *, LPBYTE response, LPDWORD responseLength)
-{
-    const QByteArray apdu(reinterpret_cast<const char *>(command), static_cast<qsizetype>(commandLength));
-    QByteArray answer = key->processApdu(apdu);
-    const bool isList = apdu.startsWith(QByteArray::fromHex("00a100")) || apdu.startsWith(QByteArray::fromHex("00a400"));
-    if (isList && afterList) {
-        afterList(answer);
-    }
-    std::ranges::copy(answer, response);
-    *responseLength = static_cast<DWORD>(answer.size());
-    return SCARD_S_SUCCESS;
-}
-
-LONG SCardDisconnect(SCARDHANDLE, DWORD)
-{
-    return SCARD_S_SUCCESS;
-}
-
-} // extern "C"
 
 /**
  * @brief Tests how OathDevice adds and lists credentials
@@ -133,27 +84,24 @@ private Q_SLOTS:
         QFETCH_GLOBAL(const bool, nitrokey);
         QFETCH_GLOBAL(const Version, version);
         QFETCH_GLOBAL(const QString, password);
-        afterList = {};
-        waitingForCard = false;
+        VirtualPcsc::reset();
         if (nitrokey) {
-            key = std::make_unique<VirtualNitrokey>(DEVICE_ID, version);
-            m_device = std::make_unique<NitrokeyOathDevice>(DEVICE_ID, QStringLiteral("Virtual reader"), 1,
-                                                            SCARD_PROTOCOL_T1, QByteArray(), false, 0);
+            connectKey(std::make_shared<VirtualNitrokey>(DEVICE_ID, version));
         } else {
-            auto yubiKey = std::make_unique<VirtualYubiKey>(DEVICE_ID, version);
+            const auto yubiKey = std::make_shared<VirtualYubiKey>(DEVICE_ID, version);
             yubiKey->setPassword(password);
-            key = std::move(yubiKey);
-            m_device = std::make_unique<YubiKeyOathDevice>(DEVICE_ID, QStringLiteral("Virtual reader"), 1,
-                                                           SCARD_PROTOCOL_T1, QByteArray(), !password.isEmpty(), 0);
-            m_device->setPassword(password);
+            connectKey(yubiKey);
         }
+        m_device->setPassword(password);
     }
 
     void cleanup()
     {
+        VirtualPcsc::setCardsInUse(false);
         QThreadPool::globalInstance()->waitForDone();  // adding a credential makes the device re-read them
         m_device.reset();
-        key.reset();
+        QCOMPARE(VirtualPcsc::openHandles(), 0);
+        QCOMPARE(VirtualPcsc::openContexts(), 0);
     }
 
     void testAddsNewCredential()
@@ -161,7 +109,7 @@ private Q_SLOTS:
         const Result<void> result = m_device->addCredential(credential(), OathDevice::IfExists::Refuse);
 
         QVERIFY2(result.isSuccess(), qPrintable(result.error()));
-        QVERIFY(key->account(NAME.toUtf8()));
+        QVERIFY(m_key->account(NAME.toUtf8()));
     }
 
     void testRefusesToOverwrite_data()
@@ -180,7 +128,7 @@ private Q_SLOTS:
     {
         QFETCH(const QByteArray, nameOnKey);
         QFETCH(const QString, newName);
-        key->addAccount({.name = nameOnKey});
+        m_key->addAccount({.name = nameOnKey});
 
         const Result<void> result = m_device->addCredential(credential(newName), OathDevice::IfExists::Refuse);
 
@@ -203,7 +151,11 @@ private Q_SLOTS:
     void testWritesNothingIfExistingNamesAreUnknown()
     {
         putExistingCredentialOnKey();
-        afterList = [](QByteArray &answer) { answer = QByteArray::fromHex("6f00"); };
+        VirtualPcsc::setAnswerHook([](const QByteArray &command, QByteArray &answer) {
+            if (isList(command)) {
+                answer = QByteArray::fromHex("6f00");
+            }
+        });
 
         const Result<void> result = m_device->addCredential(credential(), OathDevice::IfExists::Refuse);
 
@@ -226,10 +178,12 @@ private Q_SLOTS:
     void testConcurrentAddsWriteOnce()
     {
         // Give both calls the time to see that the name is free. Only one of them should get that far.
-        afterList = [asked = std::make_shared<QSemaphore>()](QByteArray &) {
-            asked->release();
-            asked->tryAcquire(2, 200);
-        };
+        VirtualPcsc::setAnswerHook([asked = std::make_shared<QSemaphore>()](const QByteArray &command, QByteArray &) {
+            if (isList(command)) {
+                asked->release();
+                asked->tryAcquire(2, 200);
+            }
+        });
         const auto add = [this] { return m_device->addCredential(credential(), OathDevice::IfExists::Refuse); };
         const QFuture<Result<void>> first = QtConcurrent::run(add);
         const QFuture<Result<void>> second = QtConcurrent::run(add);
@@ -240,15 +194,15 @@ private Q_SLOTS:
 
     void testCanBeCancelledWhileWaitingForCard()
     {
-        QMutexLocker otherApplication(&cardInUse);
+        VirtualPcsc::setCardsInUse(true);
         std::stop_source source;
         const QFuture<Result<void>> future = QtConcurrent::run([this, cancelled = source.get_token()] {
             return m_device->addCredential(credential(), OathDevice::IfExists::Refuse, cancelled);
         });
-        QTRY_VERIFY(waitingForCard);
+        QTRY_VERIFY(VirtualPcsc::isCardAwaited());
         source.request_stop();
 
-        otherApplication.unlock();
+        VirtualPcsc::setCardsInUse(false);
 
         QVERIFY(future.result().isError());
         QCOMPARE(writes(), 0);
@@ -269,8 +223,7 @@ private Q_SLOTS:
             QSKIP("only for keys with a password");
         }
         QFETCH(const QByteArray, proof);
-        key = std::make_unique<ImpostorKey>(proof);
-        m_device->setPassword(QString());
+        connectKey(std::make_shared<ImpostorKey>(proof));
 
         QVERIFY(m_device->authenticateWithPassword(password).isError());
         QVERIFY(!m_device->hasPassword());
@@ -312,7 +265,7 @@ private Q_SLOTS:
         QStringList names;
         for (int i = 0; i < 10; ++i) {
             names.append(QStringLiteral("Issuer %1:").arg(i) + QString(50, QLatin1Char('x')));
-            key->addAccount({.name = names.last().toUtf8()});
+            m_key->addAccount({.name = names.last().toUtf8()});
         }
 
         QCOMPARE(listedNames(), names);
@@ -325,10 +278,10 @@ private Q_SLOTS:
         if (!nitrokey) {
             QSKIP("YubiKeys have no other entries");
         }
-        key->addAccount({.name = "TOTP"});
-        key->addAccount({.name = "HOTP", .type = OathType::HOTP});
+        m_key->addAccount({.name = "TOTP"});
+        m_key->addAccount({.name = "HOTP", .type = OathType::HOTP});
         for (const int kind : {0x3, 0x4, 0xF}) {
-            key->addAccount({.name = "kind " + QByteArray::number(kind), .type = static_cast<OathType>(kind)});
+            m_key->addAccount({.name = "kind " + QByteArray::number(kind), .type = static_cast<OathType>(kind)});
         }
 
         QCOMPARE(listedNames(), QStringList({QStringLiteral("TOTP"), QStringLiteral("HOTP")}));
@@ -337,7 +290,7 @@ private Q_SLOTS:
     /// The first codes of the example in RFC 4226, appendix D. The key counts them itself.
     void testCalculatesHotpCodes()
     {
-        key->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
+        m_key->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
         readAccounts();
 
         QCOMPARE(code(), QStringLiteral("755224"));
@@ -347,7 +300,7 @@ private Q_SLOTS:
     /// Keys that calculate codes while they list their accounts do it for periods of 30 seconds
     void testListsNoCodesForOtherPeriods()
     {
-        key->addAccount({.name = "60/" + NAME.toUtf8()});
+        m_key->addAccount({.name = "60/" + NAME.toUtf8()});
 
         const QList<OathCredential> accounts = m_device->fetchCredentialsSync();
 
@@ -361,20 +314,24 @@ private Q_SLOTS:
     {
         putExistingCredentialOnKey();
         readAccounts();
-        QMutexLocker otherApplication(&cardInUse);
-        waitingForCard = false;
+        VirtualPcsc::setCardsInUse(true);
         m_device->updateCredentialCacheAsync();
-        QTRY_VERIFY(waitingForCard);
+        QTRY_VERIFY(VirtualPcsc::isCardAwaited());
 
         const QFuture<qsizetype> listed = QtConcurrent::run([this] { return m_device->credentials().size(); });
 
         const bool answeredInTime = QTest::qWaitFor([&listed] { return listed.isFinished(); }, 1000);
-        otherApplication.unlock();
+        VirtualPcsc::setCardsInUse(false);
         QVERIFY(answeredInTime);
         QCOMPARE(listed.result(), 1);
     }
 
 private:
+    static bool isList(const QByteArray &command)
+    {
+        return command.startsWith(QByteArray::fromHex("00a100")) || command.startsWith(QByteArray::fromHex("00a400"));
+    }
+
     static OathCredentialData credential(const QString &name = NAME)
     {
         OathCredentialData data;
@@ -392,9 +349,27 @@ private:
         return names;
     }
 
-    static void putExistingCredentialOnKey()
+    void putExistingCredentialOnKey()
     {
-        key->addAccount({.name = NAME.toUtf8()});
+        m_key->addAccount({.name = NAME.toUtf8()});
+    }
+
+    [[nodiscard]] qsizetype writes() const { return m_key->commands(0x01).size(); }
+
+    template<typename Key>
+    void connectKey(const std::shared_ptr<Key> &key)
+    {
+        m_device.reset();
+        m_key = key;
+        VirtualPcsc::plugIn(READER, key);
+        SCARDCONTEXT context = 0;
+        SCARDHANDLE handle = 0;
+        DWORD protocol = 0;
+        QCOMPARE(SCardEstablishContext(SCARD_SCOPE_SYSTEM, nullptr, nullptr, &context), SCARD_S_SUCCESS);
+        QCOMPARE(SCardConnect(context, qPrintable(READER), SCARD_SHARE_SHARED, SCARD_PROTOCOL_T1, &handle, &protocol),
+                 SCARD_S_SUCCESS);
+        using Device = std::conditional_t<std::is_same_v<Key, VirtualNitrokey>, NitrokeyOathDevice, YubiKeyOathDevice>;
+        m_device = std::make_unique<Device>(DEVICE_ID, READER, handle, protocol, QByteArray(), false, context);
     }
 
     /// Codes can only be generated for accounts that the device knows
@@ -412,6 +387,7 @@ private:
         return result.isSuccess() ? result.value().code : result.error();
     }
 
+    std::shared_ptr<VirtualOathDevice> m_key;
     std::unique_ptr<OathDevice> m_device;
 };
 

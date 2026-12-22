@@ -58,7 +58,9 @@ struct World {
     long lastId = 0;
     bool serviceRunning = true;
     bool cardsInUse = false;
+    bool cardAwaited = false;
     std::function<void()> commandHook;
+    std::function<void(const QByteArray &, QByteArray &)> answerHook;
     std::function<void()> listHook;
     QHash<QString, int> connected;
     int statusCalls = 0;
@@ -202,6 +204,32 @@ void putCard(Reader &reader, const std::shared_ptr<VirtualOathDevice> &card)
     reader.transactionOwner = 0;
 }
 
+LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
+{
+    std::optional<Connection> connection;
+    const Call call("SCardTransmit", handle, connection);
+    if (call.error() != SCARD_S_SUCCESS) {
+        return call.error();
+    }
+    std::function<void()> hook;
+    {
+        const QMutexLocker locker(&mutex);
+        hook = world.commandHook;
+    }
+    if (hook) {
+        hook();
+    }
+    {
+        const QMutexLocker locker(&mutex);
+        if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
+            return error;
+        }
+    }
+    const QMutexLocker oneCommandAtATime(&cardMutex);
+    answer = connection->card->processApdu(command);
+    return SCARD_S_SUCCESS;
+}
+
 void endTransaction(const QString &readerName, SCARDHANDLE handle)
 {
     const auto reader = world.readers.find(readerName);
@@ -285,13 +313,26 @@ void setCardsInUse(bool inUse)
 {
     const QMutexLocker locker(&mutex);
     world.cardsInUse = inUse;
+    world.cardAwaited = false;
     changed.wakeAll();
+}
+
+bool isCardAwaited()
+{
+    const QMutexLocker locker(&mutex);
+    return world.cardAwaited;
 }
 
 void setCommandHook(std::function<void()> hook)
 {
     const QMutexLocker locker(&mutex);
     world.commandHook = std::move(hook);
+}
+
+void setAnswerHook(std::function<void(const QByteArray &, QByteArray &)> hook)
+{
+    const QMutexLocker locker(&mutex);
+    world.answerHook = std::move(hook);
 }
 
 void setListHook(std::function<void()> hook)
@@ -499,6 +540,7 @@ LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD, DWORD, LPSCARDHANDL
     auto reader = world.readers.find(name);
     while (!call.context().lost && reader != world.readers.end()
            && (world.cardsInUse || reader->second.transactionOwner != 0)) {
+        world.cardAwaited = true;
         changed.wait(&mutex);
         reader = world.readers.find(name);
     }
@@ -550,6 +592,7 @@ LONG SCardBeginTransaction(SCARDHANDLE handle)
                 owner = handle;
                 return SCARD_S_SUCCESS;
             }
+            world.cardAwaited = true;
         }
         // pcsc-lite polls as well, without keeping the context locked
         QThread::msleep(5);
@@ -572,28 +615,19 @@ LONG SCardTransmit(SCARDHANDLE handle, const SCARD_IO_REQUEST *, LPCBYTE command
                    SCARD_IO_REQUEST *, LPBYTE response, LPDWORD responseLength)
 {
     expectWorker("SCardTransmit");
-    std::optional<Connection> connection;
-    const Call call("SCardTransmit", handle, connection);
-    if (call.error() != SCARD_S_SUCCESS) {
-        return call.error();
+    const QByteArray apdu(reinterpret_cast<const char *>(command), static_cast<qsizetype>(commandLength));
+    QByteArray answer;
+    if (const LONG error = transmit(handle, apdu, answer); error != SCARD_S_SUCCESS) {
+        return error;
     }
-    std::function<void()> hook;
+    std::function<void(const QByteArray &, QByteArray &)> hook;
     {
         const QMutexLocker locker(&mutex);
-        hook = world.commandHook;
+        hook = world.answerHook;
     }
     if (hook) {
-        hook();
+        hook(apdu, answer);
     }
-    {
-        const QMutexLocker locker(&mutex);
-        if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
-            return error;
-        }
-    }
-    const QMutexLocker oneCommandAtATime(&cardMutex);
-    const QByteArray answer = connection->card->processApdu(
-        QByteArray(reinterpret_cast<const char *>(command), static_cast<qsizetype>(commandLength)));
     std::ranges::copy(answer, response);
     *responseLength = static_cast<DWORD>(answer.size());
     return SCARD_S_SUCCESS;

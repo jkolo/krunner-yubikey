@@ -9,15 +9,10 @@
 #include <optional>
 #include "shared/types/device_model.h"
 
-// Forward declaration
 namespace YubiKeyOath {
 namespace Daemon {
-    class OathDatabase;
-}
-}
 
-namespace YubiKeyOath {
-namespace Shared {
+class OathDatabase;
 
 /**
  * @brief Utility for formatting YubiKey device names
@@ -45,9 +40,9 @@ namespace DeviceNameFormatter
  * @note Thread-safe: Database operations are thread-safe
  */
 QString generateDefaultName(const QString &deviceId,
-                            const DeviceModel& deviceModel,
+                            const Shared::DeviceModel &deviceModel,
                             quint32 serialNumber,
-                            Daemon::OathDatabase *database);
+                            OathDatabase *database);
 
 /**
  * @brief Generates default device name from device ID (legacy fallback)
@@ -96,9 +91,9 @@ bool isDefaultName(const QString &name, const QString &deviceId, quint32 modelCo
  * @endcode
  */
 QString getDeviceDisplayName(const QString &deviceId,
-                             Daemon::OathDatabase *database);
+                             OathDatabase *database);
 
 } // namespace DeviceNameFormatter
 
-} // namespace Shared
+} // namespace Daemon
 } // namespace YubiKeyOath

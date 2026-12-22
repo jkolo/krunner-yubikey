@@ -10,10 +10,10 @@
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
-#include <QDBusPendingReply>
+#include <QDBusPendingCall>
 #include <QDBusVariant>
+#include <QRegularExpression>
 #include <QScopeGuard>
-#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
@@ -21,132 +21,55 @@
 #include <QtEndian>
 
 #include <algorithm>
-#include <memory>
 #include <thread>
 
 #include "daemon/oath/oath_device.h"
-#include "daemon/oath_dbus_service.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
-#include "daemon/utils/credential_id_encoder.h"
+#include "helpers/daemon_test.h"
 #include "helpers/log_capture.h"
-#include "helpers/private_session.h"
 #include "mocks/virtual_pcsc.h"
-#include "mocks/virtual_yubikey.h"
 
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
 
 namespace {
 
-const QString KEY_ID = QStringLiteral("1234567890abcdef");
-const QString DEVICE_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_") + KEY_ID;
-const QString CREDENTIAL_PATH = DEVICE_PATH + QStringLiteral("/credentials/github_colon_user");
-const QString DEVICE = QStringLiteral("pl.jkolo.yubikey.oath.Device");
-const QString DEVICE_SESSION = QStringLiteral("pl.jkolo.yubikey.oath.DeviceSession");
-const QString CREDENTIAL = QStringLiteral("pl.jkolo.yubikey.oath.Credential");
-const QString PROPERTIES = QStringLiteral("org.freedesktop.DBus.Properties");
-const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
+const QString CREDENTIAL_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_1234567890abcdef/credentials/github_colon_user");
 
 /// This time step began in 2017 and ends in 2065, so a code stays the same during a test: the one for count 1
 constexpr int LONG_PERIOD = 1500000000;
 
-/// Shows nothing, but the daemon does not even try to show a notification if nobody could
-class Notifications : public QObject
-{
-    Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Notifications")
-
-public:
-    Notifications()
-    {
-        QDBusConnection bus = QDBusConnection::sessionBus();
-        m_registered = bus.registerObject(QStringLiteral("/org/freedesktop/Notifications"), this, QDBusConnection::ExportAllSlots)
-            && bus.registerService(SERVICE);
-    }
-    ~Notifications() override { QDBusConnection::sessionBus().unregisterService(SERVICE); }
-    Q_DISABLE_COPY_MOVE(Notifications)
-
-    [[nodiscard]] bool isRegistered() const { return m_registered; }
-    [[nodiscard]] const QStringList &texts() const { return m_texts; }
-
-public Q_SLOTS:
-    // NOLINTNEXTLINE(readability-identifier-naming) - the names are those of the specification
-    uint Notify(const QString &, uint, const QString &, const QString &, const QString &body, const QStringList &,
-                const QVariantMap &, int)
-    {
-        m_texts.append(body);
-        return static_cast<uint>(m_texts.size());
-    }
-    void CloseNotification(uint) {}
-
-private:
-    static inline const QString SERVICE = QStringLiteral("org.freedesktop.Notifications");
-
-    QStringList m_texts;
-    bool m_registered = false;
-};
-
 } // namespace
 
-/**
- * @brief Tests the whole daemon except main(), with a virtual key and a message bus of its own
- */
-class TestOathDBusService : public QObject
+class TestOathDBusService : public DaemonTest
 {
     Q_OBJECT
 
-public:
-    /// Or else it would use the clipboard of whoever runs this test
-    static void initMain() { qputenv("QT_QPA_PLATFORM", "offscreen"); }
-
 private Q_SLOTS:
-    void initTestCase()
-    {
-        QVERIFY(m_session.start());
-        QVERIFY(QDBusConnection::connectToBus(m_session.busAddress(), "client").isConnected());
-    }
-
-    void init()
-    {
-        VirtualPcsc::reset();
-        QApplication::clipboard()->clear();
-        OathDatabase database;
-        QVERIFY(database.initialize());
-        QVERIFY(!database.hasDevice(KEY_ID) || database.removeDevice(KEY_ID));
-        m_daemon = std::make_unique<OathDBusService>();
-    }
-
-    void cleanup()
-    {
-        m_daemon.reset();
-        VirtualPcsc::setCommandHook({});
-        QCOMPARE(VirtualPcsc::misuse(), QStringList());
-        QCOMPARE(VirtualPcsc::openHandles(), 0);
-        QCOMPARE(VirtualPcsc::openContexts(), 0);
-    }
-
     /// main() does this when another daemon is already running
     void testStopsBeforeItWasRunning()
     {
-        m_daemon.reset();
+        stopDaemon();
     }
 
     void testStopsWithKey()
     {
         connectKey();
 
-        m_daemon.reset();
+        stopDaemon();
     }
 
     void testStopsWithOpenDialog()
     {
         connectKey();
         call(DEVICE_PATH, DEVICE, "AddCredential", {"", "", "", "", 0, 0, 0, false});
-        QTRY_VERIFY(std::ranges::any_of(QApplication::topLevelWidgets(), &QWidget::isVisible));
+        QTRY_VERIFY(hasOpenWindow());
 
-        m_daemon.reset();
+        stopDaemon();
+
+        QVERIFY(!hasOpenWindow());
     }
 
     void testFinishesRequestBeforeItStops_data()
@@ -164,20 +87,15 @@ private Q_SLOTS:
     {
         QFETCH(const QDBusMessage, request);
         connectKey();
-        QSemaphore commands;
-        QSemaphore answers;
-        VirtualPcsc::setCommandHook([&commands, &answers] {
-            commands.release();
-            answers.acquire();
-        });
+        HeldAnswers answers;
         const QDBusPendingCall reply = QDBusConnection("client").asyncCall(request);
-        QTRY_VERIFY(commands.available() > 0);
+        QTRY_VERIFY(answers.count() > 0);
         const std::jthread key([&answers] {
             QThread::msleep(200);
-            answers.release(1000);
+            answers.release();
         });
 
-        m_daemon.reset();
+        stopDaemon();
 
         QTRY_VERIFY(reply.isFinished());
         QVERIFY2(!reply.isError(), qPrintable(reply.error().message()));
@@ -189,22 +107,58 @@ private Q_SLOTS:
         OathDatabase database;
         QVERIFY(database.initialize());
         QVERIFY(database.setRequiresPassword(KEY_ID, true));
-        QSemaphore commands;
-        QSemaphore answers;
-        VirtualPcsc::setCommandHook([&commands, &answers] {
-            commands.release();
-            answers.acquire();
-        });
+        HeldAnswers answers;
         call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {"password"});  // the key has none, which is what gets stored
-        QTRY_VERIFY(commands.available() > 0);
+        QTRY_VERIFY(answers.count() > 0);
         const std::jthread key([&answers] {
             QThread::msleep(200);
-            answers.release(1000);
+            answers.release();
         });
 
-        m_daemon.reset();
+        stopDaemon();
 
         QVERIFY(!database.requiresPassword(KEY_ID));
+    }
+
+    void testKeyCanBeForgottenWhileItWorks_data()
+    {
+        QTest::addColumn<QDBusMessage>("request");
+        QTest::newRow("save password") << message(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {"password"});
+        QTest::newRow("change password") << message(DEVICE_PATH, DEVICE, "ChangePassword", {"", "password"});
+    }
+
+    /// "Forget" deletes the D-Bus object while a worker waits for the key
+    void testKeyCanBeForgottenWhileItWorks()
+    {
+        QFETCH(const QDBusMessage, request);
+        connectKey();
+        HeldAnswers answers;
+        const QDBusPendingCall reply = QDBusConnection("client").asyncCall(request);
+        QTRY_VERIFY(answers.count() > 0);
+        call(DEVICE_PATH, DEVICE, "Forget", {});
+        QTRY_VERIFY(!QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
+
+        answers.release();
+
+        QTRY_VERIFY(reply.isFinished());
+        QVERIFY2(!reply.isError(), qPrintable(reply.error().message()));
+    }
+
+    /// A worker can report a state at the moment when the key is unplugged
+    void testIgnoresLateStateOfUnpluggedKey()
+    {
+        connectKey();
+        unplugKey();
+        HeldAnswers accounts(QByteArray::fromHex("00a40001"));  // CALCULATE ALL
+        plugInKey();
+        QTRY_COMPARE(accounts.count(), 1);
+        QCOMPARE(property(DEVICE_SESSION, "State").toInt(), static_cast<int>(DeviceState::FetchingCredentials));
+        unplugKey();
+
+        accounts.release();
+
+        QTest::qWait(50);
+        QCOMPARE(property(DEVICE_SESSION, "State").toInt(), static_cast<int>(DeviceState::Disconnected));
     }
 
     /// cleanup() checks that the GUI thread does not wait for the key
@@ -218,19 +172,18 @@ private Q_SLOTS:
             settings.deleteEntry("EnableCredentialsCache");
             settings.syncNow();
         });
-        m_daemon.reset();
-        m_daemon = std::make_unique<OathDBusService>();
+        stopDaemon();
+        startDaemon();
         connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
         OathDatabase database;
         QVERIFY(database.initialize());
         QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
-        VirtualPcsc::unplug(READER);
-        QTRY_VERIFY(!device());
+        unplugKey();
 
-        const QDBusPendingCall reply = QDBusConnection("client").asyncCall(message(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {}));
+        const QDBusPendingCall reply = call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
         QTRY_VERIFY(reply.isFinished());
         QVERIFY2(!reply.isError(), qPrintable(reply.error().message()));
-        VirtualPcsc::plugIn(READER, m_key);
+        plugInKey();
 
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("755224"));
     }
@@ -248,19 +201,18 @@ private Q_SLOTS:
         connectKey();
         if (!ownName.isEmpty()) {
             call(DEVICE_PATH, PROPERTIES, "Set", {DEVICE, "Name", QVariant::fromValue(QDBusVariant(ownName))});
-            QTRY_COMPARE(nameOfKey(), ownName);
+            QTRY_COMPARE(property(DEVICE, "Name").toString(), ownName);
         }
-        const QString name = nameOfKey();
+        const QString name = property(DEVICE, "Name").toString();
         QVERIFY(!name.isEmpty());
 
-        VirtualPcsc::unplug(READER);
-        QTRY_VERIFY(!device());
+        unplugKey();
         connectKey();
-        m_daemon.reset();
-        m_daemon = std::make_unique<OathDBusService>();
-        QTRY_VERIFY(device() && device()->state() == DeviceState::Ready);
+        stopDaemon();
+        startDaemon();
+        QTRY_VERIFY(isReady());
 
-        QCOMPARE(nameOfKey(), name);
+        QCOMPARE(property(DEVICE, "Name").toString(), name);
     }
 
     /// The key counts these codes itself, so none of them may get lost or be copied twice
@@ -277,15 +229,13 @@ private Q_SLOTS:
     /// People send logs around when something does not work
     void testLogsNoSecrets()
     {
-        m_daemon.reset();
-        const Notifications notifications;
-        QVERIFY(notifications.isRegistered());
+        stopDaemon();
         const LogCapture log;
-        m_daemon = std::make_unique<OathDBusService>();
+        startDaemon();
         connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
 
         call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
-        QTRY_VERIFY(!notifications.texts().filter(QStringLiteral("755224")).isEmpty());
+        QTRY_VERIFY(!m_notifications->texts().filter(QStringLiteral("755224")).isEmpty());
         call(CREDENTIAL_PATH, CREDENTIAL, "TypeCode", {true});  // copies the code, because it cannot type it here
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));
         call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
@@ -353,8 +303,8 @@ private Q_SLOTS:
             QTRY_VERIFY(!hasObject(name));
         }
 
-        const QDBusPendingCall added = QDBusConnection("client").asyncCall(message(
-            DEVICE_PATH, DEVICE, "AddCredential", {"GitHub:user", "JBSWY3DPEHPK3PXP", "", "", 0, LONG_PERIOD, 0, false}));
+        const QDBusPendingCall added =
+            call(DEVICE_PATH, DEVICE, "AddCredential", {"GitHub:user", "JBSWY3DPEHPK3PXP", "", "", 0, LONG_PERIOD, 0, false});
         QTRY_VERIFY(added.isFinished());
         QTRY_VERIFY(hasObject(name));
         call(credentialPath(name), CREDENTIAL, "CopyToClipboard", {});
@@ -405,56 +355,7 @@ private Q_SLOTS:
     }
 
 private:
-    static QString credentialPath(const QString &name)
-    {
-        return DEVICE_PATH + QStringLiteral("/credentials/") + CredentialIdEncoder::encode(name);
-    }
-
-    static bool hasObject(const QString &credentialName)
-    {
-        return QDBusConnection::sessionBus().objectRegisteredAt(credentialPath(credentialName));
-    }
-
-    static QDBusMessage message(const QString &path, const QString &interface, const QString &method,
-                                const QVariantList &arguments)
-    {
-        QDBusMessage call = QDBusMessage::createMethodCall(QDBusConnection::sessionBus().baseService(), path, interface, method);
-        call.setArguments(arguments);
-        return call;
-    }
-
-    static void call(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments)
-    {
-        QDBusConnection("client").asyncCall(message(path, interface, method, arguments));
-    }
-
-    /// @return What the settings show
-    static QString nameOfKey()
-    {
-        const QDBusPendingReply<QDBusVariant> name =
-            QDBusConnection("client").asyncCall(message(DEVICE_PATH, PROPERTIES, "Get", {DEVICE, "Name"}));
-        return QTest::qWaitFor([&name] { return name.isFinished(); }) ? name.value().variant().toString() : QString();
-    }
-
-    void connectKey(const QList<VirtualAccount> &accounts = {{.name = "GitHub:user"}})
-    {
-        m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
-        for (const VirtualAccount &account : accounts) {
-            m_key->addAccount(account);
-        }
-        VirtualPcsc::plugIn(READER, m_key);
-
-        // The daemon has created the object for the credential when it knows what is on the key
-        QTRY_VERIFY(device() && hasObject(QString::fromUtf8(accounts.constLast().name)));
-        QTRY_COMPARE(device()->state(), DeviceState::Ready);
-    }
-
-    [[nodiscard]] OathService *service() const { return m_daemon->findChild<OathService *>(); }
-    [[nodiscard]] OathDevice *device() const { return service()->getDevice(KEY_ID); }
-
-    PrivateSession m_session;
-    std::shared_ptr<VirtualYubiKey> m_key;
-    std::unique_ptr<OathDBusService> m_daemon;
+    static bool hasOpenWindow() { return std::ranges::any_of(QApplication::topLevelWidgets(), &QWidget::isVisible); }
 };
 
 QTEST_MAIN(TestOathDBusService)

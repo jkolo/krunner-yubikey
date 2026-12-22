@@ -66,7 +66,10 @@ CredentialService::CredentialService(OathDeviceManager *deviceManager,
     qCDebug(OathDaemonLog) << "CredentialService: Initialized with code cache";
 }
 
-CredentialService::~CredentialService() = default;
+CredentialService::~CredentialService()
+{
+    qDeleteAll(std::exchange(m_activeDialogs, {}));  // Nobody could save what they contain
+}
 
 // === Code Cache Helpers ===
 
@@ -636,9 +639,6 @@ void CredentialService::saveCredentialToDeviceAsync(DeviceLease device,
 
         if (result.isSuccess()) {
             qCDebug(OathDaemonLog) << "CredentialService: Credential added successfully";
-
-            // Trigger credential refresh
-            dev->updateCredentialCacheAsync();
 
             // Show success notification if enabled
             if (m_config->showNotifications()) {

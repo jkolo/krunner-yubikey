@@ -1,0 +1,44 @@
+/*
+ * SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
+namespace {
+
+/**
+ * Every test program contains this object. Before main(), it separates the program from the session of whoever has
+ * started it: there is no message bus, no pcscd and no screen, and all directories are its own. PrivateSession adds a
+ * message bus.
+ */
+struct Isolation {
+    Isolation()
+    {
+        if (!directory.isValid()) {
+            qFatal("Tests need a temporary directory");
+        }
+        for (const char *variable : {"HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME"}) {
+            const QString path = directory.filePath(QString::fromLatin1(variable));
+            QDir().mkpath(path);
+            QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            qputenv(variable, QFile::encodeName(path));
+        }
+        for (const char *variable : {"DISPLAY", "WAYLAND_DISPLAY", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS"}) {
+            qunsetenv(variable);
+        }
+        qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+        qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
+        qputenv("PCSCLITE_CSOCK_NAME", "/nonexistent");
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+        // The tests compare the texts of the program
+        qputenv("LANGUAGE", "en");
+        qputenv("LC_ALL", "C.UTF-8");
+    }
+
+    QTemporaryDir directory;
+} isolation;
+
+} // namespace

@@ -26,6 +26,7 @@
 #include <QDebug>
 #include <memory>
 
+#include "helpers/private_session.h"
 #include "../src/shared/dbus/oath_manager_proxy.h"
 #include "../src/shared/dbus/oath_device_proxy.h"
 #include "../src/shared/dbus/oath_credential_proxy.h"
@@ -349,6 +350,7 @@ private Q_SLOTS:
     void testManagerProxySignals();
 
 private:
+    PrivateSession m_session;
     std::unique_ptr<MockOathService> m_mockService;
     bool registerMockOathService();
     void unregisterMockOathService();
@@ -358,18 +360,7 @@ void TestProxyUnit::initTestCase()
 {
     qDebug() << "=== TestProxyUnit: Starting unit test suite ===";
 
-    // Check if real daemon is running
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    QDBusInterface iface(QStringLiteral("pl.jkolo.yubikey.oath.daemon"),
-                        QStringLiteral("/pl/jkolo/yubikey/oath"),
-                        QString(),
-                        bus);
-
-    if (iface.isValid()) {
-        qWarning() << "Real YubiKey daemon is running. Unit tests require daemon to be stopped.";
-        qWarning() << "To run unit tests, stop the daemon with: systemctl --user stop yubikey-oath-daemon";
-        QSKIP("Cannot run unit tests while real daemon is running");
-    }
+    QVERIFY(m_session.start());
 
     // Register mock D-Bus service
     if (!registerMockOathService()) {

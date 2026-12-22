@@ -7,10 +7,10 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 60 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 62 usterki w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
-A58–A60 przy recenzji.
+A58–A60 przy recenzji, A61 i A62 w etapie 2 przy nowych testach.
 
 ## Decyzje właściciela
 
@@ -108,6 +108,8 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A58 | Nie da się zmienić ani usunąć hasła klucza, który już je ma: usługa wybiera aplikację OATH drugi raz, a klucz zapomina wtedy, że podano stare hasło | `daemon/oath/yk_oath_session.cpp` (`setPassword()`) | wysoka | recenzja etapu 1, test | 1 | naprawione: `test_oath_device` (`testChangesPassword`, `testChangesPasswordOnlyWithOldOne`) |
 | A59 | Po ponownym dodaniu konta pod tą samą nazwą usługa podaje kod ze starego sekretu, dopóki nie minie jego okres | `daemon/services/credential_service.cpp` (`m_codeCache`) | wysoka | recenzja etapu 1, test | 1 | naprawione: `test_oath_dbus_service` (`testCopiesCodeOfNewSecret`, `testUsesCodeAgainWhileItIsValid`) |
 | A60 | Konto HOTP, którego nazwa zaczyna się od liczby i ukośnika, traci tę część nazwy; okres zapisuje się tak tylko dla TOTP | `daemon/oath/oath_protocol.cpp` (`parseCredentialId()`) | niska | recenzja etapu 1, yubikit | 3 | otwarte |
+| A61 | Otwarte okno dodawania konta przeżywało usługę: zostawało razem z sekretem, a jego przyciski odwoływały się do usługi, której już nie było (tylko między zamknięciem usługi a końcem procesu) | `daemon/services/credential_service.cpp` | niska | test | 2 | naprawione: `test_oath_dbus_service` (`testStopsWithOpenDialog`) |
+| A62 | Po dodaniu konta przez okno klucz był odczytywany dwa razy | `daemon/services/credential_service.cpp` (`saveCredentialToDeviceAsync()`) | niska | test | 2 | naprawione: `test_add_credential` (`testDialogSavesOnlyOnce`) |
 
 ### B. Budowa programu
 
@@ -136,10 +138,10 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 
 | ID | Ustalenie | Miejsce | Etap | Wynik |
 |---|---|---|---|---|
-| C01 | Każdy test kompiluje źródła programu od nowa; 958 linii CMake, 283 wpisy źródeł | `tests/CMakeLists.txt` | 2 | otwarte |
+| C01 | Każdy test kompiluje źródła programu od nowa; 958 linii CMake, 283 wpisy źródeł | `tests/CMakeLists.txt` | 2 | zrobione: biblioteka `yubikey_oath_core`; `tests/CMakeLists.txt` 935 → 137 linii, kompilacji 548 → 215 |
 | C02 | clang-tidy włączony domyślnie jako błąd; z wersją 23 budowanie nie przechodzi | `CMakeLists.txt`, `.clang-tidy` | 2, zakończenie | otwarte |
 | C03 | Brak minimalnych wersji Qt i KF; CMake 3.16, ECM 6.0.0 | `CMakeLists.txt` | 2 | zrobione: CMake 3.25, Qt 6.12, KF i ECM 6.33; przestarzałe API nie jest deklarowane |
-| C04 | Prawdopodobnie zbędne zależności: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland (rozstrzygnie kompilacja) | `CMakeLists.txt`, `src/*/CMakeLists.txt` | 2, 4 | otwarte |
+| C04 | Prawdopodobnie zbędne zależności: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland (rozstrzygnie kompilacja) | `CMakeLists.txt`, `src/*/CMakeLists.txt` | 2, 4 | zrobione: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland, Xtst i xkbcommon usunięte, program kompiluje się bez nich; libportal i X11 znikną w etapie 4 |
 | C05 | CI nie egzekwuje clang-tidy (`\|\| true`), buduje to samo kilka razy, wywołuje `podman` w obrazach, które raczej go nie mają | `.gitlab-ci.yml`, `Containerfile` | 2 | otwarte |
 | C06 | Brak pliku licencji; pliki i README podają GPL 2.0+, paczka, kontener i znaczek w README 3.0; obcy nagłówek w `version.h.in` | nagłówki SPDX, `README.md:7,346`, `yubikeyrunner.json`, `Containerfile:192`, PKGBUILD | 2 | otwarte |
 | C07 | README opisuje inne wersje, klasy, skróty i adres repozytorium | `README.md` | zakończenie | otwarte |

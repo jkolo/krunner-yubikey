@@ -55,7 +55,9 @@ ctest --test-dir build-clang-release --output-on-failure        # all
 
 ## Architecture
 
-**Source layout:** `src/shared/` (types, dbus proxies, ui, utils, formatting, config, po, resources), `src/daemon/` (services, oath, storage, pcsc, dbus objects, actions, workflows, notification, input, clipboard, infrastructure), `src/krunner/` (plugin), `src/config/` (KCM).
+**Source layout:** `src/shared/` (types, dbus proxies, ui, utils, formatting, config, resources), `src/daemon/` (services, oath, storage, pcsc, dbus objects, actions, workflows, notification, input, clipboard, infrastructure), `src/krunner/` (plugin), `src/config/` (KCM), `po/` (translations).
+
+**Libraries** (all static): `yubikey_oath_shared` (what all parts have in common) ← `yubikey_dbus_client` (proxies, for the plugin and the KCM) and `yubikey_oath_core` (the whole daemon except `main.cpp`, for the daemon and the tests). `yubikey_oath_core` leaves the PC/SC functions undefined: the daemon links `libpcsclite`, the tests bring their own.
 
 ### D-Bus Hierarchy
 
@@ -246,17 +248,19 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ## Testing
 
-**Framework:** Qt Test + virtual device emulators + `dbus-run-session` isolation. 45 `test_*.cpp` files, 43 of them registered as CTest targets. Coverage ~85% lines / ~87% functions (`cmake -DENABLE_COVERAGE=ON`). See `TEST_IMPLEMENTATION.md`.
+**Framework:** Qt Test. The tests link `yubikey_oath_core`, so a new test needs one line in `tests/CMakeLists.txt`. See `TEST_IMPLEMENTATION.md`.
 
-**Run:** `cd build-clang-debug && ctest --output-on-failure` (single: `ctest -R test_result`). Container flow is the recommended path (see above).
+**Run:** `ctest --test-dir build-clang-debug --output-on-failure` (single: `-R test_result`), or in a container (see above).
 
-**Categories:** unit tests (e.g. `test_async_result` 9, `test_pcsc_worker_pool` 10) · service tests (`test_password_service`, `test_device_lifecycle_service`, `test_credential_service`) · storage tests (`test_oath_database` 17 cases, `test_secret_storage` 10 cases) · the emulated keys themselves (`test_virtual_key`, with the bytes of RFC 4226, RFC 6238 and the specifications) · device tests on emulated keys (`test_oath_device`: codes, passwords, reset cards; `test_oath_device_manager`: keys that come and go, busy cards, restart of `pcscd`) · D-Bus objects (`test_oath_device_object`: `AddCredential` and its dialog; `test_oath_dbus_service`: the whole daemon, from copying codes to its shutdown) · the installed daemon (`test_e2e_device_lifecycle`, `test_yubikey_proxy`: only with `YUBIKEY_OATH_SANDBOX=1`, because elsewhere they would use the real key and wallet).
+**Isolation:** every test links the object library `test_environment`. `tests/helpers/isolation.cpp` runs before `main()` and gives the test directories of its own, no screen, no message bus and no `pcscd`, and `tests/mocks/virtual_pcsc.cpp` contains its PC/SC functions. So `ctest` never touches the session, the wallet or the key of whoever runs it. A test that needs a message bus starts one with `PrivateSession` (`tests/helpers/private_session.h`).
+
+**Whole daemon in a test:** derive from `DaemonTest` (`tests/helpers/daemon_test.h`), as `test_oath_dbus_service` and `test_add_credential` do. Each test function starts with a running daemon; `connectKey({{.name = "GitHub:user"}})` plugs in an emulated key, `call()` sends D-Bus calls like a client, `m_notifications->texts()` tells what the user has seen, and `HeldAnswers` keeps back the answers of a key so that something can happen in the meantime.
+
+**Other tests:** the emulated keys themselves (`test_virtual_key`, with the bytes of RFC 4226, RFC 6238 and the specifications) · `OathDevice` with emulated keys (`test_oath_device`: codes, passwords, reset cards) · `test_oath_device_manager` (keys that come and go, busy cards, restart of `pcscd`) · services, storage, formatting and the like · the installed daemon (`test_e2e_device_lifecycle`, `test_yubikey_proxy`: only with `YUBIKEY_OATH_SANDBOX=1`, because elsewhere they would use the real key and wallet).
 
 **Emulators** (`tests/mocks/`): `VirtualYubiKey` and `VirtualNitrokey` on the common base `VirtualOathDevice`. They follow the YKOATH specification and the source of the Nitrokey secrets app, calculate real codes and passwords, and split long answers. The version decides what they can do, as with real keys.
 
 **PC/SC in tests:** `tests/mocks/virtual_pcsc.{h,cpp}` replaces the PC/SC functions with virtual readers, into which a test plugs a `VirtualOathDevice`.
-
-**D-Bus isolation:** `PrivateSession` (`tests/helpers/private_session.h`) — private bus and XDG directories for a test that runs daemon code in its own process. `TestDbusSession` (`tests/helpers/test_dbus_session.{h,cpp}`) — RAII bus+daemon; CMake wraps E2E in `dbus-run-session`.
 
 ```cpp
 const auto key = std::make_shared<VirtualYubiKey>(QStringLiteral("1234567890ABCDEF"));
@@ -265,8 +269,6 @@ VirtualPcsc::plugIn(QStringLiteral("Virtual reader"), key);
 VirtualPcsc::resetCard(QStringLiteral("Virtual reader"), VirtualPcsc::Reset::PowerCut);  // like ykman
 QCOMPARE(VirtualPcsc::misuse(), QStringList());
 ```
-
-> Qt resources in tests: `QFile::exists()` may fail on `:/`-paths — check `iconPath.endsWith(".svg")` and allow fallback.
 
 ## Debugging
 
@@ -298,9 +300,9 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 
 ## Dependencies
 
-**Runtime:** Qt 6 (Core, Widgets, Qml, Quick, QuickWidgets, Gui, DBus, Concurrent, Sql), KDE Frameworks 6 (Runner, I18n, Config, ConfigWidgets, Notifications, CoreAddons, Wallet, KCMUtils, WidgetsAddons), PC/SC Lite, xkbcommon, libportal-qt6, KWayland, ZXing-C++.
+**Runtime:** Qt 6.12 (Core, Gui, Widgets, DBus, Concurrent, Sql), KDE Frameworks 6.33 (Config, CoreAddons, GuiAddons, I18n, KCMUtils, Notifications, Runner, Wallet, WidgetsAddons), PC/SC Lite, libportal-qt6, X11, ZXing-C++.
 
-> The build pins **ECM 6.0.0** (`find_package`) but does **not** pin a Qt6 minimum version; "Qt 6.7+" is a soft requirement, not enforced by CMake.
+> `CMakeLists.txt` sets these minimum versions (`QT_MIN_VERSION`, `KF_MIN_VERSION`). What was deprecated up to them is not declared, so code that uses it does not compile.
 
 **Build-time only:** ImageMagick 7 (`magick`, icon generation), optipng (optional optimization).
 

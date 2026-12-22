@@ -14,14 +14,16 @@
 #include <algorithm>
 
 namespace YubiKeyOath {
-namespace Shared {
+namespace Daemon {
+
+using namespace YubiKeyOath::Shared;
 
 namespace DeviceNameFormatter {
 
 QString generateDefaultName(const QString &deviceId,
-                            const DeviceModel& deviceModel,
+                            const DeviceModel &deviceModel,
                             quint32 serialNumber,
-                            Daemon::OathDatabase *database)
+                            OathDatabase *database)
 {
     // If model brand is unknown, fall back to device ID format
     if (deviceModel.brand == DeviceBrand::Unknown) {
@@ -42,9 +44,9 @@ QString generateDefaultName(const QString &deviceId,
     }
 
     // Without a serial number, keys of the same model need another one to tell them apart
-    const QList<Daemon::OathDatabase::DeviceRecord> devices = database->getAllDevices();
+    const QList<OathDatabase::DeviceRecord> devices = database->getAllDevices();
     const auto isTaken = [&devices, &deviceId](const QString &name) {
-        return std::ranges::any_of(devices, [&](const Daemon::OathDatabase::DeviceRecord &device) {
+        return std::ranges::any_of(devices, [&](const OathDatabase::DeviceRecord &device) {
             return device.deviceId != deviceId && device.deviceName == name;
         });
     };
@@ -67,7 +69,7 @@ bool isDefaultName(const QString &name, const QString &deviceId, quint32 modelCo
 }
 
 QString getDeviceDisplayName(const QString &deviceId,
-                             Daemon::OathDatabase *database)
+                             OathDatabase *database)
 {
     // Try to get custom name from database
     auto deviceRecord = database->getDevice(deviceId);
@@ -81,5 +83,5 @@ QString getDeviceDisplayName(const QString &deviceId,
 
 } // namespace DeviceNameFormatter
 
-} // namespace Shared
+} // namespace Daemon
 } // namespace YubiKeyOath

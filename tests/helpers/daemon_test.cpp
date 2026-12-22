@@ -1,0 +1,153 @@
+/*
+ * SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "daemon_test.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDBusConnection>
+#include <QDBusPendingReply>
+#include <QDBusVariant>
+#include <QTest>
+
+#include "daemon/oath/oath_device.h"
+#include "daemon/oath_dbus_service.h"
+#include "daemon/services/oath_service.h"
+#include "daemon/storage/oath_database.h"
+#include "daemon/utils/credential_id_encoder.h"
+#include "mocks/virtual_pcsc.h"
+
+using namespace YubiKeyOath::Daemon;
+using namespace YubiKeyOath::Shared;
+
+DaemonTest::DaemonTest() = default;
+DaemonTest::~DaemonTest() = default;
+
+void DaemonTest::initTestCase()
+{
+    QVERIFY(m_session.start());
+    QVERIFY(QDBusConnection::connectToBus(m_session.busAddress(), "client").isConnected());
+    m_notifications = std::make_unique<FakeNotifications>(QDBusConnection::sessionBus());
+    QVERIFY(m_notifications->isRegistered());
+}
+
+void DaemonTest::init()
+{
+    VirtualPcsc::reset();
+    QApplication::clipboard()->clear();
+    m_notifications->clear();
+    OathDatabase database;
+    QVERIFY(database.initialize());
+    QVERIFY(!database.hasDevice(KEY_ID) || database.removeDevice(KEY_ID));
+    startDaemon();
+}
+
+void DaemonTest::cleanup()
+{
+    stopDaemon();
+    m_key.reset();
+    QCOMPARE(VirtualPcsc::misuse(), QStringList());
+    QCOMPARE(VirtualPcsc::openHandles(), 0);
+    QCOMPARE(VirtualPcsc::openContexts(), 0);
+}
+
+void DaemonTest::startDaemon()
+{
+    m_daemon = std::make_unique<OathDBusService>();
+}
+
+void DaemonTest::stopDaemon()
+{
+    m_daemon.reset();
+}
+
+OathService *DaemonTest::service() const
+{
+    return m_daemon->findChild<OathService *>();
+}
+
+OathDevice *DaemonTest::device() const
+{
+    return service()->getDevice(KEY_ID);
+}
+
+void DaemonTest::connectKey(const QList<VirtualAccount> &accounts)
+{
+    m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+    for (const VirtualAccount &account : accounts) {
+        m_key->addAccount(account);
+    }
+    plugInKey();
+    QTRY_VERIFY(isReady());
+    for (const VirtualAccount &account : accounts) {
+        QTRY_VERIFY(hasObject(QString::fromUtf8(account.name)));
+    }
+}
+
+void DaemonTest::unplugKey()
+{
+    VirtualPcsc::unplug(READER);
+    QTRY_VERIFY(!device());
+}
+
+void DaemonTest::plugInKey()
+{
+    VirtualPcsc::plugIn(READER, m_key);
+}
+
+bool DaemonTest::isReady() const
+{
+    const OathDevice *const key = device();
+    return key && key->state() == DeviceState::Ready;
+}
+
+qsizetype DaemonTest::writes() const
+{
+    return m_key->commands(0x01).size();
+}
+
+QString DaemonTest::credentialPath(const QString &name)
+{
+    return DEVICE_PATH + QStringLiteral("/credentials/") + CredentialIdEncoder::encode(name);
+}
+
+bool DaemonTest::hasObject(const QString &credentialName)
+{
+    return QDBusConnection::sessionBus().objectRegisteredAt(credentialPath(credentialName));
+}
+
+QDBusMessage DaemonTest::message(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(QDBusConnection::sessionBus().baseService(), path, interface, method);
+    call.setArguments(arguments);
+    return call;
+}
+
+QDBusPendingCall DaemonTest::call(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments)
+{
+    return QDBusConnection("client").asyncCall(message(path, interface, method, arguments));
+}
+
+QVariant DaemonTest::property(const QString &interface, const QString &name)
+{
+    const QDBusPendingReply<QDBusVariant> value = call(DEVICE_PATH, PROPERTIES, "Get", {interface, name});
+    return QTest::qWaitFor([&value] { return value.isFinished(); }) ? value.value().variant() : QVariant();
+}
+
+HeldAnswers::HeldAnswers(const QByteArray &command)
+{
+    VirtualPcsc::setAnswerHook([state = m_state, start = command](const QByteArray &command, QByteArray &) {
+        if (command.startsWith(start)) {
+            state->held.release();
+            state->free.acquire();
+        }
+    });
+}
+
+HeldAnswers::~HeldAnswers()
+{
+    VirtualPcsc::setAnswerHook({});
+    release();
+}

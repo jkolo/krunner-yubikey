@@ -12,9 +12,9 @@
 #include <QTemporaryDir>
 
 /**
- * @brief Keeps a test away from the files, the message bus and the running daemon of whoever starts it
+ * @brief A message bus for the test alone
  *
- * Unlike the usual session bus, this one does not start other services such as KWallet.
+ * Unlike the usual session bus, it does not start other services such as KWallet.
  */
 class PrivateSession
 {
@@ -27,15 +27,12 @@ public:
     }
     Q_DISABLE_COPY_MOVE(PrivateSession)
 
-    /// Call it before anything uses the session bus or a file of the user
+    /// Call it before anything uses the session bus
     [[nodiscard]] bool start()
     {
         QFile config(m_directory.filePath(QStringLiteral("bus.conf")));
         if (!m_directory.isValid() || !config.open(QIODevice::WriteOnly)) {
             return false;
-        }
-        for (const char *variable : {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"}) {
-            qputenv(variable, m_directory.path().toLocal8Bit());
         }
         config.write("<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context=\"default\">"
                      "<allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");

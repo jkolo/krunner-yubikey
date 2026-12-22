@@ -1,0 +1,114 @@
+/*
+ * SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#pragma once
+
+#include <QByteArray>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QObject>
+#include <QSemaphore>
+#include <QString>
+#include <QVariantList>
+
+#include <memory>
+
+#include "fakes/fake_notifications.h"
+#include "helpers/private_session.h"
+#include "mocks/virtual_yubikey.h"
+
+namespace YubiKeyOath::Daemon {
+class OathDBusService;
+class OathDevice;
+class OathService;
+}
+
+/**
+ * @brief Base class for tests of the whole daemon except main()
+ *
+ * Each test function starts with a running daemon that knows no key yet. The daemon has a message bus of its own and
+ * runs in the thread of the test, so nothing may block that thread while it waits for an answer.
+ */
+class DaemonTest : public QObject
+{
+    Q_OBJECT
+
+    PrivateSession m_session;  // Declared first: everything else uses its message bus
+
+public:
+    ~DaemonTest() override;
+
+protected:
+    static inline const QString KEY_ID = QStringLiteral("1234567890abcdef");
+    static inline const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
+    static inline const QString DEVICE_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_") + KEY_ID;
+
+    static inline const QString DEVICE = QStringLiteral("pl.jkolo.yubikey.oath.Device");
+    static inline const QString DEVICE_SESSION = QStringLiteral("pl.jkolo.yubikey.oath.DeviceSession");
+    static inline const QString CREDENTIAL = QStringLiteral("pl.jkolo.yubikey.oath.Credential");
+    static inline const QString PROPERTIES = QStringLiteral("org.freedesktop.DBus.Properties");
+
+    DaemonTest();
+
+    void startDaemon();
+    void stopDaemon();
+    [[nodiscard]] YubiKeyOath::Daemon::OathService *service() const;
+    /// @return nullptr if the key is not plugged in
+    [[nodiscard]] YubiKeyOath::Daemon::OathDevice *device() const;
+
+    /// Plugs in a new key and waits until the daemon has read these accounts
+    void connectKey(const QList<VirtualAccount> &accounts = {{.name = "GitHub:user"}});
+    /// Pulls the key out and waits until the daemon has noticed. It still knows the key then.
+    void unplugKey();
+    /// Plugs in the same key again, without waiting
+    void plugInKey();
+    /// @return Whether the daemon has read the accounts of the key
+    [[nodiscard]] bool isReady() const;
+    /// @return How often something was written to the key
+    [[nodiscard]] qsizetype writes() const;
+
+    static QString credentialPath(const QString &name);
+    static bool hasObject(const QString &credentialName);
+
+    static QDBusMessage message(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments);
+    /// Sends the call from another connection, like a client of the daemon
+    static QDBusPendingCall call(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments);
+    /// @return Value of a property as clients see it
+    static QVariant property(const QString &interface, const QString &name);
+
+    std::shared_ptr<VirtualYubiKey> m_key;
+    std::unique_ptr<FakeNotifications> m_notifications;
+
+private Q_SLOTS:
+    // QtTest calls these
+    void initTestCase();
+    void init();
+    void cleanup();
+
+private:
+    std::unique_ptr<YubiKeyOath::Daemon::OathDBusService> m_daemon;
+};
+
+/// Keeps back answers of the keys, so that a test can do something in the meantime
+class HeldAnswers
+{
+public:
+    /// @param command How the commands begin whose answers are concerned
+    explicit HeldAnswers(const QByteArray &command = {});
+    ~HeldAnswers();
+    Q_DISABLE_COPY_MOVE(HeldAnswers)
+
+    /// @return How many answers were kept back until now
+    [[nodiscard]] int count() const { return m_state->held.available(); }
+    /// Lets the daemon have answers, also the ones that a key gives later
+    void release(int answers = 1000) { m_state->free.release(answers); }
+
+private:
+    struct State {
+        QSemaphore held;
+        QSemaphore free;
+    };
+    std::shared_ptr<State> m_state = std::make_shared<State>();
+};

@@ -1,57 +1,23 @@
-# KRunner YubiKey Plugin
-# Uses D-Bus client to communicate with daemon
+# SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
 
-set(krunner_yubikey_SRCS
-    # Runner entry point
-    oathrunner.cpp
-
-    # Configuration components
-    config/krunner_configuration.cpp
-
-    # Shared UI components (password dialogs still in shared, used by config too)
+add_library(krunner_yubikey MODULE
+    ../shared/ui/logging_categories.cpp
     ../shared/ui/password_dialog.cpp
     ../shared/ui/password_dialog_helper.cpp
-    ../shared/ui/logging_categories.cpp
-
-    # Shared utilities
-    ../shared/utils/yubikey_icon_resolver.cpp
-
-    # Action components (action_manager only - manages UI metadata)
     actions/action_manager.cpp
-
-    # Matching components
-    matching/match_builder.cpp
-
-    # KRunner utilities
+    config/krunner_configuration.cpp
     logging_categories.cpp
+    matching/match_builder.cpp
+    oathrunner.cpp
 )
-
-# Use add_library MODULE like other KRunner plugins
-add_library(krunner_yubikey MODULE ${krunner_yubikey_SRCS})
-
-target_include_directories(krunner_yubikey PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/..
-)
-
-target_link_libraries(krunner_yubikey
-    Qt6::Core
-    Qt6::Widgets
-    Qt6::Gui
-    Qt6::DBus
-    KF6::Runner
-    KF6::I18n
+target_link_libraries(krunner_yubikey PRIVATE
+    yubikey_dbus_client
     KF6::ConfigCore
-    yubikey_dbus_client  # D-Bus client library for daemon communication
+    KF6::Runner
+    Qt6::Widgets
 )
 
-# Install the plugin module
-install(TARGETS krunner_yubikey DESTINATION ${KDE_INSTALL_QTPLUGINDIR}/kf6/krunner/)
-
-# NOTE: Desktop file NOT installed - native plugins use embedded JSON metadata
-# The dbusplugins/ desktop file with X-Plasma-API=DBus would conflict with native .so
-
-# Install configuration schema (shared)
+install(TARGETS krunner_yubikey DESTINATION ${KDE_INSTALL_QTPLUGINDIR}/kf6/krunner)
 install(FILES ../shared/config/yubikey_oath.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR})
-
-# Install notification configuration
 install(FILES krunner_yubikey.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})

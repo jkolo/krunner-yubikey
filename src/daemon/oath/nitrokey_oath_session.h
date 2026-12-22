@@ -26,16 +26,10 @@ class NitrokeyOathSession : public YkOathSession
 public:
     /**
      * @brief Constructs OATH session for Nitrokey device
-     * @param cardHandle PC/SC card handle (non-owning reference)
-     * @param protocol PC/SC protocol (T=0 or T=1)
+     * @param card Connection to the card. It must outlive the session.
      * @param deviceId Device ID (hex string) for logging/debugging
-     *
-     * IMPORTANT: Caller retains ownership of cardHandle.
-     * NitrokeyOathSession will NOT disconnect or release the handle.
      */
-    explicit NitrokeyOathSession(SCARDHANDLE cardHandle,
-                                 DWORD protocol,
-                                 const QString &deviceId);
+    NitrokeyOathSession(CardConnection &card, const QString &deviceId);
 
     /**
      * @brief Destructor

@@ -6,18 +6,13 @@
 #pragma once
 
 #include <QString>
+#include <QtClassHelperMacros>
 #include "i_oath_selector.h"
-
-// Forward declarations for PC/SC types
-#ifdef __APPLE__
-#include <PCSC/winscard.h>
-#include <PCSC/wintypes.h>
-#else
-#include <winscard.h>
-#endif
 
 namespace YubiKeyOath {
 namespace Daemon {
+
+class CardConnection;
 
 /**
  * @brief RAII guard for PC/SC transactions with automatic OATH applet selection
@@ -42,7 +37,7 @@ namespace Daemon {
  * Usage:
  * @code
  * Result<QString> generateCode() {
- *     CardTransaction txn(m_cardHandle, m_session);
+ *     CardTransaction txn(*m_card, m_session.get());
  *     if (!txn.isValid()) {
  *         return Result<QString>::failure(txn.errorMessage());
  *     }
@@ -71,17 +66,17 @@ class CardTransaction
 public:
     /**
      * @brief Begins PC/SC transaction and selects OATH applet
-     * @param cardHandle PC/SC card handle
+     * @param card Connection that the transaction is for. It must outlive the transaction.
      * @param session OATH session interface (for SELECT OATH operation)
      * @param skipOathSelect If true, skip automatic SELECT OATH (for non-OATH operations)
      *
      * Constructor performs:
-     * 1. SCardBeginTransaction(cardHandle) - blocks other apps
+     * 1. card.beginTransaction() - blocks other apps
      * 2. session->selectOathApplication() - unless skipOathSelect=true
      *
      * If either operation fails, isValid() returns false and errorMessage() contains details.
      */
-    explicit CardTransaction(SCARDHANDLE cardHandle,
+    explicit CardTransaction(CardConnection &card,
                            IOathSelector *session,
                            bool skipOathSelect = false);
 
@@ -89,20 +84,14 @@ public:
      * @brief Ends PC/SC transaction (unblocks other applications)
      *
      * Destructor performs:
-     * - SCardEndTransaction(cardHandle, SCARD_LEAVE_CARD)
+     * - card.endTransaction()
      *
      * This is called automatically when CardTransaction goes out of scope,
      * even during exception unwinding (RAII guarantee).
      */
     ~CardTransaction();
 
-    // Non-copyable (RAII semantics - single owner)
-    CardTransaction(const CardTransaction &) = delete;
-    CardTransaction &operator=(const CardTransaction &) = delete;
-
-    // Movable (transfer ownership)
-    CardTransaction(CardTransaction &&other) noexcept;
-    CardTransaction &operator=(CardTransaction &&other) noexcept;
+    Q_DISABLE_COPY_MOVE(CardTransaction)
 
     /**
      * @brief Check if transaction was successfully started
@@ -110,7 +99,7 @@ public:
      *
      * Always check this after construction:
      * @code
-     * CardTransaction txn(handle, session);
+     * CardTransaction txn(card, session);
      * if (!txn.isValid()) {
      *     return Result<T>::failure(txn.errorMessage());
      * }
@@ -125,8 +114,8 @@ public:
     QString errorMessage() const { return m_error; }
 
 private:
-    SCARDHANDLE m_cardHandle;
-    bool m_transactionStarted;
+    CardConnection &m_card;
+    bool m_transactionStarted = false;
     QString m_error;
 };
 

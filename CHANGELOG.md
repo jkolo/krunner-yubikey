@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   password, too. Now it is refused, and the password is not saved.
 - **Names of keys were lost** each time a key was plugged in. The daemon now only replaces a name that it has
   chosen itself, and only if it has found out the model or the serial number since.
+- **Key unusable after another program had reset it**, as `ykman` does each time it ends: every request failed
+  until the key was plugged in again. If that happened while the daemon connected to a new key, the key was not
+  recognized at all. The daemon now opens a new connection, and other programs can still use the key as well.
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.

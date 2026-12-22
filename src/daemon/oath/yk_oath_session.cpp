@@ -7,6 +7,7 @@
 #include "extended_device_info_fetcher.h"
 #include "oath_error_codes.h"
 #include "../logging_categories.h"
+#include "../pcsc/card_connection.h"
 #include "../utils/secure_logging.h"
 #include "../utils/password_derivation.h"
 
@@ -31,11 +32,8 @@ QString toHex(quint16 statusWord)
 
 } // namespace
 
-YkOathSession::YkOathSession(SCARDHANDLE cardHandle,
-                         DWORD protocol,
-                         const QString &deviceId) // NOLINT(modernize-pass-by-value) - const ref for consistency
-    : m_cardHandle(cardHandle)
-    , m_protocol(protocol)
+YkOathSession::YkOathSession(CardConnection &card, const QString &deviceId) // NOLINT(modernize-pass-by-value) - const ref for consistency
+    : m_card(card)
     , m_deviceId(deviceId)
     , m_oathProtocol(std::make_unique<YKOathProtocol>())
 {
@@ -45,7 +43,6 @@ YkOathSession::YkOathSession(SCARDHANDLE cardHandle,
 YkOathSession::~YkOathSession()
 {
     qCDebug(YubiKeyOathDeviceLog) << "YkOathSession destroyed for device" << m_deviceId;
-    // Note: We do NOT disconnect card handle - caller owns it
 }
 
 // =============================================================================
@@ -56,11 +53,6 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command)
 {
     qCDebug(YubiKeyOathDeviceLog) << "sendApdu() for device:" << m_deviceId
              << "command:" << SecureLogging::safeApduInfo(command);
-
-    if (m_cardHandle == 0) {
-        qCDebug(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "not connected (invalid handle)";
-        return {};
-    }
 
     // PC/SC rate limiting: configurable interval between operations
     // Default is 0 (no delay) for maximum performance.
@@ -77,76 +69,28 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command)
         }
     }
 
-    SCARD_IO_REQUEST pioSendPci;
-    pioSendPci.dwProtocol = m_protocol;
-    pioSendPci.cbPciLength = sizeof(SCARD_IO_REQUEST);
-
-    BYTE response[4096]; // NOLINT(cppcoreguidelines-avoid-c-arrays) - PC/SC API requirement
-    DWORD responseLen = sizeof(response);
-
-    qCDebug(YubiKeyOathDeviceLog) << "Transmitting APDU, protocol:" << m_protocol
-             << "command length:" << command.length();
-
-    LONG result = SCardTransmit(m_cardHandle, &pioSendPci,
-                               reinterpret_cast<const BYTE*>(command.constData()), command.length(),
-                               nullptr, static_cast<BYTE*>(response), &responseLen); // NOLINT(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
-
-    // Update timestamp immediately after PC/SC operation (success or failure)
-    // This ensures consistent rate limiting regardless of operation outcome
-    m_lastPcscOperationTime = QDateTime::currentMSecsSinceEpoch();
-
-    qCDebug(YubiKeyOathDeviceLog) << "SCardTransmit result:" << result
-             << "response length:" << responseLen;
-
-    if (result != SCARD_S_SUCCESS) {
-        qCDebug(YubiKeyOathDeviceLog) << "Failed to send APDU, error code:" << QString::number(result, 16);
-        return {};
-    }
-
-    const QByteArray responseData(reinterpret_cast<const char*>(response), static_cast<qsizetype>(responseLen));
-    qCDebug(YubiKeyOathDeviceLog) << "APDU response:" << SecureLogging::safeByteInfo(responseData);
-
-    // Handle chained responses (0x61XX = more data available)
-    // Accumulate all data parts into single response
-    QByteArray fullData;
-
-    while (responseLen >= 2) {
-        const quint8 sw1 = response[responseLen - 2];
-        const quint8 sw2 = response[responseLen - 1];
-
-        // Accumulate data (without status word)
-        fullData.append(reinterpret_cast<const char*>(response), static_cast<qsizetype>(responseLen - 2));
-
-        // Check if more data is available
-        if (sw1 == 0x61) {
-            qCDebug(YubiKeyOathDeviceLog) << "More data available (0x61" << QString::number(sw2, 16)
-                     << "), sending SEND REMAINING";
-
-            const QByteArray sendRemCmd = m_oathProtocol->createSendRemainingCommand();
-
-            qCDebug(YubiKeyOathDeviceLog) << "Sending SEND REMAINING command";
-
-            responseLen = sizeof(response);
-            result = SCardTransmit(m_cardHandle, &pioSendPci,
-                                 reinterpret_cast<const BYTE*>(sendRemCmd.constData()), sendRemCmd.length(),
-                                 nullptr, static_cast<BYTE*>(response), &responseLen); // NOLINT(cppcoreguidelines-pro-bounds-array-to-pointer-decay)
-
-            if (result != SCARD_S_SUCCESS) {
-                qCDebug(YubiKeyOathDeviceLog) << "SEND REMAINING failed:" << QString::number(result, 16);
-                return {};
-            }
-
-            qCDebug(YubiKeyOathDeviceLog) << "SEND REMAINING received" << responseLen << "bytes";
-        } else {
-            // No more data, append final status word
-            fullData.append(static_cast<char>(sw1));
-            fullData.append(static_cast<char>(sw2));
-            qCDebug(YubiKeyOathDeviceLog) << "Final response length:" << fullData.length() << "bytes";
-            return fullData;
+    // A long answer comes in parts (0x61XX = more data available). Collect their data.
+    QByteArray data;
+    QByteArray nextCommand = command;
+    while (true) {
+        const std::expected<QByteArray, LONG> answer = m_card.transmit(nextCommand);
+        m_lastPcscOperationTime = QDateTime::currentMSecsSinceEpoch();
+        if (!answer) {
+            qCWarning(YubiKeyOathDeviceLog) << "No answer from device" << m_deviceId << "- PC/SC error" << Qt::hex << answer.error();
+            return {};
         }
-    }
+        qCDebug(YubiKeyOathDeviceLog) << "APDU response:" << SecureLogging::safeByteInfo(*answer);
+        if (answer->size() < 2) {
+            return {};  // without a status word, the response is incomplete
+        }
 
-    return {};  // without a status word, the response is incomplete
+        const QByteArrayView statusWord = QByteArrayView(*answer).last(2);
+        data += answer->first(answer->size() - 2);
+        if (static_cast<quint8>(statusWord[0]) != 0x61) {
+            return data + statusWord;
+        }
+        nextCommand = m_oathProtocol->createSendRemainingCommand();
+    }
 }
 
 // =============================================================================

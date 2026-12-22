@@ -233,6 +233,27 @@ private Q_SLOTS:
         }
     }
 
+    void testCopiesCodesAfterOtherApplicationsUsedKey_data()
+    {
+        QTest::addColumn<VirtualPcsc::Reset>("reset");
+        QTest::newRow("reset") << VirtualPcsc::Reset::Warm;
+        QTest::newRow("power cut") << VirtualPcsc::Reset::PowerCut;
+        QTest::newRow("power lost") << VirtualPcsc::Reset::PowerLost;
+    }
+
+    /// Applications may reset a card when they are done with it. The key counts these codes, so each one is a new one.
+    void testCopiesCodesAfterOtherApplicationsUsedKey()
+    {
+        QFETCH(const VirtualPcsc::Reset, reset);
+        connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
+
+        for (const QString &code : {QStringLiteral("755224"), QStringLiteral("287082")}) {  // RFC 4226, appendix D
+            VirtualPcsc::resetCard(READER, reset);
+            call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
+            QTRY_COMPARE(QApplication::clipboard()->text(), code);
+        }
+    }
+
     /// After a change of the accounts, the daemon uses the codes that it has got from the key along with their list
     void testCopiesCodeForOtherPeriod()
     {

@@ -7,46 +7,33 @@
 #include "yk_oath_session.h"
 #include "oath_protocol.h"
 #include "../logging_categories.h"
+#include "../pcsc/card_connection.h"
 #include "shared/types/yubikey_model.h"
 
 #include <QDebug>
 
-// PC/SC includes
-#ifdef __APPLE__
-#include <PCSC/winscard.h>
-#include <PCSC/wintypes.h>
-#else
-#include <winscard.h>
-
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
-#endif
 
 YubiKeyOathDevice::YubiKeyOathDevice(const QString &deviceId,
-                                     const QString &readerName,
-                                     SCARDHANDLE cardHandle,
-                                     DWORD protocol,
+                                     std::unique_ptr<CardConnection> card,
                                      const QByteArray &challenge,
                                      bool requiresPassword,
-                                     SCARDCONTEXT context,
                                      QObject *parent)
     : OathDevice(parent)
 {
     // Initialize base class protected members
     m_deviceId = deviceId;
-    m_readerName = readerName;
-    m_cardHandle = cardHandle;
-    m_protocol = protocol;
-    m_context = context;
+    m_card = std::move(card);
     m_challenge = challenge;
     m_requiresPassword = requiresPassword;
 
     // Initialize session after all members are set
-    m_session = std::make_unique<YkOathSession>(cardHandle, protocol, deviceId);
+    m_session = std::make_unique<YkOathSession>(*m_card, deviceId);
 
     qCDebug(YubiKeyOathDeviceLog) << "Created for device" << m_deviceId
-             << "reader:" << m_readerName;
+             << "reader:" << readerName();
 
     // Initialize OATH session immediately (following Yubico yubikey-manager pattern)
     // This ensures the session is active and ready for CALCULATE ALL without
@@ -62,7 +49,7 @@ YubiKeyOathDevice::YubiKeyOathDevice(const QString &deviceId,
 
     // Get extended device information (model, serial number, form factor)
     // This uses Management interface for YubiKey 4/5 or OTP GET_SERIAL + reader name for NEO
-    auto extResult = m_session->getExtendedDeviceInfo(m_readerName);
+    auto extResult = m_session->getExtendedDeviceInfo(readerName());
     if (extResult.isError()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to get extended device info:" << extResult.error();
         // Fallback to firmware-based model detection
@@ -100,6 +87,11 @@ YubiKeyOathDevice::YubiKeyOathDevice(const QString &deviceId,
                 qCDebug(YubiKeyOathDeviceLog) << "Credential cache updated, updateInProgress reset to false";
             }, Qt::QueuedConnection);
     */
+}
+
+QString YubiKeyOathDevice::readerName() const
+{
+    return m_card->readerName();
 }
 
 } // namespace Daemon

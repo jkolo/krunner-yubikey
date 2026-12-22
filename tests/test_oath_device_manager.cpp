@@ -261,6 +261,21 @@ private Q_SLOTS:
         QTRY_COMPARE(m_connected->count(), 1);
     }
 
+    /// Other applications look at a new key as well, and may reset it when they are done with it
+    void testConnectsKeyThatIsResetMeanwhile()
+    {
+        VirtualPcsc::setConnectHook([connections = std::make_shared<std::atomic<int>>(0)] {
+            if (++*connections <= 2) {
+                VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::PowerCut);
+            }
+        });
+        VirtualPcsc::plugIn(READER, m_key);
+
+        m_manager->startMonitoring();
+
+        QTRY_COMPARE(m_connected->count(), 1);
+    }
+
     void testIgnoresCardWithoutOathApplication()
     {
         VirtualPcsc::placeCard(READER, std::make_shared<OtherCard>());

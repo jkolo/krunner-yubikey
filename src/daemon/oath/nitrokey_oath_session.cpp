@@ -14,10 +14,8 @@ namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
-NitrokeyOathSession::NitrokeyOathSession(SCARDHANDLE cardHandle,
-                                         DWORD protocol,
-                                         const QString &deviceId)
-    : YkOathSession(cardHandle, protocol, deviceId)
+NitrokeyOathSession::NitrokeyOathSession(CardConnection &card, const QString &deviceId)
+    : YkOathSession(card, deviceId)
 {
     // Override with Nitrokey-specific protocol implementation
     m_oathProtocol = std::make_unique<NitrokeySecretsOathProtocol>();

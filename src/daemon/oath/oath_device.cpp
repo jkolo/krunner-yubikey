@@ -8,6 +8,7 @@
 #include "oath_protocol.h"
 #include "yk_oath_session.h"
 #include "../logging_categories.h"
+#include "../pcsc/card_connection.h"
 #include "../pcsc/card_transaction.h"
 #include "shared/types/device_state.h"
 
@@ -15,14 +16,6 @@
 #include <QtConcurrent>
 
 #include <algorithm>
-
-// PC/SC includes
-#ifdef __APPLE__
-#include <PCSC/winscard.h>
-#include <PCSC/wintypes.h>
-#else
-#include <winscard.h>
-#endif
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -33,15 +26,7 @@ OathDevice::OathDevice(QObject *parent)
 {
 }
 
-OathDevice::~OathDevice()
-{
-    if (m_cardHandle != 0) {
-        SCardDisconnect(m_cardHandle, SCARD_LEAVE_CARD);
-    }
-    if (m_context != 0) {
-        SCardReleaseContext(m_context);
-    }
-}
+OathDevice::~OathDevice() = default;
 
 // ============================================================================
 // State Management Implementation
@@ -140,7 +125,7 @@ Result<GenerateCodeResult> OathDevice::generateCode(const QString& name)
     // a fresh challenge, so CardTransaction's SELECT would be redundant (saves ~100-500ms)
     const SecureMemory::SecureString password = this->password();
     const bool skipSelect = !password.isEmpty();
-    const CardTransaction transaction(m_cardHandle, m_session.get(), skipSelect);
+    const CardTransaction transaction(*m_card, m_session.get(), skipSelect);
     if (!transaction.isValid()) {
         qCWarning(YubiKeyOathDeviceLog) << "Transaction failed:" << transaction.errorMessage();
         return Result<GenerateCodeResult>::error(transaction.errorMessage());
@@ -174,7 +159,7 @@ Result<void> OathDevice::authenticateWithPassword(const QString& password)
     QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
 
     // Begin PC/SC transaction with automatic SELECT OATH
-    const CardTransaction transaction(m_cardHandle, m_session.get());
+    const CardTransaction transaction(*m_card, m_session.get());
     if (!transaction.isValid()) {
         qCWarning(YubiKeyOathDeviceLog) << "Transaction failed:" << transaction.errorMessage();
         return Result<void>::error(transaction.errorMessage());
@@ -199,7 +184,7 @@ Result<void> OathDevice::addCredential(const OathCredentialData &data, IfExists 
     QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
 
     // Begin PC/SC transaction with automatic SELECT OATH
-    const CardTransaction transaction(m_cardHandle, m_session.get());
+    const CardTransaction transaction(*m_card, m_session.get());
     if (!transaction.isValid()) {
         qCWarning(YubiKeyOathDeviceLog) << "Transaction failed:" << transaction.errorMessage();
         return Result<void>::error(transaction.errorMessage());
@@ -258,7 +243,7 @@ Result<void> OathDevice::deleteCredential(const QString &name)
     QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
 
     // Begin PC/SC transaction with automatic SELECT OATH
-    const CardTransaction transaction(m_cardHandle, m_session.get());
+    const CardTransaction transaction(*m_card, m_session.get());
     if (!transaction.isValid()) {
         qCWarning(YubiKeyOathDeviceLog) << "Transaction failed:" << transaction.errorMessage();
         return Result<void>::error(transaction.errorMessage());
@@ -295,7 +280,7 @@ Result<void> OathDevice::changePassword(const QString &oldPassword, const QStrin
     QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
 
     // Begin PC/SC transaction with automatic SELECT OATH
-    const CardTransaction transaction(m_cardHandle, m_session.get());
+    const CardTransaction transaction(*m_card, m_session.get());
     if (!transaction.isValid()) {
         qCWarning(YubiKeyOathDeviceLog) << "Transaction failed:" << transaction.errorMessage();
         return Result<void>::error(transaction.errorMessage());
@@ -397,7 +382,7 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
     QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
 
     // Begin PC/SC transaction with automatic SELECT OATH
-    const CardTransaction transaction(m_cardHandle, m_session.get());
+    const CardTransaction transaction(*m_card, m_session.get());
     if (!transaction.isValid()) {
         qCWarning(YubiKeyOathDeviceLog) << "Transaction failed:" << transaction.errorMessage();
         return {};

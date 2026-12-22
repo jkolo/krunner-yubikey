@@ -5,6 +5,7 @@
 #include "nitrokey_oath_session.h"
 #include "../logging_categories.h"
 #include "../infrastructure/pcsc_worker_pool.h"
+#include "../pcsc/card_connection.h"
 #include "../pcsc/card_transaction.h"
 #include "../../shared/types/device_brand.h"
 #include "../../shared/config/configuration_provider.h"
@@ -12,15 +13,10 @@
 #include <QDebug>
 #include <QMetaObject>
 #include <QMutexLocker>
-#include <QScopeGuard>
 #include <QThreadPool>
 
 #include <algorithm>
 #include <iterator>
-
-extern "C" {
-#include <winscard.h>
-}
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -28,12 +24,12 @@ using namespace YubiKeyOath::Shared;
 
 namespace {
 
-std::unique_ptr<YkOathSession> createSession(DeviceBrand brand, SCARDHANDLE cardHandle, DWORD protocol)
+std::unique_ptr<YkOathSession> createSession(DeviceBrand brand, CardConnection &card)
 {
     if (brand == DeviceBrand::Nitrokey) {
-        return std::make_unique<NitrokeyOathSession>(cardHandle, protocol, QString());
+        return std::make_unique<NitrokeyOathSession>(card, QString());
     }
-    return std::make_unique<YkOathSession>(cardHandle, protocol, QString());
+    return std::make_unique<YkOathSession>(card, QString());
 }
 
 /**
@@ -44,32 +40,20 @@ std::unique_ptr<YkOathSession> createSession(DeviceBrand brand, SCARDHANDLE card
  */
 std::unique_ptr<OathDevice> connectToDevice(const QString &readerName)
 {
-    SCARDCONTEXT context = 0;
-    LONG result = SCardEstablishContext(SCARD_SCOPE_SYSTEM, nullptr, nullptr, &context);
-    if (result != SCARD_S_SUCCESS) {
-        qCWarning(OathDeviceManagerLog) << "Could not establish PC/SC context, error" << Qt::hex << result;
+    auto card = CardConnection::open(readerName);
+    if (!card) {
+        qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "- error" << Qt::hex << card.error();
         return nullptr;
     }
-    auto releaseContext = qScopeGuard([context] { SCardReleaseContext(context); });
-
-    SCARDHANDLE cardHandle = 0;
-    DWORD protocol = 0;
-    result = SCardConnect(context, readerName.toUtf8().constData(), SCARD_SHARE_SHARED, SCARD_PROTOCOL_T1,
-                          &cardHandle, &protocol);
-    if (result != SCARD_S_SUCCESS) {
-        qCDebug(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "- error" << Qt::hex << result;
-        return nullptr;
-    }
-    auto disconnectCard = qScopeGuard([cardHandle] { SCardDisconnect(cardHandle, SCARD_LEAVE_CARD); });
 
     // Other applications notice a new key as well. None of them may select its applet in between.
-    const CardTransaction transaction(cardHandle, nullptr, true);
+    const CardTransaction transaction(**card, nullptr, true);
     if (!transaction.isValid()) {
         return nullptr;
     }
 
     // The name of the reader is enough to tell the brands apart, the SELECT response is more precise
-    const auto session = createSession(detectBrand(readerName, Version(), false), cardHandle, protocol);
+    const auto session = createSession(detectBrand(readerName, Version(), false), **card);
     QByteArray challenge;
     Version firmwareVersion;
     const auto selectResult = session->selectOathApplication(challenge, firmwareVersion);
@@ -80,14 +64,10 @@ std::unique_ptr<OathDevice> connectToDevice(const QString &readerName)
     const DeviceBrand brand = detectBrand(readerName, firmwareVersion, session->selectSerialNumber() != 0);
     qCDebug(OathDeviceManagerLog) << "Found" << brandName(brand) << "device" << session->deviceId() << "in" << readerName;
 
-    releaseContext.dismiss();
-    disconnectCard.dismiss();
     if (brand == DeviceBrand::Nitrokey) {
-        return std::make_unique<NitrokeyOathDevice>(session->deviceId(), readerName, cardHandle, protocol,
-                                                    challenge, session->requiresPassword(), context);
+        return std::make_unique<NitrokeyOathDevice>(session->deviceId(), std::move(*card), challenge, session->requiresPassword());
     }
-    return std::make_unique<YubiKeyOathDevice>(session->deviceId(), readerName, cardHandle, protocol,
-                                               challenge, session->requiresPassword(), context);
+    return std::make_unique<YubiKeyOathDevice>(session->deviceId(), std::move(*card), challenge, session->requiresPassword());
 }
 
 } // namespace

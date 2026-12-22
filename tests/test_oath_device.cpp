@@ -16,10 +16,9 @@
 #include <stop_token>
 #include <type_traits>
 
-#include <winscard.h>
-
 #include "daemon/oath/nitrokey_oath_device.h"
 #include "daemon/oath/yubikey_oath_device.h"
+#include "daemon/pcsc/card_connection.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 #include "mocks/virtual_yubikey.h"
@@ -297,6 +296,40 @@ private Q_SLOTS:
         QCOMPARE(code(), QStringLiteral("287082"));
     }
 
+    void testWorksAfterReset_data()
+    {
+        QTest::addColumn<VirtualPcsc::Reset>("reset");
+        QTest::newRow("reset") << VirtualPcsc::Reset::Warm;
+        QTest::newRow("power cut") << VirtualPcsc::Reset::PowerCut;
+        QTest::newRow("power lost") << VirtualPcsc::Reset::PowerLost;
+    }
+
+    /// After a reset by another application, the key has also forgotten the password
+    void testWorksAfterReset()
+    {
+        QFETCH(const VirtualPcsc::Reset, reset);
+        m_key->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
+        readAccounts();
+
+        VirtualPcsc::resetCard(READER, reset);
+
+        QCOMPARE(code(), QStringLiteral("755224"));
+        QCOMPARE(VirtualPcsc::openHandles(), 1);  // PC/SC has only a few of them for each context
+    }
+
+    void testTriesAgainIfKeyDoesNotStart()
+    {
+        m_key->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
+        readAccounts();
+        VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::PowerCut);
+        VirtualPcsc::setCardsStarting(false);
+        QVERIFY(m_device->generateCode(NAME).isError());
+
+        VirtualPcsc::setCardsStarting(true);
+
+        QCOMPARE(code(), QStringLiteral("755224"));
+    }
+
     /// Keys that calculate codes while they list their accounts do it for periods of 30 seconds
     void testListsNoCodesForOtherPeriods()
     {
@@ -362,14 +395,10 @@ private:
         m_device.reset();
         m_key = key;
         VirtualPcsc::plugIn(READER, key);
-        SCARDCONTEXT context = 0;
-        SCARDHANDLE handle = 0;
-        DWORD protocol = 0;
-        QCOMPARE(SCardEstablishContext(SCARD_SCOPE_SYSTEM, nullptr, nullptr, &context), SCARD_S_SUCCESS);
-        QCOMPARE(SCardConnect(context, qPrintable(READER), SCARD_SHARE_SHARED, SCARD_PROTOCOL_T1, &handle, &protocol),
-                 SCARD_S_SUCCESS);
+        auto card = CardConnection::open(READER);
+        QVERIFY(card);
         using Device = std::conditional_t<std::is_same_v<Key, VirtualNitrokey>, NitrokeyOathDevice, YubiKeyOathDevice>;
-        m_device = std::make_unique<Device>(DEVICE_ID, READER, handle, protocol, QByteArray(), false, context);
+        m_device = std::make_unique<Device>(DEVICE_ID, std::move(*card), QByteArray(), false);
     }
 
     /// Codes can only be generated for accounts that the device knows

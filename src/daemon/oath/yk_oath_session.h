@@ -21,17 +21,11 @@
 #include "shared/utils/version.h"
 #include "../pcsc/i_oath_selector.h"
 
-// Forward declarations for PC/SC types
-#ifdef __APPLE__
-#include <PCSC/winscard.h>
-#include <PCSC/wintypes.h>
-#else
-#include <winscard.h>
-#endif
-
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
+
+class CardConnection;
 
 /**
  * @brief Extended device information from Management/PIV APIs
@@ -60,8 +54,7 @@ struct ExtendedDeviceInfo {
  * Uses OathProtocol for command building and response parsing.
  *
  * Ownership:
- * - Does NOT own SCARDHANDLE or SCARDCONTEXT (passed in constructor)
- * - Caller is responsible for card handle lifecycle
+ * - Does NOT own the CardConnection (passed in constructor)
  *
  * Thread Safety:
  * - NOT thread-safe - caller must serialize access with mutex
@@ -72,24 +65,14 @@ class YkOathSession : public IOathSelector
 public:
     /**
      * @brief Constructs OATH session for YubiKey device
-     * @param cardHandle PC/SC card handle (non-owning reference)
-     * @param protocol PC/SC protocol (T=0 or T=1)
+     * @param card Connection to the card. It must outlive the session.
      * @param deviceId Device ID (hex string) for logging/debugging
-     *
-     * IMPORTANT: Caller retains ownership of cardHandle.
-     * YkOathSession will NOT disconnect or release the handle.
      */
-    explicit YkOathSession(SCARDHANDLE cardHandle,
-                          DWORD protocol,
-                          const QString &deviceId);
-
-    /**
-     * @brief Destructor - does NOT disconnect card handle
-     */
-    virtual ~YkOathSession();
+    YkOathSession(CardConnection &card, const QString &deviceId);
+    ~YkOathSession() override;
 
     // OATH protocol operations (virtual methods can be overridden in subclasses)
-    virtual Result<void> selectOathApplication(QByteArray &outChallenge, Version &outFirmwareVersion);
+    Result<void> selectOathApplication(QByteArray &outChallenge, Version &outFirmwareVersion) override;
     virtual Result<GenerateCodeResult> calculateCode(const OathCredential &credential);
     virtual Result<QList<OathCredential>> calculateAll();
     virtual Result<QList<OathCredential>> listCredentials();
@@ -139,8 +122,7 @@ protected:
     // See src/daemon/utils/password_derivation.h
 
     // Protected member variables (accessible to derived classes)
-    SCARDHANDLE m_cardHandle;  ///< PC/SC card handle (non-owning)
-    DWORD m_protocol;          ///< PC/SC protocol (T=0 or T=1)
+    CardConnection &m_card;
     QString m_deviceId;        ///< Device ID from SELECT response
     Version m_firmwareVersion;  ///< Firmware version from SELECT TAG_VERSION
     quint32 m_selectSerialNumber = 0;  ///< Serial number from SELECT TAG_SERIAL_NUMBER (0x8F), strategy #0

@@ -426,6 +426,7 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/daemon/oath/oath_device_manager.cpp
                     ../src/daemon/oath/yk_oath_session.cpp
                     ../src/daemon/oath/extended_device_info_fetcher.cpp
+                    ../src/daemon/pcsc/card_connection.cpp
                     ../src/daemon/pcsc/card_transaction.cpp
                     ../src/daemon/oath/oath_protocol.cpp
                     ../src/daemon/oath/yk_oath_protocol.cpp
@@ -465,6 +466,7 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/daemon/oath/oath_device_manager.cpp
                     ../src/daemon/oath/yk_oath_session.cpp
                     ../src/daemon/oath/extended_device_info_fetcher.cpp
+                    ../src/daemon/pcsc/card_connection.cpp
                     ../src/daemon/pcsc/card_transaction.cpp
                     ../src/daemon/oath/oath_protocol.cpp
                     ../src/daemon/oath/yk_oath_protocol.cpp
@@ -503,6 +505,7 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/daemon/oath/oath_device_manager.cpp
                     ../src/daemon/oath/yk_oath_session.cpp
                     ../src/daemon/oath/extended_device_info_fetcher.cpp
+                    ../src/daemon/pcsc/card_connection.cpp
                     ../src/daemon/pcsc/card_transaction.cpp
                     ../src/daemon/oath/oath_protocol.cpp
                     ../src/daemon/oath/yk_oath_protocol.cpp
@@ -557,6 +560,7 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/daemon/oath/extended_device_info_fetcher.cpp
                     ../src/daemon/oath/management_protocol.cpp
                     ../src/daemon/oath/nitrokey_model_detector.cpp
+                    ../src/daemon/pcsc/card_connection.cpp
                     ../src/daemon/pcsc/card_transaction.cpp
                     ../src/daemon/utils/secure_memory.cpp
                     ../src/daemon/logging_categories.cpp

@@ -23,6 +23,9 @@
  *   A thread that waits for such a context stops all other PC/SC calls of the process.
  * - SCardConnect() and SCardBeginTransaction() wait while another application has a transaction.
  * - A card handle stays dead after its key was removed, even if the key comes back.
+ * - After another application has reset a card, everything is refused that uses a handle from before.
+ * - SCardConnect() turns the power of a card on again. SCardReconnect() with SCARD_LEAVE_CARD does not, but
+ *   PC/SC then believes that the card has power, and nobody can connect to it until somebody resets it.
  * - A reader is listed before it is known whether there is a card in it.
  * - If the service stops during SCardGetStatusChange(), that call fails with another error than later ones.
  * - SCardGetStatusChange() tells about readers that came or went between two calls only if the
@@ -49,11 +52,25 @@ void takeCard(const QString &reader);
 void setServiceRunning(bool running);
 void restartService();
 
+/// What other applications can do to a card
+enum class Reset {
+    Warm,       ///< disconnect with SCARD_RESET_CARD
+    PowerCut,   ///< disconnect with SCARD_UNPOWER_CARD, like ykman
+    PowerLost,  ///< the same, before one more application uses SCardReconnect() with SCARD_LEAVE_CARD, like OpenSC
+};
+/// Waits for the end of a transaction before
+void resetCard(const QString &reader, Reset reset);
+
+/// While false, a card does not start when its power is turned on
+void setCardsStarting(bool starting);
+
 /// While true, another application has a transaction on every card
 void setCardsInUse(bool inUse);
 /// @return Whether somebody has begun to wait for this application
 bool isCardAwaited();
 
+/// Called without locks after SCardConnect() has found a card, before the caller gets the handle
+void setConnectHook(std::function<void()> hook);
 /// Called without locks before a command reaches a key
 void setCommandHook(std::function<void()> hook);
 /// Called without locks after a key has answered. The caller gets what the hook makes of the answer.
@@ -67,7 +84,7 @@ int statusTimeouts();                    ///< how often it returned because noth
 int openHandles();
 int openContexts();
 
-/// What would crash, hang or block other threads or the user interface with the real library
+/// What would crash, hang or block other threads or the user interface with the real library, or disturb other programs
 QStringList misuse();
 
 } // namespace VirtualPcsc

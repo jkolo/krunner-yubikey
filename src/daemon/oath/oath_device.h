@@ -22,19 +22,12 @@
 #include "shared/utils/version.h"
 #include "../utils/secure_memory.h"
 
-// PC/SC forward declarations
-#ifdef __APPLE__
-#include <PCSC/winscard.h>
-#include <PCSC/wintypes.h>
-#else
-#include <winscard.h>
-#endif
-
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
 // Forward declarations
+class CardConnection;
 class YkOathSession;
 
 /**
@@ -46,9 +39,6 @@ class YkOathSession;
  * Single Responsibility Principle:
  * Each instance handles communication with ONE OATH device.
  * Methods do not require deviceId parameter - the instance represents a specific device.
- *
- * The device owns its card handle and the PC/SC context of that handle. No other device may use the
- * same context: PC/SC locks it during every call, and a call can last until the user touches the key.
  *
  * The OATH operations wait for the card, which can take long. The getters never wait for it.
  */
@@ -167,12 +157,9 @@ protected:
 
     // Device identification
     QString m_deviceId;
-    QString m_readerName;
 
-    // PC/SC handles (owned)
-    SCARDHANDLE m_cardHandle{0};
-    DWORD m_protocol{0};
-    SCARDCONTEXT m_context{0};
+    // Not to be used without a lock of m_cardMutex, except for the name of its reader
+    std::unique_ptr<CardConnection> m_card;
 
     // Device info from SELECT response
     QByteArray m_challenge;

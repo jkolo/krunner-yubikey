@@ -4,6 +4,7 @@
  */
 
 #include "card_transaction.h"
+#include "card_connection.h"
 #include "../logging_categories.h"
 
 #include <KLocalizedString>
@@ -12,24 +13,13 @@
 namespace YubiKeyOath {
 namespace Daemon {
 
-CardTransaction::CardTransaction(SCARDHANDLE cardHandle,
+CardTransaction::CardTransaction(CardConnection &card,
                                IOathSelector *session,
                                bool skipOathSelect)
-    : m_cardHandle(cardHandle)
-    , m_transactionStarted(false)
+    : m_card(card)
 {
-    // Validate card handle
-    if (m_cardHandle == 0) {
-        m_error = QStringLiteral("Invalid card handle: 0");
-        qCWarning(YubiKeyPcscLog) << m_error;
-        return;
-    }
-
     // Step 1: Begin PC/SC transaction (blocks other applications)
-    qCDebug(YubiKeyPcscLog) << "Beginning PC/SC transaction for card handle" << cardHandle;
-
-    const LONG result = SCardBeginTransaction(m_cardHandle);
-
+    const LONG result = m_card.beginTransaction();
     if (result != SCARD_S_SUCCESS) {
         m_error = i18n("Could not access the card (SCardBeginTransaction: 0x%1)", QString::number(result, 16));
         qCWarning(YubiKeyPcscLog) << m_error;
@@ -70,55 +60,10 @@ CardTransaction::CardTransaction(SCARDHANDLE cardHandle,
 
 CardTransaction::~CardTransaction()
 {
-    if (m_transactionStarted && m_cardHandle != 0) {
-        qCDebug(YubiKeyPcscLog) << "Ending PC/SC transaction for card handle" << m_cardHandle;
-
-        const LONG result = SCardEndTransaction(m_cardHandle, SCARD_LEAVE_CARD);
-
-        if (result != SCARD_S_SUCCESS) {
-            qCWarning(YubiKeyPcscLog)
-                << "SCardEndTransaction failed: 0x" << Qt::hex << result
-                << "(continuing anyway to avoid resource leak)";
-        } else {
-            qCDebug(YubiKeyPcscLog) << "PC/SC transaction ended successfully";
-        }
+    if (m_transactionStarted) {
+        m_card.endTransaction();
+        qCDebug(YubiKeyPcscLog) << "PC/SC transaction ended";
     }
-}
-
-// Move constructor
-CardTransaction::CardTransaction(CardTransaction &&other) noexcept
-    : m_cardHandle(other.m_cardHandle)
-    , m_transactionStarted(other.m_transactionStarted)
-    , m_error(std::move(other.m_error))
-{
-    // Invalidate the source object (prevent double-EndTransaction)
-    other.m_cardHandle = 0;
-    other.m_transactionStarted = false;
-}
-
-// Move assignment
-CardTransaction &CardTransaction::operator=(CardTransaction &&other) noexcept
-{
-    if (this != &other) {
-        // End our own transaction first (if active)
-        if (m_transactionStarted && m_cardHandle != 0) {
-            qCDebug(YubiKeyPcscLog) << "Move assignment: ending existing transaction for card handle" << m_cardHandle;
-            const LONG result = SCardEndTransaction(m_cardHandle, SCARD_LEAVE_CARD);
-            if (result != SCARD_S_SUCCESS) {
-                qCWarning(YubiKeyPcscLog) << "Move assignment: SCardEndTransaction failed: 0x" << Qt::hex << result;
-            }
-        }
-
-        // Transfer ownership from other
-        m_cardHandle = other.m_cardHandle;
-        m_transactionStarted = other.m_transactionStarted;
-        m_error = std::move(other.m_error);
-
-        // Invalidate source
-        other.m_cardHandle = 0;
-        other.m_transactionStarted = false;
-    }
-    return *this;
 }
 
 } // namespace Daemon

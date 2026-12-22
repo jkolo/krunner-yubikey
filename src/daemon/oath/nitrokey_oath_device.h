@@ -19,16 +19,8 @@
 #include <QString>
 #include <memory>
 
-// Forward declarations for PC/SC types
-#ifdef __APPLE__
-#include <PCSC/winscard.h>
-#include <PCSC/wintypes.h>
-#else
-#include <winscard.h>
-
 namespace YubiKeyOath {
 namespace Daemon {
-#endif
 
 /**
  * @brief Nitrokey-specific OATH device implementation
@@ -54,22 +46,16 @@ public:
      * @brief Constructs Nitrokey OATH device instance
      *
      * @param deviceId Unique device identifier (from SELECT response)
-     * @param readerName PC/SC reader name
-     * @param cardHandle PC/SC card handle (ownership transferred)
-     * @param protocol PC/SC protocol
+     * @param card Connection to the key
      * @param challenge Challenge from Nitrokey SELECT
      * @param requiresPassword Whether device requires password (from TAG_CHALLENGE presence in SELECT)
-     * @param context PC/SC context of the card handle (ownership transferred)
      * @param parent Parent QObject
      */
-    explicit NitrokeyOathDevice(const QString &deviceId,
-                               const QString &readerName,
-                               SCARDHANDLE cardHandle,
-                               DWORD protocol,
-                               const QByteArray &challenge,
-                               bool requiresPassword,
-                               SCARDCONTEXT context,
-                               QObject *parent = nullptr);
+    NitrokeyOathDevice(const QString &deviceId,
+                      std::unique_ptr<CardConnection> card,
+                      const QByteArray &challenge,
+                      bool requiresPassword,
+                      QObject *parent = nullptr);
 
     // IOathDevice interface implementation - Device information getters
     /**
@@ -82,7 +68,7 @@ public:
      * @brief Gets PC/SC reader name
      * @return Reader name
      */
-    QString readerName() const override { return m_readerName; }
+    QString readerName() const override;
 
     /**
      * @brief Gets firmware version
@@ -142,7 +128,7 @@ public:
 
 private:
     // Note: All common device state members moved to OathDevice base class
-    // (m_deviceId, m_readerName, m_cardHandle, m_protocol, m_context,
+    // (m_deviceId, m_card,
     //  m_challenge, m_firmwareVersion, m_deviceModel, m_serialNumber,
     //  m_formFactor, m_requiresPassword, m_credentials, m_password,
     //  m_updateInProgress, m_cardMutex, m_session)

@@ -103,7 +103,7 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 └── NitrokeyOathDevice                 └── NitrokeyOathSession (LIST 0xA1 + CALCULATE 0xA2)
 ```
 
-`OathDevice` (`src/daemon/oath/oath_device.{h,cpp}`) owns the card handle and implements all shared device ops (password ops, credential ops, `fetchCredentialsSync`, `reconnectCardHandle`) over a polymorphic `std::unique_ptr<YkOathSession> m_session`. Derived classes only supply the pure-virtual `createTempSession()` factory; the YubiKey path uses the `YkOathSession` base directly (there is no `YubiKeyOathSession`), while Nitrokey overrides it with `NitrokeyOathSession`.
+`OathDevice` (`src/daemon/oath/oath_device.{h,cpp}`) owns the `CardConnection` and implements all shared device ops (password ops, credential ops, `fetchCredentialsSync`) over a polymorphic `std::unique_ptr<YkOathSession> m_session`. Derived classes only create the session and find out the model in their constructors; the YubiKey path uses the `YkOathSession` base directly (there is no `YubiKeyOathSession`), while Nitrokey overrides it with `NitrokeyOathSession`.
 
 **Protocol differences:**
 
@@ -129,6 +129,7 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 | `OathRunner` | `src/krunner/oathrunner.{h,cpp}` | KRunner plugin entry; uses `OathManagerProxy` |
 | `OathDeviceManager` | `src/daemon/oath/oath_device_manager.{h,cpp}` | multi-device, hot-plug, lifetime of devices (`DeviceLease`), brand factories, config injection |
 | `CardReaderMonitor` | `src/daemon/pcsc/card_reader_monitor.{h,cpp}` | thread that watches the readers; signals `cardInserted()`, `cardRemoved()`, `pcscServiceLost()` |
+| `CardConnection` | `src/daemon/pcsc/card_connection.{h,cpp}` | PC/SC context and handle of one card; gets a new connection after another application has reset the card |
 | `IOathSelector` | `src/daemon/pcsc/i_oath_selector.h` | OATH-applet-select interface (DIP); implemented by `YkOathSession` |
 | `YkOathSession` | `src/daemon/oath/yk_oath_session.{h,cpp}` | OATH protocol base, PC/SC I/O, PBKDF2, configurable rate limiting. **NOT thread-safe** |
 | `OathProtocol` | `src/daemon/oath/oath_protocol.{h,cpp}` | constants, TLV parsing, APDU builders, credential parsing |
@@ -137,12 +138,13 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 
 ### PC/SC Lock Management
 
-Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), so other apps (GnuPG, ykman) can access the card between operations.
+Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), so other apps (ykman) can access the card between operations. GnuPG only can with `disable-ccid` and `pcsc-shared` in `~/.gnupg/scdaemon.conf`.
 
 **One PC/SC context for each user:** every `OathDevice` and the `CardReaderMonitor` establish their own. pcsc-lite locks a context for as long as a call that uses it lasts, also while `SCardGetStatusChange()` waits for a change or a key for a touch, so a shared context would make all other devices wait, too.
 
 - **`IOathSelector`** abstracts `selectOathApplication()` and lives in the `pcsc/` layer; `YkOathSession` (oath/ layer) implements it. This inverts the dependency so `CardTransaction` (pcsc/) never depends on the oath/ layer.
-- **`CardTransaction`** (`src/daemon/pcsc/card_transaction.{h,cpp}`): ctor does `SCardBeginTransaction()` + automatic `SELECT OATH` (via `IOathSelector`, unless `skipOathSelect=true`); dtor does `SCardEndTransaction(SCARD_LEAVE_CARD)`. Move-only; `isValid()`/`errorMessage()` report transaction/SELECT failures.
+- **`CardConnection`** (`src/daemon/pcsc/card_connection.{h,cpp}`) owns context and handle. If another application has reset the card, `SCardBeginTransaction()` returns `SCARD_W_RESET_CARD` until the connection is replaced, which `beginTransaction()` does with a **new `SCardConnect()`**. Never use `SCardReconnect(SCARD_LEAVE_CARD)` for that: ykman turns the power of the card off when it disconnects, and that call then makes the card useless for all applications. No reset can happen during a transaction.
+- **`CardTransaction`** (`src/daemon/pcsc/card_transaction.{h,cpp}`): ctor does `CardConnection::beginTransaction()` + automatic `SELECT OATH` (via `IOathSelector`, unless `skipOathSelect=true`); dtor does `endTransaction()`, which leaves the card as it is. `isValid()`/`errorMessage()` report transaction/SELECT failures.
 
 **Transaction scope:** one transaction per D-Bus operation — `BeginTransaction → SELECT OATH → authenticate (if needed) → operation → EndTransaction`. Managed at the `OathDevice` level (each public method creates a `CardTransaction`); `YkOathSession`/`NitrokeyOathSession` methods are **pure protocol** (send APDUs only, no transaction management).
 

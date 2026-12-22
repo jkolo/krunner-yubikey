@@ -34,8 +34,16 @@ struct Context {
     bool lost = false;             ///< opened before the service was restarted
 };
 
+enum class Power {
+    On,
+    Off,   ///< the next SCardConnect() turns it on
+    Lost,  ///< PC/SC believes that it is on
+};
+
 struct Reader {
     std::shared_ptr<VirtualOathDevice> card;
+    Power power = Power::On;
+    int resets = 0;
     int cardId = 0;      ///< differs for every time that a card was put in
     DWORD cardEvents = 0;
     bool starting = false;  ///< not known yet whether there is a card in it
@@ -47,6 +55,7 @@ struct Connection {
     std::shared_ptr<VirtualOathDevice> card;
     QString reader;
     int cardId = 0;
+    int resets = 0;  ///< the ones that the owner of the handle knows about
 };
 
 struct World {
@@ -57,8 +66,10 @@ struct World {
     std::map<SCARDHANDLE, Connection> connections;
     long lastId = 0;
     bool serviceRunning = true;
+    bool cardsStarting = true;
     bool cardsInUse = false;
     bool cardAwaited = false;
+    std::function<void()> connectHook;
     std::function<void()> commandHook;
     std::function<void(const QByteArray &, QByteArray &)> answerHook;
     std::function<void()> listHook;
@@ -173,7 +184,23 @@ LONG checkCard(const Connection &connection)
     if (reader == world.readers.end()) {
         return SCARD_E_READER_UNAVAILABLE;
     }
-    return reader->second.cardId == connection.cardId ? SCARD_S_SUCCESS : SCARD_W_REMOVED_CARD;
+    if (reader->second.cardId != connection.cardId) {
+        return SCARD_W_REMOVED_CARD;
+    }
+    return reader->second.resets == connection.resets ? SCARD_S_SUCCESS : SCARD_W_RESET_CARD;
+}
+
+/// Waits until no other application has a transaction on the card
+std::map<QString, Reader>::iterator awaitReader(const Context &context, const QString &name)
+{
+    auto reader = world.readers.find(name);
+    while (!context.lost && reader != world.readers.end()
+           && (world.cardsInUse || reader->second.transactionOwner != 0)) {
+        world.cardAwaited = true;
+        changed.wait(&mutex);
+        reader = world.readers.find(name);
+    }
+    return reader;
 }
 
 /// @return Whether the reader has something new for the caller
@@ -200,6 +227,7 @@ bool updateReaderState(SCARD_READERSTATE &state)
 void putCard(Reader &reader, const std::shared_ptr<VirtualOathDevice> &card)
 {
     reader.card = card;
+    reader.power = Power::On;
     reader.cardId = card ? ++world.lastCardId : 0;
     reader.transactionOwner = 0;
 }
@@ -223,6 +251,13 @@ LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
         const QMutexLocker locker(&mutex);
         if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
             return error;
+        }
+        const Reader &reader = world.readers.at(connection->reader);
+        if (reader.transactionOwner != handle) {
+            world.misuse.append(QStringLiteral("SCardTransmit() without a transaction"));
+        }
+        if (reader.power != Power::On) {
+            return SCARD_E_NOT_TRANSACTED;
         }
     }
     const QMutexLocker oneCommandAtATime(&cardMutex);
@@ -291,6 +326,33 @@ void takeCard(const QString &reader)
     placeCard(reader, nullptr);
 }
 
+void resetCard(const QString &readerName, Reset reset)
+{
+    const QMutexLocker locker(&mutex);
+    Reader &reader = world.readers.at(readerName);
+    while (reader.transactionOwner != 0) {
+        changed.wait(&mutex);
+    }
+    reader.card->reset();
+    ++reader.resets;
+    switch (reset) {
+    case Reset::Warm:
+        break;
+    case Reset::PowerCut:
+        reader.power = Power::Off;
+        break;
+    case Reset::PowerLost:
+        reader.power = Power::Lost;
+        break;
+    }
+}
+
+void setCardsStarting(bool starting)
+{
+    const QMutexLocker locker(&mutex);
+    world.cardsStarting = starting;
+}
+
 void setServiceRunning(bool running)
 {
     const QMutexLocker locker(&mutex);
@@ -321,6 +383,12 @@ bool isCardAwaited()
 {
     const QMutexLocker locker(&mutex);
     return world.cardAwaited;
+}
+
+void setConnectHook(std::function<void()> hook)
+{
+    const QMutexLocker locker(&mutex);
+    world.connectHook = std::move(hook);
 }
 
 void setCommandHook(std::function<void()> hook)
@@ -536,27 +604,67 @@ LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD, DWORD, LPSCARDHANDL
         return call.error();
     }
     const QString name = QString::fromUtf8(readerName);
+    std::function<void()> hook;
+    {
+        const QMutexLocker locker(&mutex);
+        const auto it = awaitReader(call.context(), name);
+        if (call.context().lost) {
+            return SCARD_E_NO_SERVICE;
+        }
+        if (it == world.readers.end()) {
+            return SCARD_E_UNKNOWN_READER;
+        }
+        Reader &reader = it->second;
+        if (!reader.card) {
+            return SCARD_E_NO_SMARTCARD;
+        }
+        if (reader.power == Power::Off && world.cardsStarting) {
+            reader.power = Power::On;
+        }
+        if (reader.power != Power::On) {
+            return SCARD_W_UNPOWERED_CARD;
+        }
+        ++world.connected[name];
+        *handle = ++world.lastId;
+        *protocol = SCARD_PROTOCOL_T1;
+        world.connections[*handle] = {world.contexts[id], reader.card, name, reader.cardId, reader.resets};
+        hook = world.connectHook;
+    }
+    if (hook) {
+        hook();
+    }
+    return SCARD_S_SUCCESS;
+}
+
+LONG SCardReconnect(SCARDHANDLE handle, DWORD, DWORD, DWORD initialization, LPDWORD protocol)
+{
+    expectWorker("SCardReconnect");
+    std::optional<Connection> connection;
+    const Call call("SCardReconnect", handle, connection);
+    if (call.error() != SCARD_S_SUCCESS) {
+        return call.error();
+    }
     const QMutexLocker locker(&mutex);
-    auto reader = world.readers.find(name);
-    while (!call.context().lost && reader != world.readers.end()
-           && (world.cardsInUse || reader->second.transactionOwner != 0)) {
-        world.cardAwaited = true;
-        changed.wait(&mutex);
-        reader = world.readers.find(name);
+    awaitReader(call.context(), connection->reader);
+    if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS && error != SCARD_W_RESET_CARD) {
+        return error;
     }
-    if (call.context().lost) {
-        return SCARD_E_NO_SERVICE;
+    Reader &reader = world.readers.at(connection->reader);
+    if (initialization == SCARD_LEAVE_CARD) {
+        if (reader.power != Power::On) {
+            reader.power = Power::Lost;
+            world.misuse.append(QStringLiteral("SCardReconnect() makes a card useless that has no power"));
+        }
+    } else {
+        reader.card->reset();
+        ++reader.resets;
+        if (!world.cardsStarting) {
+            return SCARD_W_UNRESPONSIVE_CARD;
+        }
+        reader.power = Power::On;
     }
-    if (reader == world.readers.end()) {
-        return SCARD_E_UNKNOWN_READER;
-    }
-    if (!reader->second.card) {
-        return SCARD_E_NO_SMARTCARD;
-    }
-    ++world.connected[name];
-    *handle = ++world.lastId;
+    world.connections.at(handle).resets = reader.resets;
     *protocol = SCARD_PROTOCOL_T1;
-    world.connections[*handle] = {world.contexts[id], reader->second.card, name, reader->second.cardId};
     return SCARD_S_SUCCESS;
 }
 

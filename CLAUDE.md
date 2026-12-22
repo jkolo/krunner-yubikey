@@ -109,13 +109,18 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 
 | Feature | YubiKey | Nitrokey 3 |
 |---------|---------|------------|
-| CALCULATE | 0xA4 (ALL) | 0xA1 (LIST) + 0xA2 |
+| Credentials with codes | CALCULATE ALL (0xA4) | LIST (0xA1) and CALCULATE (0xA2) for each |
+| LIST entries | type/algorithm, name | the same; from secrets app 4.11.0 (firmware 1.5) on also a properties byte at the end, if asked for with `01` |
+| Rest of a long answer | SEND REMAINING (0xA5) | GET RESPONSE (0xC0) |
+| OATH password | yes | none in released firmware (SET CODE and VALIDATE → 0x6D00) |
 | Touch status word | 0x6985 | 0x6982 |
 | Serial | Management API | SELECT 0x8F |
 | Firmware | Mgmt/PIV | SELECT 0x79 |
 
 **⚠️ Gotchas:**
 - **TAG_PROPERTY (0x78)** is Tag-Value, NOT TLV: `78 02` correct, `78 01 02` wrong (→ 0x6a80).
+- **CALCULATE ALL** calculates every code with the time step of 30 seconds. The codes of credentials with another period are therefore left out of the listing and calculated on request.
+- **Validity of a code** comes from the `OathProtocol::TimeStep` that was sent to the key, never from the time of the answer: the user may have needed long to touch the key.
 - **Nitrokey detection** uses a firmware heuristic (≥1.6.0 → NK3C variant) — see `NitrokeyModelDetector::detectUSBVariant()`; may need tuning.
 
 **Add a brand:** extend `DeviceBrand` enum → `detectBrand()` → new `*OathSession` → new `*OathDevice` → factory cases.
@@ -143,7 +148,7 @@ Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), 
 **One PC/SC context for each user:** every `OathDevice` and the `CardReaderMonitor` establish their own. pcsc-lite locks a context for as long as a call that uses it lasts, also while `SCardGetStatusChange()` waits for a change or a key for a touch, so a shared context would make all other devices wait, too.
 
 - **`IOathSelector`** abstracts `selectOathApplication()` and lives in the `pcsc/` layer; `YkOathSession` (oath/ layer) implements it. This inverts the dependency so `CardTransaction` (pcsc/) never depends on the oath/ layer.
-- **`CardConnection`** (`src/daemon/pcsc/card_connection.{h,cpp}`) owns context and handle. If another application has reset the card, `SCardBeginTransaction()` returns `SCARD_W_RESET_CARD` until the connection is replaced, which `beginTransaction()` does with a **new `SCardConnect()`**. Never use `SCardReconnect(SCARD_LEAVE_CARD)` for that: ykman turns the power of the card off when it disconnects, and that call then makes the card useless for all applications. No reset can happen during a transaction.
+- **`CardConnection`** (`src/daemon/pcsc/card_connection.{h,cpp}`) owns context and handle. If another application has reset the card, `SCardBeginTransaction()` returns `SCARD_W_RESET_CARD` until the connection is replaced, which `beginTransaction()` does with a **new `SCardConnect()`**. Never use `SCardReconnect(SCARD_LEAVE_CARD)` for that: ykman turns the power of the card off when it disconnects, and that call then makes the card useless for all applications. If somebody else has done so already, `SCardConnect()` returns `SCARD_W_UNPOWERED_CARD`, and only a reset through a `SCARD_SHARE_DIRECT` connection helps. Nobody is told about a reset that happens during `SCardConnect()` itself, so `beginTransaction()` also checks power and protocol with `SCardStatus()`. No reset can happen during a transaction.
 - **`CardTransaction`** (`src/daemon/pcsc/card_transaction.{h,cpp}`): ctor does `CardConnection::beginTransaction()` + automatic `SELECT OATH` (via `IOathSelector`, unless `skipOathSelect=true`); dtor does `endTransaction()`, which leaves the card as it is. `isValid()`/`errorMessage()` report transaction/SELECT failures.
 
 **Transaction scope:** one transaction per D-Bus operation — `BeginTransaction → SELECT OATH → authenticate (if needed) → operation → EndTransaction`. Managed at the `OathDevice` level (each public method creates a `CardTransaction`); `YkOathSession`/`NitrokeyOathSession` methods are **pure protocol** (send APDUs only, no transaction management).
@@ -221,7 +226,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ## Design Patterns
 
-- **Template Method + Factory:** `OathDevice` base implements ops; derived classes provide `createTempSession()` (single source of truth for shared device logic, polymorphic `m_session`, easy brand addition).
+- **Template Method + Factory:** `OathDevice` base implements ops; derived classes create the brand's session (single source of truth for shared device logic, polymorphic `m_session`, easy brand addition).
 - **Dependency Inversion:** `CardTransaction` (pcsc/) depends on `IOathSelector` (pcsc/), which `YkOathSession` (oath/) implements — clean layering, no circular dependency.
 - **Rich Domain Model:** behavior lives on `OathCredential` (Tell-Don't-Ask), not in utility classes.
 - **FormatOptionsBuilder:** fluent options — `FormatOptionsBuilder().withUsername().withDevice(name).withDeviceCount(count).onlyWhenMultipleDevices().build()`.
@@ -241,24 +246,24 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ## Testing
 
-**Framework:** Qt Test + virtual device emulators + `dbus-run-session` isolation. 46 `test_*.cpp` files, 44 of them registered as CTest targets (some conditional on dependencies). Coverage ~85% lines / ~87% functions (`cmake -DENABLE_COVERAGE=ON`). See `TEST_IMPLEMENTATION.md`.
+**Framework:** Qt Test + virtual device emulators + `dbus-run-session` isolation. 45 `test_*.cpp` files, 43 of them registered as CTest targets. Coverage ~85% lines / ~87% functions (`cmake -DENABLE_COVERAGE=ON`). See `TEST_IMPLEMENTATION.md`.
 
 **Run:** `cd build-clang-debug && ctest --output-on-failure` (single: `ctest -R test_result`). Container flow is the recommended path (see above).
 
-**Categories:** unit tests (e.g. `test_async_result` 9, `test_pcsc_worker_pool` 10) · service tests (`test_password_service`, `test_device_lifecycle_service`, `test_credential_service`) · storage tests (`test_oath_database` 17 cases, `test_secret_storage` 10 cases) · E2E (`test_e2e_device_lifecycle`, 7 cases: init + `testDeviceDetection`/`StateTransitions`/`CredentialList`/`GenerateCode`/`MultiDevice` + cleanup) · device tests on emulated keys (`test_oath_device`, `test_oath_device_manager`: keys that come and go, busy cards, restart of `pcscd`) · D-Bus objects (`test_oath_device_object`: `AddCredential` and its dialog; `test_oath_dbus_service`: the whole daemon, mainly its shutdown); the other D-Bus methods are thin marshaling layers covered by the E2E test.
+**Categories:** unit tests (e.g. `test_async_result` 9, `test_pcsc_worker_pool` 10) · service tests (`test_password_service`, `test_device_lifecycle_service`, `test_credential_service`) · storage tests (`test_oath_database` 17 cases, `test_secret_storage` 10 cases) · the emulated keys themselves (`test_virtual_key`, with the bytes of RFC 4226, RFC 6238 and the specifications) · device tests on emulated keys (`test_oath_device`: codes, passwords, reset cards; `test_oath_device_manager`: keys that come and go, busy cards, restart of `pcscd`) · D-Bus objects (`test_oath_device_object`: `AddCredential` and its dialog; `test_oath_dbus_service`: the whole daemon, from copying codes to its shutdown) · the installed daemon (`test_e2e_device_lifecycle`, `test_yubikey_proxy`: only with `YUBIKEY_OATH_SANDBOX=1`, because elsewhere they would use the real key and wallet).
 
-**Emulators** (`tests/mocks/`): `VirtualOathDevice` base (full OATH APDU: SELECT/LIST/CALCULATE/CALCULATE_ALL/PUT/DELETE/VALIDATE/SET_CODE, PBKDF2, touch simulation; OATH AID `A0 00 00 05 27 21 01`), `VirtualYubiKey` (CALCULATE_ALL 0xA4, touch 0x6985, LIST-bug emulation), `VirtualNitrokey` (CALCULATE 0xA2, touch 0x6982, TAG_PROPERTY 0x78 as Tag-Value, TAG_SERIAL_NUMBER 0x8F in SELECT).
+**Emulators** (`tests/mocks/`): `VirtualYubiKey` and `VirtualNitrokey` on the common base `VirtualOathDevice`. They follow the YKOATH specification and the source of the Nitrokey secrets app, calculate real codes and passwords, and split long answers. The version decides what they can do, as with real keys.
 
 **PC/SC in tests:** `tests/mocks/virtual_pcsc.{h,cpp}` replaces the PC/SC functions with virtual readers, into which a test plugs a `VirtualOathDevice`.
 
 **D-Bus isolation:** `PrivateSession` (`tests/helpers/private_session.h`) — private bus and XDG directories for a test that runs daemon code in its own process. `TestDbusSession` (`tests/helpers/test_dbus_session.{h,cpp}`) — RAII bus+daemon; CMake wraps E2E in `dbus-run-session`.
 
 ```cpp
-TestDbusSession testBus; testBus.start();
-VirtualYubiKey yubikey("12345678", Version(5,4,2), "YubiKey 5C NFC");
-yubikey.addCredential(OathCredential("GitHub:user", "JBSWY3DPEHPK3PXP"));
-testBus.startDaemon("/usr/bin/yubikey-oath-daemon");
-OathManagerProxy manager(testBus.createConnection());
+const auto key = std::make_shared<VirtualYubiKey>(QStringLiteral("1234567890ABCDEF"));
+key->addAccount({.name = "GitHub:user", .type = OathType::HOTP});  // default secret: the one of the RFCs, so the codes are known
+VirtualPcsc::plugIn(QStringLiteral("Virtual reader"), key);
+VirtualPcsc::resetCard(QStringLiteral("Virtual reader"), VirtualPcsc::Reset::PowerCut);  // like ykman
+QCOMPARE(VirtualPcsc::misuse(), QStringList());
 ```
 
 > Qt resources in tests: `QFile::exists()` may fail on `:/`-paths — check `iconPath.endsWith(".svg")` and allow fallback.

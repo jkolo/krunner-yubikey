@@ -25,8 +25,8 @@ A58–A60 przy recenzji.
 | Etap | Zakres | Status |
 |---|---|---|
 | 0 | Zapis gotowych poprawek, środowisko testów, rejestr | zrobiony 2026-12-22 |
-| 1 | Najgroźniejsze błędy | W TOKU |
-| 2 | Budowanie, testy, jedna konfiguracja | otwarty |
+| 1 | Najgroźniejsze błędy | zrobiony 2026-12-22 |
+| 2 | Budowanie, testy, jedna konfiguracja | W TOKU |
 | 3 | Protokół, błędy, modele | otwarty |
 | 4 | Akcje, powiadomienia, wpisywanie | otwarty |
 | 5 | Wyniki w KRunnerze | otwarty |

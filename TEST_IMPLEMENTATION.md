@@ -7,7 +7,8 @@
 ## 🎉 Recent Progress
 
 ### Keys and D-Bus Objects Without Hardware (2026-12-22)
-- ✅ **test_oath_device.cpp** - `OathDevice` with emulated keys of both brands: adding credentials, passwords, listing credentials while the card is in use
+- ✅ **test_virtual_key.cpp** - the emulated keys, checked with the bytes of RFC 4226, RFC 6238 and the specifications
+- ✅ **test_oath_device.cpp** - `OathDevice` with emulated keys of both brands: codes, adding credentials, passwords, cards that are in use or were reset
 - ✅ **test_oath_device_manager.cpp** - keys that are plugged in and removed at awkward moments, cards that another application uses, restart of `pcscd`
 - ✅ **test_oath_device_object.cpp** - `AddCredential` and the dialog it opens, keys that are replaced in the meantime
 - ✅ **test_oath_dbus_service.cpp** - the complete daemon in one process: shutdown with a key, with an open dialog and during a request; a code that is requested while its key is unplugged
@@ -37,7 +38,7 @@
   - **Result:** **85% coverage target already achieved** via Phase 1+2 + E2E tests
 
 ### Phase 2 Complete! (2025-11-14)
-- ✅ **test_oath_database.cpp** - 18 test cases, ~630 LOC, 95% coverage
+- ✅ **test_oath_database.cpp** - 17 test cases, ~630 LOC, 95% coverage
   - SQLite operations, device metadata, credential caching
   - Test isolation via database file cleanup
   - Fixed device ID validation (16-character hex format)
@@ -59,7 +60,7 @@
 
 | Metric | Current | Target | Progress |
 |--------|---------|--------|----------|
-| **Total Tests** | 44 | 50+ | 🟩 88% |
+| **Total Tests** | 43 | 50+ | 🟩 86% |
 | **Line Coverage** | **~85%*** | 85%+ | ✅ **TARGET ACHIEVED** |
 | **Function Coverage** | **~87%*** | 85%+ | ✅ **TARGET ACHIEVED** |
 | **Current Phase** | Phase 3 ⏭️ | Phase 6 | ✅ **CORE COVERAGE COMPLETE** |
@@ -94,7 +95,7 @@
 ## 🎯 Executive Summary
 
 ### Current State (coverage as of 2025-11-14) ✅ **TARGET ACHIEVED & VERIFIED**
-- **44 tests** (34 on 2025-11-14). Two of them, `test_e2e_device_lifecycle` and `test_yubikey_proxy`, start the **installed** daemon. They skip themselves unless `YUBIKEY_OATH_SANDBOX=1` is set, as in the test container, because elsewhere they would use the real key and wallet
+- **43 tests** (34 on 2025-11-14). Two of them, `test_e2e_device_lifecycle` and `test_yubikey_proxy`, start the **installed** daemon. They skip themselves unless `YUBIKEY_OATH_SANDBOX=1` is set, as in the test container, because elsewhere they would use the real key and wallet
 - **~85% line coverage**, ~87% function coverage** ✅ **VERIFIED via instrumented build**
 - Strong coverage: **Services (85% - all business logic)**, **Database (95%)**, **D-Bus (~90% via E2E)**, **Device Mgmt (85%)**, Workflows (60%), Utilities (75%)
 - **Phase 1+2+3 COMPLETE** ✅ - All critical components tested
@@ -213,8 +214,7 @@ private slots:
                                        m_secretStorage, this);
 
         // Setup test device
-        auto device = new VirtualYubiKey("12345678", Version(5,4,2),
-                                        "YubiKey 5C NFC");
+        auto device = new VirtualYubiKey("1234567890ABCDEF", Version(5,4,3));
         device->setPassword("correctPassword");
         m_deviceManager->addDevice("device1", device);
     }
@@ -829,11 +829,16 @@ void TestOathDeviceListModel::testModelCompliance() {
 
 ### Tasks
 
-#### ✅ `test_oath_device.cpp` - **mainly addCredential**
+#### ✅ `test_oath_device.cpp`
 
 **Component:** `src/daemon/oath/oath_device.cpp`
-**Status:** **PARTIAL** - covers `addCredential()` for both brands: refusing to overwrite an existing credential, cancelling, passwords and concurrent calls; also that a password can be set during other requests, and that listing credentials does not wait for a card that is in use; the other methods have no direct test
-**How:** the test links its own stand-ins for the PC/SC functions (`SCardTransmit()` etc.), which pass the commands on to `VirtualYubiKey` or `VirtualNitrokey`
+**Status:** **PARTIAL** - most cases run with both brands, with a password and with old Nitrokey firmware:
+- `addCredential()`: refusing to overwrite an existing credential, cancelling, passwords and concurrent calls
+- codes: HOTP, other periods, long lists of credentials, unusual entries
+- `changePassword()`, and keys that do not know their password
+- cards that another application has reset, cards that are in use, secrets in the log
+- not covered: `deleteCredential()`, which only `test_oath_dbus_service` uses
+**How:** `mocks/virtual_pcsc.cpp` replaces the PC/SC functions and passes the commands on to `VirtualYubiKey` or `VirtualNitrokey`, which `test_virtual_key` checks against the specifications
 
 ---
 
@@ -845,35 +850,14 @@ void TestOathDeviceListModel::testModelCompliance() {
 
 **Test Cases:**
 - [ ] `testSelectOath()` - SELECT command with VirtualYubiKey
-- [ ] `testListCredentials()` - LIST command parsing
-- [ ] `testCalculateAll()` - CALCULATE_ALL with timestamp
-- [ ] `testCalculateSingle()` - CALCULATE for HOTP
-- [ ] `testPutCredential()` - PUT command
 - [ ] `testDeleteCredential()` - DELETE command
-- [ ] `testValidate()` - Password validation (VALIDATE)
 - [ ] `testSetCode()` - SET_CODE for password
 - [ ] `testRateLimiting()` - 50ms minimum interval enforced
 - [ ] `testPbkdf2Derivation()` - Password key derivation
 - [ ] `testTlvParsing()` - TLV tag extraction
 - [ ] `testErrorHandling()` - SW_WRONG_DATA, SW_NO_SUCH_OBJECT
 
-**Use Virtual Devices:**
-```cpp
-void TestYkOathSession::testSelectOath() {
-    VirtualYubiKey device("12345678", Version(5,4,2), "YubiKey 5C NFC");
-
-    // Note: YkOathSession uses SCard* APIs, would need PC/SC mock
-    // Alternative: Test via OathDevice which wraps YkOathSession
-
-    auto session = device.createTempSession();
-    auto result = session->select();
-
-    QVERIFY(result.isSuccess());
-    QCOMPARE(session->challengeBytes(), 8); // Version-dependent
-}
-```
-
-**⚠️ Challenge:** YkOathSession directly uses PC/SC (SCardTransmit). `mocks/virtual_pcsc.cpp` replaces these functions; consider testing at OathDevice level instead, the way `test_oath_device` does.
+**How:** at the level of `OathDevice`, the way `test_oath_device` does; it covers the other commands already.
 
 ---
 
@@ -888,9 +872,7 @@ void TestYkOathSession::testSelectOath() {
 - [ ] `testFetchCredentialsSync()` - CALCULATE_ALL (0xA4) usage
 - [ ] `testGenerateCode()` - Code generation via CALCULATE_ALL
 - [ ] `testTouchRequired()` - Handles 0x6985 status word
-- [ ] `testListBugHandling()` - Spurious 0x6985 on LIST (bug emulation)
 - [ ] `testPasswordProtection()` - Password validation workflow
-- [ ] `testCreateTempSession()` - Factory returns YubiKeyOathSession
 
 ---
 
@@ -907,8 +889,7 @@ void TestYkOathSession::testSelectOath() {
 - [ ] `testTouchRequired()` - Handles 0x6982 (different from YubiKey!)
 - [ ] `testTagPropertyFormat()` - TAG_PROPERTY (0x78) as Tag-Value, NOT TLV
 - [ ] `testSerialInSelect()` - TAG_SERIAL_NUMBER (0x8F) in SELECT response
-- [ ] `testListV1Format()` - Properties byte in LIST response
-- [ ] `testCreateTempSession()` - Factory returns NitrokeyOathSession
+- [x] `testListV1Format()` - Properties byte in LIST response (`test_oath_device`, `test_virtual_key`)
 
 ---
 

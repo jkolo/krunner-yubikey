@@ -7,10 +7,10 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 62 usterki w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 64 usterki w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
-A58–A60 przy recenzji, A61 i A62 w etapie 2 przy nowych testach.
+A58–A60 przy recenzji, A61–A64 w etapie 2 przy nowych testach.
 
 ## Decyzje właściciela
 
@@ -89,7 +89,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A39 | Klucz włożony do 500 ms po „Zapomnij” zostaje niewidoczny; hasło zapomnianego klucza może zostać | `device_lifecycle_service.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
 | A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa (usunięty w etapie 1 razem z B06) | `daemon/oath/oath_device_manager.cpp` (`onConnected()`) | średnia | wcześniejsze zadanie | 7 | otwarte |
 | A41 | Jeden zajęty klucz może zająć wszystkie wątki robocze; część pracy z kartą idzie drugą pulą | `daemon/infrastructure/pcsc_worker_pool.cpp`, `credential_service.cpp:463` | średnia | czytanie | 7 | otwarte |
-| A42 | Zrzut ekranu do odczytu kodu QR blokuje wątek główny | `daemon/utils/screenshot_capturer.cpp:253` | średnia | czytanie | 5 | otwarte |
+| A42 | Zrzut ekranu do odczytu kodu QR blokuje wątek główny | `daemon/utils/screenshot_capturer.cpp:253` | średnia | czytanie | 5 | otwarte; do tego: `formatMap` porównuje teksty, a KWin podaje liczbę (`QImage::Format`), `stride` jest pomijany, przerwa dłuższa niż 1 s w środku obrazu uchodzi za jego koniec, a czytania w tle nie da się przerwać (do 30 s) |
 | A43 | Adres `otpauth://`: etykieta dekodowana dwa razy, „+” nie staje się spacją | `daemon/utils/otpauth_uri_parser.cpp:43` | niska | czytanie | 3 | otwarte |
 | A44 | Wynik skrócony bez maski `0x7FFFFFFF` | `oath_protocol.cpp` (`formatCode()`) | niska | czytanie, yubikit | 1 | naprawione: `test_oath_protocol` (`testFormatCodeOfUnusualKeys`) |
 | A45 | Base32: błędny znak trafia do logu, spacje nie są pomijane | `oath_protocol.cpp` (`decodeBase32()`) | niska | czytanie | 1 (log), 3 | log naprawiony: `test_oath_protocol` (`testBase32`); spacje w etapie 3 |
@@ -110,6 +110,8 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A60 | Konto HOTP, którego nazwa zaczyna się od liczby i ukośnika, traci tę część nazwy; okres zapisuje się tak tylko dla TOTP | `daemon/oath/oath_protocol.cpp` (`parseCredentialId()`) | niska | recenzja etapu 1, yubikit | 3 | otwarte |
 | A61 | Otwarte okno dodawania konta przeżywało usługę: zostawało razem z sekretem, a jego przyciski odwoływały się do usługi, której już nie było (tylko między zamknięciem usługi a końcem procesu) | `daemon/services/credential_service.cpp` | niska | test | 2 | naprawione: `test_oath_dbus_service` (`testStopsWithOpenDialog`) |
 | A62 | Po dodaniu konta przez okno klucz był odczytywany dwa razy | `daemon/services/credential_service.cpp` (`saveCredentialToDeviceAsync()`) | niska | test | 2 | naprawione: `test_add_credential` (`testDialogSavesOnlyOnce`) |
+| A63 | `systemctl stop` i wylogowanie (SIGTERM) kończyły daemona w środku pracy, np. między zmianą hasła klucza a zapisaniem go w portfelu | `daemon/main.cpp` | średnia | test | 2 | naprawione: `test_daemon_process` (`testStops`, `testFinishesRequestBeforeItStops`, `testStopsAlthoughOtherApplicationKeepsKey`) |
+| A64 | KRunner i okno ustawień zapisują się na sygnały klucza dopiero po jego zgłoszeniu. Klucz, który zdążył wczytać konta wcześniej, zostawał u nich bez kont do następnego włożenia | `shared/dbus/oath_manager_proxy.cpp` (`onInterfacesAdded()`) | wysoka | test | 2 | naprawione: `test_yubikey_proxy` (`initTestCase`). Nowy model w etapie 6 ma zapisać się na sygnały przed `GetManagedObjects()` |
 
 ### B. Budowa programu
 
@@ -127,7 +129,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | B10 | Dwie prawie identyczne klasy konfiguracji i nieużywany opis `.kcfg` | `daemon/config/`, `krunner/config/`, `shared/config/` | 2 | otwarte |
 | B11 | 2,5 tys. linii ręcznych proxy D-Bus zamiast generowanych interfejsów; 15 połączeń przez `SLOT()` | `shared/dbus/` | 6 | otwarte |
 | B12 | Własne okna haseł (ok. 700 linii) zamiast gotowych z KDE | `shared/ui/` | 5, 6 | otwarte |
-| B13 | Część wspólna korzysta z nagłówków daemona | `shared/dbus/oath_manager_proxy.cpp:7`, `shared/utils/device_name_formatter.cpp` | 2, 6 | otwarte |
+| B13 | Część wspólna korzysta z nagłówków daemona | `shared/dbus/oath_manager_proxy.cpp:7`, `shared/utils/device_name_formatter.cpp` | 2, 6 | w części: `device_name_formatter` jest w daemonie (etap 2), `oath_manager_proxy.cpp` zniknie w etapie 6 razem ze swoim nagłówkiem daemona |
 | B14 | Martwy kod: `async_waiter.*`, `parseYkmanOutput()`, `reconnectCard()` (usunięte z B06), `cancelPendingOperation()`, `hasConnectedDevices()`, pośrednie metody `OathService`, stare typy D-Bus | różne | 2 | otwarte |
 | B15 | Zbędne opakowania: `DeferredExecution`, `FormatOptionsBuilder`, `CredentialFormatter`, `CredentialFinder`, ręczne porównania `Version` | `shared/`, `daemon/utils/` | 2, 3, 5 | otwarte |
 | B16 | Trzy osobne instancje klienta powiadomień | `daemon/actions/`, `daemon/services/credential_service.cpp`, `daemon/services/oath_service.cpp` | 4 | otwarte |
@@ -148,7 +150,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | C08 | Metadane wtyczki z adresami zastępczymi; dwa nieinstalowane pliki `.desktop` | `krunner/yubikeyrunner.json`, `krunner/plasma-runner-yubikey.desktop`, `config/kcm_krunner_yubikey.desktop` | 2, 5 | otwarte |
 | C09 | Ikony powstają z ImageMagickiem przy każdym budowaniu | `scripts/generate-icon-sizes.sh` | 2 | otwarte |
 | C10 | Emulator kluczy odbiega od specyfikacji (format CALCULATE, licznik, hasło); brak testów HOTP i okresów ≠ 30 s | `tests/mocks/virtual_*.cpp` | 1 | otwarte |
-| C11 | Środowisko testów całego daemona (symulowany czytnik, KWin, portfel) istnieje tylko w katalogu tymczasowym | `/tmp/claude-1000/s/998029688188/scratchpad` | 0 (kopia), 2 | otwarte |
+| C11 | Środowisko testów całego daemona (symulowany czytnik, KWin, portfel) istnieje tylko w katalogu tymczasowym | `/tmp/claude-1000/s/998029688188/scratchpad` | 0 (kopia), 2 | zrobione: `tests/fakes/`, `DaemonProcess` (`test_daemon_process`, `test_yubikey_proxy`) i `tests/manual/` z prawdziwym `pcscd` i KWalletem (`check_pcscd`, `check_kwallet`); zwykłe `ctest` nie dotyka już sesji ani klucza |
 | C12 | Moduł ustawień leży poza zwyczajowym `kf6/krunner/kcms` (działa, ale nietypowo) | `src/config/CMakeLists.txt` | 6 | otwarte |
 | C13 | Nieaktualny, nieużywany `yubikey_oath.pot` | `src/shared/po/` | 2 | zrobione: `po/pl/yubikey_oath.po`, `ki18n_install()`, `scripts/messages.sh` aktualizuje tłumaczenia (5 nieużywanych tekstów usuniętych) |
 | C14 | Testy wyłączają `QT_NO_CAST_FROM_ASCII` | `tests/CMakeLists.txt` | nie robimy | świadomie zostawione: kosztowne, bez wpływu na program |

@@ -39,7 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Crash or unusable device if it was plugged in while the daemon started**, because the daemon could
   connect to it twice at the same time.
 - **Crash on shutdown** with a connected device, for example on logout from an X11 session. The daemon now
-  waits up to 3 seconds for requests that still use a device.
+  waits up to 3 seconds for requests that still use a device. When systemd stopped it, which is what a logout
+  does, it even ended in the middle of a request, for example after it had changed the password of a key and
+  before it had saved the new one in KWallet.
+- **No accounts in KRunner for a key that was just plugged in**, until it was plugged in again. If KRunner was busy
+  at that moment, for example right after the login, it missed that the accounts had been read.
 - **Crashes when several things happened at once**: "Forget" while a password was being checked, a password
   that was replaced during a request, KWallet used by two requests, and a password change that was stored
   while the device list was read. "Forget" now also removes a password that is being saved at that moment.

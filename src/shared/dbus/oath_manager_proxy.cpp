@@ -370,6 +370,8 @@ void OathManagerProxy::onInterfacesAdded(const QDBusMessage &message)
 
         QHash<QString, QVariantMap> const emptyCredentials; // New device has no credentials yet
         addDeviceProxy(path, deviceProps, sessionProps, emptyCredentials);
+        // The new proxies listen to the signals of the device only from now on. Get what they have missed.
+        refreshManagedObjects();
     }
 
     // Handle credential additions via InterfacesAdded (needed after daemon restart)
@@ -493,9 +495,11 @@ void OathManagerProxy::addDeviceProxy(const QString &devicePath,
         return;
     }
 
-    // Check if already exists
-    if (m_devices.contains(deviceId)) {
-        qCDebug(OathManagerProxyLog) << "Device" << deviceId << "already exists, skipping";
+    if (OathDeviceProxy *const device = m_devices.value(deviceId)) {
+        m_deviceSessions.value(deviceId)->update(sessionProperties);
+        for (const auto &[path, properties] : credentialObjects.asKeyValueRange()) {
+            device->addCredentialProxy(path, properties);
+        }
         return;
     }
 

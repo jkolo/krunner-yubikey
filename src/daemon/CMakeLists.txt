@@ -94,7 +94,7 @@ target_link_libraries(yubikey_oath_core
 set_source_files_properties(utils/qr_code_parser.cpp PROPERTIES COMPILE_OPTIONS -fexceptions)
 
 add_executable(yubikey-oath-daemon main.cpp)
-target_link_libraries(yubikey-oath-daemon PRIVATE yubikey_oath_core PkgConfig::PCSCLITE)
+target_link_libraries(yubikey-oath-daemon PRIVATE yubikey_oath_core KF6::CoreAddons PkgConfig::PCSCLITE)
 
 install(TARGETS yubikey-oath-daemon ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES pl.jkolo.yubikey.oath.daemon.service DESTINATION ${KDE_INSTALL_DBUSSERVICEDIR})

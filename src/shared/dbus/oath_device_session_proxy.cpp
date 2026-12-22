@@ -107,26 +107,29 @@ void OathDeviceSessionProxy::onPropertiesChanged(const QString &interfaceName,
 
     qCDebug(OathDeviceSessionProxyLog) << "PropertiesChanged for" << m_objectPath
                                         << "Changed properties:" << changedProperties.keys();
+    update(changedProperties);
+}
 
-    // Update cached properties
-    if (changedProperties.contains(QStringLiteral("State"))) {
-        const auto stateValue = changedProperties.value(QStringLiteral("State")).value<quint8>();
+void OathDeviceSessionProxy::update(const QVariantMap &properties)
+{
+    if (properties.contains(QStringLiteral("State"))) {
+        const auto stateValue = properties.value(QStringLiteral("State")).value<quint8>();
         m_state = static_cast<DeviceState>(stateValue);
         Q_EMIT stateChanged(m_state);
     }
 
-    if (changedProperties.contains(QStringLiteral("StateMessage"))) {
-        m_stateMessage = changedProperties.value(QStringLiteral("StateMessage")).toString();
+    if (properties.contains(QStringLiteral("StateMessage"))) {
+        m_stateMessage = properties.value(QStringLiteral("StateMessage")).toString();
         Q_EMIT stateMessageChanged(m_stateMessage);
     }
 
-    if (changedProperties.contains(QStringLiteral("HasValidPassword"))) {
-        m_hasValidPassword = changedProperties.value(QStringLiteral("HasValidPassword")).toBool();
+    if (properties.contains(QStringLiteral("HasValidPassword"))) {
+        m_hasValidPassword = properties.value(QStringLiteral("HasValidPassword")).toBool();
         Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
     }
 
-    if (changedProperties.contains(QStringLiteral("LastSeen"))) {
-        const qint64 lastSeenMsecs = changedProperties.value(QStringLiteral("LastSeen")).toLongLong();
+    if (properties.contains(QStringLiteral("LastSeen"))) {
+        const qint64 lastSeenMsecs = properties.value(QStringLiteral("LastSeen")).toLongLong();
         m_lastSeen = QDateTime::fromMSecsSinceEpoch(lastSeenMsecs);
         Q_EMIT lastSeenChanged(m_lastSeen);
     }

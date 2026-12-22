@@ -12,8 +12,10 @@
 #include <QDBusError>
 #include <QDebug>
 #include <KLocalizedString>
+#include <KSignalHandler>
 
 #include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <thread>
 
@@ -55,6 +57,10 @@ int main(int argc, char *argv[])
                     << connection.lastError().message();
         return 1;
     }
+
+    // This is how systemd stops the daemon. By default, it would end in the middle of whatever it does.
+    KSignalHandler::self()->watchSignal(SIGTERM);
+    QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QCoreApplication::quit);
 
     const int exitCode = app.exec();
 

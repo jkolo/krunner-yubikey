@@ -109,6 +109,9 @@ public:
      */
     bool savePassword(const QString &password);
 
+    /// Takes over properties that the daemon has reported
+    void update(const QVariantMap &properties);
+
 Q_SIGNALS:
     /**
      * @brief Emitted when device state changes

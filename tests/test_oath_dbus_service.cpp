@@ -213,10 +213,10 @@ private Q_SLOTS:
         // Or else a key that is not there has no credentials
         KConfigGroup settings(KSharedConfig::openConfig("yubikey-oathrc"), "General");
         settings.writeEntry("EnableCredentialsCache", true);
-        settings.sync();
+        settings.syncNow();
         const auto restoreSettings = qScopeGuard([&settings] {
             settings.deleteEntry("EnableCredentialsCache");
-            settings.sync();
+            settings.syncNow();
         });
         m_daemon.reset();
         m_daemon = std::make_unique<OathDBusService>();

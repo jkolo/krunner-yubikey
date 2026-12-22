@@ -289,16 +289,7 @@ private Q_SLOTS:
         const QString deviceId = QStringLiteral("1234567890ABCDEF");
         auto *mockDevice = new MockOathDevice(deviceId, this);
 
-        auto cred = TestCredentialFixture::createTotpCredential(
-            QStringLiteral("GitHub:user"),
-            QStringLiteral("JBSWY3DPEHPK3PXP"),  // Default secret
-            6,   // digits
-            30,  // 30-second period
-            OathAlgorithm::SHA1
-        );
-        cred.deviceId = deviceId;
-        auto credentials = QList<OathCredential>{ cred };
-        mockDevice->setCredentials(credentials);
+        mockDevice->setCredentials({TestCredentialFixture::createCredentialForDevice(deviceId, QStringLiteral("GitHub:user"))});
 
         mockDevice->setMockGenerateCodeResult(
             Result<GenerateCodeResult>::success({.code = QStringLiteral("123456"), .validUntil = 1797961380}));

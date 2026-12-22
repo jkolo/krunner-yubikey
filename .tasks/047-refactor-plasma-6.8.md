@@ -138,7 +138,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 |---|---|---|---|---|
 | C01 | Każdy test kompiluje źródła programu od nowa; 958 linii CMake, 283 wpisy źródeł | `tests/CMakeLists.txt` | 2 | otwarte |
 | C02 | clang-tidy włączony domyślnie jako błąd; z wersją 23 budowanie nie przechodzi | `CMakeLists.txt`, `.clang-tidy` | 2, zakończenie | otwarte |
-| C03 | Brak minimalnych wersji Qt i KF; CMake 3.16, ECM 6.0.0 | `CMakeLists.txt` | 2 | otwarte |
+| C03 | Brak minimalnych wersji Qt i KF; CMake 3.16, ECM 6.0.0 | `CMakeLists.txt` | 2 | zrobione: CMake 3.25, Qt 6.12, KF i ECM 6.33; przestarzałe API nie jest deklarowane |
 | C04 | Prawdopodobnie zbędne zależności: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland (rozstrzygnie kompilacja) | `CMakeLists.txt`, `src/*/CMakeLists.txt` | 2, 4 | otwarte |
 | C05 | CI nie egzekwuje clang-tidy (`\|\| true`), buduje to samo kilka razy, wywołuje `podman` w obrazach, które raczej go nie mają | `.gitlab-ci.yml`, `Containerfile` | 2 | otwarte |
 | C06 | Brak pliku licencji; pliki i README podają GPL 2.0+, paczka, kontener i znaczek w README 3.0; obcy nagłówek w `version.h.in` | nagłówki SPDX, `README.md:7,346`, `yubikeyrunner.json`, `Containerfile:192`, PKGBUILD | 2 | otwarte |

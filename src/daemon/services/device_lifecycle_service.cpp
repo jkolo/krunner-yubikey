@@ -285,7 +285,7 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
             const QString password = m_secretStorage->loadPasswordSync(deviceId);
 
             // Process result on main thread (lease keeps the device alive until then)
-            QMetaObject::invokeMethod(this, [this, deviceId, lease, dev, password]() {
+            QMetaObject::invokeMethod(this, [deviceId, lease, dev, password]() {
                 if (!password.isEmpty()) {
                     qCDebug(OathDaemonLog) << "DeviceLifecycleService: Password loaded successfully from KWallet";
 

@@ -95,13 +95,6 @@ void PcscWorkerPool::submit(const QString& deviceId,
     m_threadPool->start(runnable, qtPriority);
 }
 
-void PcscWorkerPool::clearDeviceHistory(const QString& deviceId)
-{
-    // No-op - rate limiting is now handled at YkOathSession level.
-    // Kept for API compatibility.
-    Q_UNUSED(deviceId)
-}
-
 bool PcscWorkerPool::waitForDone(int msecs)
 {
     qCDebug(OathDaemonLog) << "Waiting for all PC/SC operations to complete"

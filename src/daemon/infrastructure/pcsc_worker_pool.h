@@ -81,18 +81,6 @@ public:
                 PcscOperationPriority priority = PcscOperationPriority::Normal);
 
     /**
-     * @brief Legacy method - no longer performs any action
-     *
-     * Previously cleared rate limiting history. Rate limiting is now
-     * handled at YkOathSession level.
-     *
-     * @param deviceId Device identifier (ignored)
-     * @deprecated This method is a no-op kept for API compatibility.
-     */
-    [[deprecated("No-op: rate limiting moved to YkOathSession. Use setRateLimitMs() instead.")]]
-    void clearDeviceHistory(const QString& deviceId);
-
-    /**
      * @brief Waits for all pending operations to complete
      *
      * Blocks until all queued operations finish execution.

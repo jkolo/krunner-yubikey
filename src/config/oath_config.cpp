@@ -161,7 +161,7 @@ void OathConfig::save()
     m_config.writeEntry("EnableCredentialsCache", m_ui->enableCredentialsCacheCheckbox->isChecked());
     m_config.writeEntry("DeviceReconnectTimeout", m_ui->deviceReconnectTimeoutSpinbox->value());
 
-    m_config.sync();
+    m_config.syncNow();
     setNeedsSave(false);
 }
 

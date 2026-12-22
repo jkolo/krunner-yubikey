@@ -1,5 +1,8 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.25)
 project(krunner-yubikey VERSION 2.6.0)
+
+set(QT_MIN_VERSION 6.12.0)
+set(KF_MIN_VERSION 6.33.0)
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,12 +62,13 @@ if(ENABLE_COVERAGE)
     endif()
 endif()
 
-find_package(ECM 6.0.0 REQUIRED NO_MODULE)
+find_package(ECM ${KF_MIN_VERSION} REQUIRED NO_MODULE)
 set(CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
 
 include(KDEInstallDirs)
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
+include(ECMDeprecationSettings)
 include(FeatureSummary)
 
 # Debug: Check what KDE install directories are available
@@ -74,7 +78,7 @@ message(STATUS "KDE_INSTALL_KSERVICES5DIR = '${KDE_INSTALL_KSERVICES5DIR}'")
 message(STATUS "KDE_INSTALL_PLUGINDIR = '${KDE_INSTALL_PLUGINDIR}'")
 message(STATUS "KDE_INSTALL_DATADIR = '${KDE_INSTALL_DATADIR}'")
 
-find_package(Qt6 REQUIRED COMPONENTS
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core
     Widgets
     Qml
@@ -86,7 +90,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Sql
 )
 
-find_package(KF6 REQUIRED COMPONENTS
+find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
     Runner
     I18n
     Config
@@ -107,6 +111,9 @@ pkg_check_modules(LIBPORTAL_QT6 REQUIRED IMPORTED_TARGET libportal-qt6)
 
 # Use system ZXing-C++ library for QR code scanning
 find_package(ZXing REQUIRED)
+
+# What was deprecated up to these versions is not declared at all, so using it does not compile
+ecm_set_disabled_deprecation_versions(QT ${QT_MIN_VERSION} KF ${KF_MIN_VERSION})
 
 # Add shared/ to include paths globally to avoid ../shared/ in includes
 include_directories(${CMAKE_SOURCE_DIR}/src/shared)

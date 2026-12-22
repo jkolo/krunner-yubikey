@@ -215,45 +215,6 @@ private Q_SLOTS:
     }
 
     /**
-     * @brief Test device history clearing (now a no-op, kept for API compatibility)
-     *
-     * NOTE: Rate limiting is now handled at YkOathSession level, not in PcscWorkerPool.
-     * clearDeviceHistory() is now a no-op kept for API compatibility.
-     */
-    void testClearDeviceHistory()
-    {
-        const QString deviceId = QStringLiteral("history-device");
-        QAtomicInt executionCount(0);
-
-        // Execute first operation
-        PcscWorkerPool::instance().submit(
-            deviceId,
-            [&executionCount]() {
-                executionCount.fetchAndAddOrdered(1);
-            },
-            PcscOperationPriority::Normal
-        );
-
-        PcscWorkerPool::instance().waitForDone(1000);
-        QCOMPARE(executionCount.loadRelaxed(), 1);
-
-        // Clear history (now a no-op, kept for API compatibility)
-        PcscWorkerPool::instance().clearDeviceHistory(deviceId);
-
-        // Submit second operation immediately - should execute without delay
-        PcscWorkerPool::instance().submit(
-            deviceId,
-            [&executionCount]() {
-                executionCount.fetchAndAddOrdered(1);
-            },
-            PcscOperationPriority::Normal
-        );
-
-        PcscWorkerPool::instance().waitForDone(1000);
-        QCOMPARE(executionCount.loadRelaxed(), 2);
-    }
-
-    /**
      * @brief Test thread pool size management
      */
     void testThreadPoolSizeManagement()

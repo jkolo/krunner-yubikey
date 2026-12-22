@@ -79,6 +79,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - KRunner and System Settings could show their own texts in English, because our plugins took the translations away
   from the program that had loaded them.
 
+### Changed
+
+- Qt 6.12 and KDE Frameworks 6.33 are the oldest versions that work now.
+
 ## [2.6.0] - 2026-06-23
 
 Code-review round 2: correctness, thread-safety and security hardening across the daemon,

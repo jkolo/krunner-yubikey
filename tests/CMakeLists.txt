@@ -139,7 +139,6 @@ add_yubikey_test(test_notification_utils
     SOURCES test_notification_utils.cpp
             ../src/daemon/workflows/notification_utils.cpp
             ../src/daemon/workflows/notification_helper.cpp
-            ../src/daemon/formatting/code_validator.cpp
             ../src/daemon/logging_categories.cpp
 )
 
@@ -217,12 +216,6 @@ endif()
 # else()
 #     message(STATUS "I18n not found - skipping test_flexible_display_strategy")
 # endif()
-
-# Test: CodeValidator
-add_yubikey_test(test_code_validator
-    SOURCES test_code_validator.cpp
-            ../src/daemon/formatting/code_validator.cpp
-)
 
 # Test: CredentialFormatter formatWithCode and detailed formatting (requires I18n and DBus)
 find_package(KF6 COMPONENTS I18n QUIET)
@@ -329,7 +322,6 @@ if(KF6_GuiAddons_FOUND AND X11_FOUND)
                 ../src/daemon/workflows/notification_helper.cpp
                 ../src/daemon/workflows/notification_utils.cpp
                 ../src/daemon/notification/dbus_notification_manager.cpp
-                ../src/daemon/formatting/code_validator.cpp
                 ../src/daemon/logging_categories.cpp
                 ../src/shared/utils/yubikey_icon_resolver.cpp
                 ../src/shared/types/yubikey_model.cpp
@@ -354,7 +346,6 @@ add_yubikey_test(test_touch_workflow_coordinator
             ../src/daemon/workflows/notification_helper.cpp
             ../src/daemon/workflows/notification_utils.cpp
             ../src/daemon/notification/dbus_notification_manager.cpp
-            ../src/daemon/formatting/code_validator.cpp
             ../src/daemon/logging_categories.cpp
             ../src/shared/utils/yubikey_icon_resolver.cpp
             ../src/shared/types/yubikey_model.cpp
@@ -385,7 +376,6 @@ add_yubikey_test(test_notification_orchestrator
             ../src/daemon/workflows/notification_helper.cpp
             ../src/daemon/workflows/notification_utils.cpp
             ../src/daemon/notification/dbus_notification_manager.cpp
-            ../src/daemon/formatting/code_validator.cpp
             ../src/daemon/logging_categories.cpp
             ../src/shared/utils/yubikey_icon_resolver.cpp
             ../src/shared/types/yubikey_model.cpp
@@ -913,7 +903,6 @@ message(STATUS "  - test_pcsc_worker_pool (PcscWorkerPool thread pool with rate 
 message(STATUS "  - test_credential_finder (CredentialFinder utility)")
 message(STATUS "  - test_yubikey_icon_resolver (YubiKeyIconResolver utility)")
 message(STATUS "  - test_management_protocol (ManagementProtocol - YubiKey Management interface)")
-message(STATUS "  - test_code_validator (CodeValidator)")
 message(STATUS "  - test_credential_formatter (CredentialFormatter)")
 message(STATUS "  - test_credential_id_encoder (CredentialIdEncoder - D-Bus path encoding)")
 message(STATUS "  - test_password_derivation (PasswordDerivation - PBKDF2-HMAC-SHA1)")

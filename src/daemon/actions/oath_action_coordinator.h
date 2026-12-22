@@ -102,7 +102,7 @@ public:
 
     /**
      * @brief Executes action with code and shows notification according to policy
-     * @param code TOTP/HOTP code to use
+     * @param code Code to use
      * @param credentialName Credential name for notifications
      * @param actionType "copy" or "type"
      * @param deviceModel Device model for brand-specific notification icon
@@ -116,7 +116,7 @@ public:
      * This method unifies action execution logic used by both direct execution
      * and touch workflow coordinator.
      */
-    ActionExecutor::ActionResult executeActionWithNotification(const QString &code,
+    ActionExecutor::ActionResult executeActionWithNotification(const Shared::GenerateCodeResult &code,
                                                                const QString &credentialName,
                                                                const QString &actionType,
                                                                const Shared::DeviceModel& deviceModel);
@@ -198,20 +198,6 @@ public:
                               const QString &actionType);
 
     /**
-     * @brief Copies pre-generated code to clipboard without code generation
-     * @param code TOTP/HOTP code to copy
-     * @param credentialName Credential name for notifications
-     * @return ActionResult (Success, Failed, WaitingForPermission)
-     *
-     * Use this method when you already have a generated code and just need
-     * to copy it to clipboard. Does NOT generate code - use generateCodeAsync()
-     * for that. Useful for async workflows where code generation and
-     * clipboard operations are separate steps.
-     */
-    ActionExecutor::ActionResult executeCopyOnly(const QString &code,
-                                                  const QString &credentialName);
-
-    /**
      * @brief Types pre-generated code without code generation
      * @param code TOTP/HOTP code to type
      * @param credentialName Credential name for notifications
@@ -222,7 +208,7 @@ public:
      * Useful for async workflows where code generation and typing are separate steps.
      * Handles modifier key checking and Portal permission dialogs.
      */
-    ActionExecutor::ActionResult executeTypeOnly(const QString &code,
+    ActionExecutor::ActionResult executeTypeOnly(const Shared::GenerateCodeResult &code,
                                                   const QString &credentialName);
 
 private:

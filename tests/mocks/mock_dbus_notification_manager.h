@@ -11,6 +11,8 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <algorithm>
+
 namespace YubiKeyOath {
 namespace Daemon {
 
@@ -255,6 +257,14 @@ public:
             }
         }
         return count;
+    }
+
+    /**
+     * @brief Gets number of update notification calls
+     */
+    int updateCallCount() const
+    {
+        return static_cast<int>(std::ranges::count(m_calls, QStringLiteral("updateNotification"), &NotificationCall::method));
     }
 
     /**

@@ -10,7 +10,6 @@
 #include "../input/text_input_factory.h"
 #include "../notification/dbus_notification_manager.h"
 #include "../workflows/notification_orchestrator.h"
-#include "../workflows/notification_helper.h"
 #include "../workflows/touch_handler.h"
 #include "../workflows/touch_workflow_coordinator.h"
 #include "../workflows/reconnect_workflow_coordinator.h"
@@ -122,7 +121,7 @@ bool OathActionCoordinator::typeCode(const QString &deviceId, const QString &cre
     return executeActionInternal(deviceId, credentialName, QStringLiteral("type"));
 }
 
-ActionExecutor::ActionResult OathActionCoordinator::executeActionWithNotification(const QString &code,
+ActionExecutor::ActionResult OathActionCoordinator::executeActionWithNotification(const GenerateCodeResult &code,
                                                                                     const QString &credentialName,
                                                                                     const QString &actionType,
                                                                                     const Shared::DeviceModel& deviceModel)
@@ -139,8 +138,7 @@ ActionExecutor::ActionResult OathActionCoordinator::executeActionWithNotificatio
 
         // Copy action: always show notification on success
         if (result == ActionExecutor::ActionResult::Success) {
-            const int totalSeconds = NotificationHelper::calculateNotificationDuration(m_config);
-            m_notificationOrchestrator->showCodeNotification(code, credentialName, totalSeconds, deviceModel);
+            m_notificationOrchestrator->showCodeNotification(code, credentialName, deviceModel);
         }
     } else if (actionType == QStringLiteral("type")) {
         result = m_actionExecutor->executeTypeAction(code, credentialName);
@@ -228,15 +226,7 @@ bool OathActionCoordinator::tryStartReconnectWorkflow(
     return true; // Workflow started successfully
 }
 
-ActionExecutor::ActionResult OathActionCoordinator::executeCopyOnly(const QString &code,
-                                                                      const QString &credentialName)
-{
-    qCDebug(OathActionCoordinatorLog) << "OathActionCoordinator: executeCopyOnly"
-                                << "credential:" << credentialName;
-    return m_actionExecutor->executeCopyAction(code, credentialName);
-}
-
-ActionExecutor::ActionResult OathActionCoordinator::executeTypeOnly(const QString &code,
+ActionExecutor::ActionResult OathActionCoordinator::executeTypeOnly(const GenerateCodeResult &code,
                                                                      const QString &credentialName)
 {
     qCDebug(OathActionCoordinatorLog) << "OathActionCoordinator: executeTypeOnly"
@@ -312,7 +302,7 @@ bool OathActionCoordinator::executeActionInternal(const QString &deviceId,
     // No touch required - generate code in a worker, because another application may be using the key
     const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(actualDeviceId));
     QtConcurrent::run([lease, credentialName] { return (*lease)->generateCode(credentialName); })
-        .then(this, [this, formattedTitle, actionType, deviceModel = device->deviceModel()](const Result<QString> &code) {
+        .then(this, [this, formattedTitle, actionType, deviceModel = device->deviceModel()](const Result<GenerateCodeResult> &code) {
             if (code.isError()) {
                 qCWarning(OathActionCoordinatorLog) << "OathActionCoordinator: Failed to generate code:" << code.error();
                 m_notificationOrchestrator->showSimpleNotification(i18n("Error"), i18n("Failed to generate code"), 0);

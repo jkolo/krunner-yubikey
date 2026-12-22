@@ -30,47 +30,6 @@ NitrokeyOathSession::~NitrokeyOathSession()
     qCDebug(YubiKeyOathDeviceLog) << "NitrokeyOathSession destroyed for device" << m_deviceId;
 }
 
-Result<QString> NitrokeyOathSession::calculateCode(const QString &name, int period)
-{
-    qCDebug(YubiKeyOathDeviceLog) << "calculateCode() (Nitrokey) for" << name << "on device" << m_deviceId
-                                   << "with period" << period;
-
-    // Create challenge from current time with specified period
-    const QByteArray challenge = OathProtocol::createTotpChallenge(period);
-
-    // Use Nitrokey-specific CALCULATE command with Le byte (CCID Case 4)
-    const QByteArray command = NitrokeySecretsOathProtocol::createCalculateCommand(name, challenge);
-    const QByteArray response = sendApdu(command);
-
-    if (response.isEmpty()) {
-        qCDebug(YubiKeyOathDeviceLog) << "Empty response from CALCULATE";
-        return Result<QString>::error(i18n("Failed to communicate with device"));
-    }
-
-    // Check status word
-    const quint16 sw = OathProtocol::getStatusWord(response);
-
-    // Nitrokey: 0x6982 (SECURITY_STATUS_NOT_SATISFIED) means the OATH application
-    // requires authentication. On Nitrokey both "not authenticated" and "touch
-    // required" share this status word, but touch is already signalled
-    // preemptively by OathDevice::generateCode() from the LIST v1 requiresTouch
-    // flag — so the session treats 0x6982 unambiguously as "password required"
-    // and returns a locale-independent code (matches the YubiKey base path).
-    if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
-        qCDebug(YubiKeyOathDeviceLog) << "Password required for CALCULATE (SW=6982, Nitrokey)";
-        return Result<QString>::error(OathErrorCodes::PASSWORD_REQUIRED);
-    }
-
-    // Parse code
-    const QString code = m_oathProtocol->parseCode(response);
-    if (code.isEmpty()) {
-        return Result<QString>::error(i18n("Failed to parse TOTP code from response"));
-    }
-
-    qCDebug(YubiKeyOathDeviceLog) << "Code generated successfully";
-    return Result<QString>::success(code);
-}
-
 Result<QList<OathCredential>> NitrokeyOathSession::calculateAll()
 {
     qCDebug(YubiKeyOathDeviceLog) << "calculateAll() (Nitrokey) for device" << m_deviceId;

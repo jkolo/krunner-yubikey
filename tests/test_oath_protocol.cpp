@@ -36,8 +36,7 @@ private Q_SLOTS:
     void testHasMoreData();
     void testFormatCode();
     void testFindTlvTag();
-    void testCalculateTotpCounter();
-    void testCreateTotpChallenge();
+    void testCurrentTimeStep();
 
     // Command creation tests
     void testCreateSelectCommand();
@@ -178,36 +177,17 @@ void TestOathProtocol::testFindTlvTag()
     QVERIFY(value.isEmpty());
 }
 
-void TestOathProtocol::testCalculateTotpCounter()
+void TestOathProtocol::testCurrentTimeStep()
 {
-    // Test TOTP counter calculation (30-second period)
-    QByteArray counter = OathProtocol::calculateTotpCounter(30);
+    const qint64 before = QDateTime::currentSecsSinceEpoch();
+    const OathProtocol::TimeStep step = OathProtocol::currentTimeStep(60);
+    const qint64 after = QDateTime::currentSecsSinceEpoch();
 
-    // Counter should be 8 bytes
-    QCOMPARE(counter.length(), 8);
-
-    // Counter should be big-endian
-    // The value should be current_time / 30
-    qint64 currentTime = QDateTime::currentSecsSinceEpoch();
-    qint64 expectedCounter = currentTime / 30;
-
-    // Extract counter from result (big-endian)
-    qint64 actualCounter = 0;
-    for (int i = 0; i < 8; ++i) {
-        actualCounter = (actualCounter << 8) | static_cast<quint8>(counter[i]);
-    }
-
-    QCOMPARE(actualCounter, expectedCounter);
-}
-
-void TestOathProtocol::testCreateTotpChallenge()
-{
-    // createTotpChallenge should be same as calculateTotpCounter
-    QByteArray challenge = OathProtocol::createTotpChallenge(30);
-    QByteArray counter = OathProtocol::calculateTotpCounter(30);
-
-    QCOMPARE(challenge, counter);
-    QCOMPARE(challenge.length(), 8);
+    QVERIFY(step.validUntil > before);
+    QVERIFY(step.validUntil <= after + 60);
+    QCOMPARE(step.validUntil % 60, 0);
+    // The challenge is the number of the time step in 8 bytes, most significant byte first
+    QCOMPARE(step.challenge.toHex(), QByteArray::number(step.validUntil / 60 - 1, 16).rightJustified(16, '0'));
 }
 
 // ========== Command Creation Tests ==========
@@ -255,7 +235,7 @@ void TestOathProtocol::testCreateCalculateCommand()
         challenge.append((char)i);
     }
 
-    QByteArray cmd = OathProtocol::createCalculateCommand(name, challenge);
+    QByteArray cmd = m_protocol->createCalculateCommand(name, challenge);
 
     // Verify header
     QCOMPARE((quint8)cmd[0], OathProtocol::CLA);
@@ -448,11 +428,12 @@ void TestOathProtocol::testParseCalculateAllResponse()
     response.append((char)0x90);
     response.append((char)0x00);
 
-    QList<OathCredential> credentials = m_protocol->parseCalculateAllResponse(response);
+    QList<OathCredential> credentials = m_protocol->parseCalculateAllResponse(response, 1797961380);
 
     QCOMPARE(credentials.size(), 1);
     QCOMPARE(credentials[0].originalName, QString("Google:user@test"));
     QCOMPARE(credentials[0].code, QString("003906"));
+    QCOMPARE(credentials[0].validUntil, 1797961380);
 }
 
 // ========== Edge Cases ==========

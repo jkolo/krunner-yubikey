@@ -156,7 +156,7 @@ QString YKOathProtocol::parseCode(const QByteArray &response) const
     return {};
 }
 
-QList<OathCredential> YKOathProtocol::parseCalculateAllResponse(const QByteArray &response) const
+QList<OathCredential> YKOathProtocol::parseCalculateAllResponse(const QByteArray &response, qint64 validUntil) const
 {
     QList<OathCredential> credentials;
 
@@ -235,26 +235,14 @@ QList<OathCredential> YKOathProtocol::parseCalculateAllResponse(const QByteArray
                         credentials.last().period = hotpPeriod; // Should be 0 for HOTP
                     }
                 } else if (respTag == TAG_TOTP_RESPONSE && respLength >= 5) {
-                    // Parse code
                     quint8 const digits = data[i];
-                    quint32 codeValue = 0;
-                    for (int j = 0; j < 4; ++j) {
-                        codeValue = (codeValue << 8) | static_cast<quint8>(data[i + 1 + j]);
-                    }
+                    credentials.last().digits = static_cast<int>(digits);
+                    credentials.last().type = OathType::TOTP;
 
-                    QString const code = formatCode(data.mid(i, respLength), digits);
-
-                    if (!credentials.isEmpty()) {
-                        credentials.last().code = code;
-                        credentials.last().digits = static_cast<int>(digits);
-                        credentials.last().type = OathType::TOTP;
-
-                        // Calculate validity using actual period extracted from credential name
-                        qint64 const currentTime = QDateTime::currentSecsSinceEpoch();
-                        int const credPeriod = credentials.last().period; // Period extracted from name
-                        qint64 const timeInPeriod = currentTime % credPeriod;
-                        qint64 const validityRemaining = credPeriod - timeInPeriod;
-                        credentials.last().validUntil = currentTime + validityRemaining;
+                    // The key knows no periods and has calculated all codes for the same moment
+                    if (credentials.last().period == DEFAULT_PERIOD) {
+                        credentials.last().code = formatCode(data.mid(i, respLength), digits);
+                        credentials.last().validUntil = validUntil;
                     }
                 }
 

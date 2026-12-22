@@ -264,20 +264,18 @@ Result<void> YkOathSession::selectOathApplication(QByteArray &outChallenge, Vers
     return Result<void>::success();
 }
 
-Result<QString> YkOathSession::calculateCode(const QString &name, int period)
+Result<GenerateCodeResult> YkOathSession::calculateCode(const OathCredential &credential)
 {
-    qCDebug(YubiKeyOathDeviceLog) << "calculateCode() for" << name << "on device" << m_deviceId
-                                   << "with period" << period;
+    qCDebug(YubiKeyOathDeviceLog) << "calculateCode() for" << credential.originalName << "on device" << m_deviceId
+                                   << "with period" << credential.period;
 
-    // Create challenge from current time with specified period
-    const QByteArray challenge = OathProtocol::createTotpChallenge(period);
-
-    const QByteArray command = OathProtocol::createCalculateCommand(name, challenge);
-    const QByteArray response = sendApdu(command);
+    const OathProtocol::TimeStep step = credential.isTotp ? OathProtocol::currentTimeStep(credential.period)
+                                                          : OathProtocol::TimeStep();
+    const QByteArray response = sendApdu(m_oathProtocol->createCalculateCommand(credential.originalName, step.challenge));
 
     if (response.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Empty response from CALCULATE";
-        return Result<QString>::error(i18n("Failed to communicate with YubiKey"));
+        return Result<GenerateCodeResult>::error(i18n("Failed to communicate with device"));
     }
 
     // Check status word
@@ -286,34 +284,31 @@ Result<QString> YkOathSession::calculateCode(const QString &name, int period)
     // Check for touch required
     if (sw == OathProtocol::SW_CONDITIONS_NOT_SATISFIED) {
         qCDebug(YubiKeyOathDeviceLog) << "Touch required (SW=6985)";
-        return Result<QString>::error(i18n("Touch required"));
+        return Result<GenerateCodeResult>::error(i18n("Touch required"));
     }
 
-    // Check for authentication required
+    // Check for authentication required. A Nitrokey also answers this if nobody touched it in time.
     if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCDebug(YubiKeyOathDeviceLog) << "Password required for CALCULATE (SW=6982)";
-        return Result<QString>::error(OathErrorCodes::PASSWORD_REQUIRED);
+        return Result<GenerateCodeResult>::error(OathErrorCodes::PASSWORD_REQUIRED);
     }
 
     // Parse code
     const QString code = m_oathProtocol->parseCode(response);
     if (code.isEmpty()) {
-        return Result<QString>::error(i18n("Failed to parse TOTP code from response"));
+        return Result<GenerateCodeResult>::error(i18n("Failed to parse TOTP code from response"));
     }
 
     qCDebug(YubiKeyOathDeviceLog) << "Code generated successfully";
-    return Result<QString>::success(code);
+    return Result<GenerateCodeResult>::success({.code = code, .validUntil = step.validUntil});
 }
 
 Result<QList<OathCredential>> YkOathSession::calculateAll()
 {
     qCDebug(YubiKeyOathDeviceLog) << "calculateAll() for device" << m_deviceId;
 
-    // Create challenge from current time
-    const QByteArray challenge = OathProtocol::createTotpChallenge();
-
-    const QByteArray command = OathProtocol::createCalculateAllCommand(challenge);
-    const QByteArray response = sendApdu(command);
+    const OathProtocol::TimeStep step = OathProtocol::currentTimeStep(OathProtocol::DEFAULT_PERIOD);
+    const QByteArray response = sendApdu(OathProtocol::createCalculateAllCommand(step.challenge));
 
     if (response.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Empty response from CALCULATE ALL";
@@ -336,7 +331,7 @@ Result<QList<OathCredential>> YkOathSession::calculateAll()
     }
 
     // Parse response
-    QList<OathCredential> credentials = m_oathProtocol->parseCalculateAllResponse(response);
+    QList<OathCredential> credentials = m_oathProtocol->parseCalculateAllResponse(response, step.validUntil);
 
     // Set device ID for all credentials
     for (auto &cred : credentials) {

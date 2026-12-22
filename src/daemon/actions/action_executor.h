@@ -7,6 +7,7 @@
 
 #include <QObject>
 #include <QString>
+#include "types/yubikey_value_types.h"
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -99,7 +100,7 @@ public:
      * (e.g., Portal permission denied, input method unavailable), automatically
      * falls back to clipboard copy.
      *
-     * @param code TOTP code to type (typically 6-8 digits)
+     * @param code Code to type
      * @param credentialName Credential name for notification messages
      *
      * @return ActionResult::Success - Code typed or copied (fallback) successfully
@@ -111,15 +112,15 @@ public:
      * @par Thread Safety
      * Must be called from main/UI thread.
      */
-    ActionResult executeTypeAction(const QString &code, const QString &credentialName);
+    ActionResult executeTypeAction(const Shared::GenerateCodeResult &code, const QString &credentialName);
 
     /**
      * @brief Executes copy action (clipboard only, no fallback)
      *
-     * Copies TOTP code to system clipboard. No fallback mechanism - if
-     * clipboard access fails, operation fails.
+     * Copies the code to the system clipboard, and removes it from there some time after it has expired.
+     * No fallback mechanism - if clipboard access fails, operation fails.
      *
-     * @param code TOTP code to copy
+     * @param code Code to copy
      * @param credentialName Credential name (currently unused, for future notifications)
      *
      * @return ActionResult::Success - Code copied to clipboard
@@ -128,7 +129,7 @@ public:
      * @par Thread Safety
      * Must be called from main/UI thread.
      */
-    ActionResult executeCopyAction(const QString &code, const QString &credentialName);
+    ActionResult executeCopyAction(const Shared::GenerateCodeResult &code, const QString &credentialName);
 
 Q_SIGNALS:
     /**

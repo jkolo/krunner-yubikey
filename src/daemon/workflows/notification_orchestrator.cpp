@@ -59,17 +59,17 @@ void NotificationOrchestrator::closeTimedNotification(TimedNotificationState &st
     state.timer->stop();
 }
 
-void NotificationOrchestrator::showCodeNotification(const QString &code,
+void NotificationOrchestrator::showCodeNotification(const GenerateCodeResult &code,
                                                     const QString &credentialName,
-                                                    int expirationSeconds,
                                                     const DeviceModel& deviceModel)
 {
     if (!m_config->showNotifications() || !m_notificationManager || !m_notificationManager->isAvailable()) {
         return;
     }
 
+    const int totalSeconds = NotificationHelper::calculateNotificationDuration(m_config, code.validUntil);
     qCDebug(NotificationOrchestratorLog) << "Showing code notification for:" << credentialName
-             << "expiration:" << expirationSeconds << "seconds"
+             << "for" << totalSeconds << "seconds"
              << "brand:" << brandName(deviceModel.brand)
              << "model:" << deviceModel.modelString;
 
@@ -77,15 +77,12 @@ void NotificationOrchestrator::showCodeNotification(const QString &code,
     const QString iconName = YubiKeyIconResolver::getIconName(deviceModel);
 
     // Store state for updates
-    m_code.expirationTime = QDateTime::currentDateTime().addSecs(expirationSeconds);
+    m_code.expirationTime = QDateTime::currentDateTime().addSecs(totalSeconds);
     m_code.iconName = iconName;
-    m_codeTotalSeconds = expirationSeconds;
+    m_codeTotalSeconds = totalSeconds;
     m_currentCredentialName = credentialName;
     m_currentCode = code;
     m_codeDeviceModel = deviceModel;
-
-    // Format notification body: "CODE (copied) • expires in XXs"
-    QString const body = i18n("%1 (copied) • expires in %2s", code, expirationSeconds);
 
     // Prepare hints: critical urgency (bypasses DND), progress bar, device icon
     QVariantMap const hints = NotificationUtils::createNotificationHints(
@@ -100,7 +97,7 @@ void NotificationOrchestrator::showCodeNotification(const QString &code,
         m_code.id, // replaces_id
         iconName, // Device-specific icon (also in image-path hint for compatibility)
         credentialName,
-        body,
+        codeNotificationBody(),
         QStringList(), // No actions
         hints,
         0 // no timeout - we manage closing manually
@@ -434,15 +431,25 @@ void NotificationOrchestrator::updateNotificationWithProgress(
 
 void NotificationOrchestrator::updateCodeNotification()
 {
-    // Use helper with custom body formatter
     updateNotificationWithProgress(
         m_code,
         m_codeTotalSeconds,
         m_currentCredentialName,
-        [this](int remainingSeconds) {
-            return i18n("%1 (copied) • expires in %2s", m_currentCode, remainingSeconds);
-        }
+        [this](int /*remainingSeconds of the notification*/) { return codeNotificationBody(); }
     );
+}
+
+QString NotificationOrchestrator::codeNotificationBody() const
+{
+    if (m_currentCode.validUntil == 0) {
+        return i18nc("%1 is a one-time code", "%1 (copied)", m_currentCode.code);
+    }
+
+    const qint64 validity = m_currentCode.validUntil - QDateTime::currentSecsSinceEpoch();
+    if (validity <= 0) {
+        return i18nc("%1 is a one-time code", "%1 (copied) • expired", m_currentCode.code);
+    }
+    return i18n("%1 (copied) • expires in %2s", m_currentCode.code, validity);
 }
 
 void NotificationOrchestrator::updateTouchNotification()

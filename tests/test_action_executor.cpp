@@ -9,7 +9,10 @@
 #include "mocks/mock_notification_orchestrator.h"
 #include "mocks/mock_dbus_notification_manager.h"
 #include "mocks/mock_configuration_provider.h"
+#include <QDateTime>
 #include <QTest>
+
+#include <optional>
 
 using namespace YubiKeyOath::Daemon;
 using YubiKeyOath::Shared::MockConfigurationProvider;
@@ -31,6 +34,8 @@ private Q_SLOTS:
     // Copy action tests
     void testExecuteCopyAction_Success();
     void testExecuteCopyAction_Failure();
+    void testTimeInClipboard_data();
+    void testTimeInClipboard();
 
     // Type action tests
     void testExecuteTypeAction_Success();
@@ -94,7 +99,7 @@ void TestActionExecutor::testExecuteCopyAction_Success()
 {
     m_clipboard->setShouldSucceed(true);
 
-    auto result = m_executor->executeCopyAction(QStringLiteral("123456"), QStringLiteral("Google"));
+    auto result = m_executor->executeCopyAction({.code = QStringLiteral("123456")}, QStringLiteral("Google"));
 
     QCOMPARE(result, ActionExecutor::ActionResult::Success);
     QCOMPARE(m_clipboard->lastCopiedText(), QStringLiteral("123456"));
@@ -105,7 +110,7 @@ void TestActionExecutor::testExecuteCopyAction_Failure()
 {
     m_clipboard->setShouldSucceed(false);
 
-    auto result = m_executor->executeCopyAction(QStringLiteral("654321"), QStringLiteral("GitHub"));
+    auto result = m_executor->executeCopyAction({.code = QStringLiteral("654321")}, QStringLiteral("GitHub"));
 
     QCOMPARE(result, ActionExecutor::ActionResult::Failed);
 
@@ -114,13 +119,42 @@ void TestActionExecutor::testExecuteCopyAction_Failure()
     // (would need to connect to signal or test at higher level)
 }
 
+void TestActionExecutor::testTimeInClipboard_data()
+{
+    QTest::addColumn<std::optional<int>>("validity"); // seconds, none for HOTP
+    QTest::addColumn<int>("extraTime");
+    QTest::addColumn<int>("time");
+
+    QTest::newRow("TOTP") << std::optional(20) << 15 << 35;
+    QTest::newRow("TOTP, expired while the key waited for a touch") << std::optional(-5) << 15 << 15;
+    QTest::newRow("TOTP with a very long period") << std::optional(1000000) << 15 << 300;
+    QTest::newRow("HOTP") << std::optional<int>() << 15 << 15;
+    QTest::newRow("HOTP without extra time") << std::optional<int>() << 0 << 10;
+}
+
+void TestActionExecutor::testTimeInClipboard()
+{
+    QFETCH(const std::optional<int>, validity);
+    QFETCH(const int, extraTime);
+    QFETCH(const int, time);
+    m_config->setNotificationExtraTime(extraTime);
+    const qint64 validUntil = validity ? QDateTime::currentSecsSinceEpoch() + *validity : 0;
+
+    const auto result = m_executor->executeCopyAction({.code = QStringLiteral("123456"), .validUntil = validUntil},
+                                                      QStringLiteral("Google"));
+
+    QCOMPARE(result, ActionExecutor::ActionResult::Success);
+    QCOMPARE_LE(m_clipboard->lastClearAfterSeconds(), time);
+    QCOMPARE_GE(m_clipboard->lastClearAfterSeconds(), time - 1); // the next second can begin in between
+}
+
 // ========== Type Action Tests ==========
 
 void TestActionExecutor::testExecuteTypeAction_Success()
 {
     m_textInput->setTypeTextResult(true);
 
-    auto result = m_executor->executeTypeAction(QStringLiteral("987654"), QStringLiteral("Amazon"));
+    auto result = m_executor->executeTypeAction({.code = QStringLiteral("987654")}, QStringLiteral("Amazon"));
 
     QCOMPARE(result, ActionExecutor::ActionResult::Success);
     QCOMPARE(m_textInput->lastTypedText(), QStringLiteral("987654"));
@@ -139,7 +173,7 @@ void TestActionExecutor::testExecuteTypeAction_FallbackToClipboard()
 
     m_clipboard->setShouldSucceed(true);
 
-    auto result = m_executor->executeTypeAction(QStringLiteral("111222"), QStringLiteral("Facebook"));
+    auto result = m_executor->executeTypeAction({.code = QStringLiteral("111222")}, QStringLiteral("Facebook"));
 
     // Fallback still returns Failed (even though clipboard succeeded)
     QCOMPARE(result, ActionExecutor::ActionResult::Failed);
@@ -155,7 +189,7 @@ void TestActionExecutor::testExecuteTypeAction_WaitingForPermission()
     m_textInput->setTypeTextResult(false);
     m_textInput->setWaitingForPermission(true);
 
-    auto result = m_executor->executeTypeAction(QStringLiteral("333444"), QStringLiteral("Dropbox"));
+    auto result = m_executor->executeTypeAction({.code = QStringLiteral("333444")}, QStringLiteral("Dropbox"));
 
     QCOMPARE(result, ActionExecutor::ActionResult::WaitingForPermission);
 
@@ -172,7 +206,7 @@ void TestActionExecutor::testExecuteTypeAction_BothFailed()
 
     m_clipboard->setShouldSucceed(false);
 
-    auto result = m_executor->executeTypeAction(QStringLiteral("555666"), QStringLiteral("Twitter"));
+    auto result = m_executor->executeTypeAction({.code = QStringLiteral("555666")}, QStringLiteral("Twitter"));
 
     // Should return Failed when both methods fail
     QCOMPARE(result, ActionExecutor::ActionResult::Failed);

@@ -53,7 +53,7 @@ public:
     /**
      * @brief Parses CALCULATE ALL response (YubiKey NAME+RESPONSE format)
      */
-    QList<OathCredential> parseCalculateAllResponse(const QByteArray &response) const override;
+    QList<OathCredential> parseCalculateAllResponse(const QByteArray &response, qint64 validUntil) const override;
 
     /**
      * @brief Parses SELECT response (YubiKey - no TAG_SERIAL_NUMBER)

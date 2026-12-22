@@ -168,7 +168,7 @@ SecureMemory::SecureString OathDevice::password() const
 // OATH Operations - Common implementations using polymorphic m_session
 // =============================================================================
 
-Result<QString> OathDevice::generateCode(const QString& name)
+Result<GenerateCodeResult> OathDevice::generateCode(const QString& name)
 {
     qCDebug(YubiKeyOathDeviceLog) << "generateCode() for" << name << "on device" << m_deviceId;
 
@@ -182,7 +182,7 @@ Result<QString> OathDevice::generateCode(const QString& name)
         qCWarning(YubiKeyOathDeviceLog) << "Credential" << name << "not found in cache"
                                         << "(cache size:" << knownCredentials.size() << ")"
                                         << "- cannot generate code safely";
-        return Result<QString>::error(OathErrorCodes::CREDENTIAL_NOT_FOUND);
+        return Result<GenerateCodeResult>::error(OathErrorCodes::CREDENTIAL_NOT_FOUND);
     }
 
     // Begin PC/SC transaction
@@ -193,7 +193,7 @@ Result<QString> OathDevice::generateCode(const QString& name)
     const CardTransaction transaction(m_cardHandle, m_session.get(), skipSelect);
     if (!transaction.isValid()) {
         qCWarning(YubiKeyOathDeviceLog) << "Transaction failed:" << transaction.errorMessage();
-        return Result<QString>::error(transaction.errorMessage());
+        return Result<GenerateCodeResult>::error(transaction.errorMessage());
     }
 
     // Authenticate if password required
@@ -202,7 +202,7 @@ Result<QString> OathDevice::generateCode(const QString& name)
         const auto authResult = m_session->authenticate(password, m_deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication failed:" << authResult.error();
-            return Result<QString>::error(i18n("Authentication failed"));
+            return Result<GenerateCodeResult>::error(i18n("Authentication failed"));
         }
     }
 
@@ -213,10 +213,7 @@ Result<QString> OathDevice::generateCode(const QString& name)
         Q_EMIT touchRequired();
     }
 
-    // Calculate code (session no longer does its own transaction/SELECT/auth)
-    auto result = m_session->calculateCode(name, credential->period);
-
-    return result;
+    return m_session->calculateCode(*credential);
 }
 
 Result<void> OathDevice::authenticateWithPassword(const QString& password)

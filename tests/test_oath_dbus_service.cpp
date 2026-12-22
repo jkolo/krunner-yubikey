@@ -13,9 +13,11 @@
 #include <QDBusPendingCall>
 #include <QScopeGuard>
 #include <QSemaphore>
+#include <QSignalSpy>
 #include <QTest>
 #include <QThread>
 #include <QWidget>
+#include <QtEndian>
 
 #include <algorithm>
 #include <memory>
@@ -23,8 +25,10 @@
 
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath_dbus_service.h"
+#include "daemon/services/credential_service.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
+#include "daemon/utils/credential_id_encoder.h"
 #include "helpers/private_session.h"
 #include "mocks/virtual_pcsc.h"
 #include "mocks/virtual_yubikey.h"
@@ -41,20 +45,6 @@ const QString DEVICE = QStringLiteral("pl.jkolo.yubikey.oath.Device");
 const QString DEVICE_SESSION = QStringLiteral("pl.jkolo.yubikey.oath.DeviceSession");
 const QString CREDENTIAL = QStringLiteral("pl.jkolo.yubikey.oath.Credential");
 const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
-
-/// Its code is always 123456
-class KeyWithCode : public VirtualYubiKey
-{
-public:
-    using VirtualYubiKey::VirtualYubiKey;
-
-protected:
-    QByteArray execute(const Command &command) override
-    {
-        const QByteArray answer = VirtualYubiKey::execute(command);
-        return command.instruction == 0xA2 ? QByteArray::fromHex("7605060001e2409000") : answer;
-    }
-};
 
 } // namespace
 
@@ -79,6 +69,7 @@ private Q_SLOTS:
     void init()
     {
         VirtualPcsc::reset();
+        QApplication::clipboard()->clear();
         m_daemon = std::make_unique<OathDBusService>();
     }
 
@@ -184,23 +175,75 @@ private Q_SLOTS:
         });
         m_daemon.reset();
         m_daemon = std::make_unique<OathDBusService>();
-        connectKey();
+        connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
         OathDatabase database;
         QVERIFY(database.initialize());
         QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
         VirtualPcsc::unplug(READER);
         QTRY_VERIFY(!device());
-        QApplication::clipboard()->clear();
 
         const QDBusPendingCall reply = QDBusConnection("client").asyncCall(message(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {}));
         QTRY_VERIFY(reply.isFinished());
         QVERIFY2(!reply.isError(), qPrintable(reply.error().message()));
         VirtualPcsc::plugIn(READER, m_key);
 
-        QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("123456"));
+        QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("755224"));
+    }
+
+    /// The key counts these codes itself, so none of them may get lost or be copied twice
+    void testCopiesHotpCodes()
+    {
+        connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
+
+        for (const QString &code : {QStringLiteral("755224"), QStringLiteral("287082")}) {  // RFC 4226, appendix D
+            call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
+            QTRY_COMPARE(QApplication::clipboard()->text(), code);
+        }
+    }
+
+    /// After a change of the accounts, the daemon uses the codes that it has got from the key along with their list
+    void testCopiesCodeForOtherPeriod()
+    {
+        // This period began in 2017 and ends in 2065, so nothing makes the daemon ask for a newer code
+        const QString name = QStringLiteral("1500000000/GitHub:user");
+        connectKey({{.name = name.toUtf8()}, {.name = "old"}});
+        call(credentialPath(QStringLiteral("old")), CREDENTIAL, "Delete", {});
+        QTRY_VERIFY(!hasObject(QStringLiteral("old")));
+
+        call(credentialPath(name), CREDENTIAL, "CopyToClipboard", {});
+
+        QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));  // RFC 4226, appendix D: count 1
+    }
+
+    /// A key can wait for a touch much longer than a code is valid
+    void testCodeIsAsOldAsTheQuestion()
+    {
+        const QString name = QStringLiteral("2/GitHub:user");
+        connectKey({{.name = name.toUtf8(), .touch = true}});
+        m_key->setTouch([] {
+            QThread::msleep(2500);
+            return true;
+        });
+        const QSignalSpy generated(service()->getCredentialService(), &CredentialService::codeGenerated);
+
+        call(credentialPath(name), CREDENTIAL, "GenerateCode", {});
+
+        QTRY_COMPARE(generated.count(), 1);
+        const qint64 step = qFromBigEndian<qint64>(m_key->commands(0xA2).constLast().last(8).constData());
+        QCOMPARE(generated.first().at(3).toLongLong(), (step + 1) * 2);
     }
 
 private:
+    static QString credentialPath(const QString &name)
+    {
+        return DEVICE_PATH + QStringLiteral("/credentials/") + CredentialIdEncoder::encode(name);
+    }
+
+    static bool hasObject(const QString &credentialName)
+    {
+        return QDBusConnection::sessionBus().objectRegisteredAt(credentialPath(credentialName));
+    }
+
     static QDBusMessage message(const QString &path, const QString &interface, const QString &method,
                                 const QVariantList &arguments)
     {
@@ -214,18 +257,21 @@ private:
         QDBusConnection("client").asyncCall(message(path, interface, method, arguments));
     }
 
-    void connectKey()
+    void connectKey(const QList<VirtualAccount> &accounts = {{.name = "GitHub:user"}})
     {
-        m_key = std::make_shared<KeyWithCode>(KEY_ID);
-        m_key->addAccount({.name = "GitHub:user"});
+        m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        for (const VirtualAccount &account : accounts) {
+            m_key->addAccount(account);
+        }
         VirtualPcsc::plugIn(READER, m_key);
 
         // The daemon has created the object for the credential when it knows what is on the key
-        QTRY_VERIFY(device() && QDBusConnection::sessionBus().objectRegisteredAt(CREDENTIAL_PATH));
+        QTRY_VERIFY(device() && hasObject(QString::fromUtf8(accounts.constLast().name)));
         QTRY_COMPARE(device()->state(), DeviceState::Ready);
     }
 
-    [[nodiscard]] OathDevice *device() const { return m_daemon->findChild<OathService *>()->getDevice(KEY_ID); }
+    [[nodiscard]] OathService *service() const { return m_daemon->findChild<OathService *>(); }
+    [[nodiscard]] OathDevice *device() const { return service()->getDevice(KEY_ID); }
 
     PrivateSession m_session;
     std::shared_ptr<VirtualYubiKey> m_key;

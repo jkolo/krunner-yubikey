@@ -100,7 +100,7 @@ void CredentialService::seedCacheFromCredentials(const QString &deviceId)
         }
 
         const QString key = cacheKey(deviceId, cred.originalName);
-        m_codeCache[key] = {.code = cred.code, .validUntil = cred.validUntil, .period = cred.period};
+        m_codeCache[key] = {.code = cred.code, .validUntil = cred.validUntil};
         seeded++;
     }
 
@@ -215,39 +215,15 @@ GenerateCodeResult CredentialService::generateCode(const QString &deviceId,
     const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        return {.code = QString(), .validUntil = 0};
+        return {};
     }
 
-    // Generate code directly on device
-    auto result = device->generateCode(credentialName);
-
+    const Result<GenerateCodeResult> result = device->generateCode(credentialName);
     if (result.isError()) {
         qCWarning(OathDaemonLog) << "CredentialService: Failed to generate code:" << result.error();
-        return {.code = QString(), .validUntil = 0};
+        return {};
     }
-
-    const QString code = result.value();
-
-    // Get credential to find its period
-    int period = 30; // Default period
-    auto credentials = device->credentials();
-    for (const auto &cred : credentials) {
-        if (cred.originalName == credentialName) {
-            period = cred.period;
-            qCDebug(OathDaemonLog) << "CredentialService: Found credential period:" << period;
-            break;
-        }
-    }
-
-    // Calculate validUntil using actual period
-    qint64 const currentTime = QDateTime::currentSecsSinceEpoch();
-    qint64 const timeInPeriod = currentTime % period;
-    qint64 const validityRemaining = period - timeInPeriod;
-    const qint64 validUntil = currentTime + validityRemaining;
-
-    qCDebug(OathDaemonLog) << "CredentialService: Generated code, period:" << period
-                              << "valid until:" << validUntil;
-    return {.code = code, .validUntil = validUntil};
+    return result.value();
 }
 
 bool CredentialService::needsInteractiveMode(const QString &deviceId,
@@ -427,11 +403,11 @@ void CredentialService::generateCodeAsync(const QString &deviceId, const QString
     if (const auto it = m_codeCache.constFind(key); it != m_codeCache.constEnd()) {
         const qint64 currentTime = QDateTime::currentSecsSinceEpoch();
         const qint64 remaining = it->validUntil - currentTime;
-        const qint64 minRemaining = it->period / 2;
+        constexpr qint64 MIN_REMAINING = 15;  // seconds in which the user can still use the code
 
-        if (remaining > minRemaining) {
+        if (remaining > MIN_REMAINING) {
             qCDebug(OathDaemonLog) << "CredentialService: Cache hit for" << credentialName
-                                      << "- remaining:" << remaining << "s (min:" << minRemaining << "s)";
+                                      << "- remaining:" << remaining << "s";
             // Emit via queued invocation to maintain async contract
             QMetaObject::invokeMethod(this, [this, deviceId, credentialName, code = it->code, validUntil = it->validUntil]() {
                 Q_EMIT codeGenerated(deviceId, credentialName, code, validUntil, QString());
@@ -471,46 +447,23 @@ void CredentialService::generateCodeAsync(const QString &deviceId, const QString
         qCDebug(OathDaemonLog) << "CredentialService: [Worker] Generating code for:" << credentialName;
 
         // PC/SC operation (100-500ms, or longer if touch required)
-        auto result = device->generateCode(credentialName);
-
-        // Get credential to find its period
-        int period = 30; // Default period
-        auto credentials = device->credentials();
-        for (const auto &cred : credentials) {
-            if (cred.originalName == credentialName) {
-                period = cred.period;
-                break;
-            }
-        }
-
-        // Calculate validUntil
-        qint64 validUntil = 0;
-        QString code;
-        QString error;
-
-        if (result.isSuccess()) {
-            code = result.value();
-            qint64 const currentTime = QDateTime::currentSecsSinceEpoch();
-            qint64 const timeInPeriod = currentTime % period;
-            qint64 const validityRemaining = period - timeInPeriod;
-            validUntil = currentTime + validityRemaining;
-            qCDebug(OathDaemonLog) << "CredentialService: [Worker] Code generated, valid until:" << validUntil;
-        } else {
-            error = result.error();
-            qCWarning(OathDaemonLog) << "CredentialService: [Worker] Failed to generate code:" << error;
+        const Result<GenerateCodeResult> result = device->generateCode(credentialName);
+        if (result.isError()) {
+            qCWarning(OathDaemonLog) << "CredentialService: [Worker] Failed to generate code:" << result.error();
         }
 
         // Emit result on main thread and update cache
-        QMetaObject::invokeMethod(this, [this, deviceId, credentialName, code, validUntil, error, key, period]() {
+        QMetaObject::invokeMethod(this, [this, deviceId, credentialName, result, key]() {
             // Remove from pending set
             m_pendingGenerations.remove(key);
 
-            // Cache successful TOTP results
-            if (error.isEmpty() && !code.isEmpty() && validUntil > 0) {
-                m_codeCache[key] = {.code = code, .validUntil = validUntil, .period = period};
+            // A HOTP code can be used only once
+            const GenerateCodeResult generated = result.valueOr({});
+            if (generated.validUntil > 0) {
+                m_codeCache[key] = generated;
             }
 
-            Q_EMIT codeGenerated(deviceId, credentialName, code, validUntil, error);
+            Q_EMIT codeGenerated(deviceId, credentialName, generated.code, generated.validUntil, result.error());
         }, Qt::QueuedConnection);
     });
 }

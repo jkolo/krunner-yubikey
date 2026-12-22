@@ -19,7 +19,6 @@
 #include <KLocalizedString>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrent>
-#include <QFutureWatcher>
 #include <memory>
 #include <QDebug>
 
@@ -115,35 +114,22 @@ void TouchWorkflowCoordinator::startTouchWorkflow(const QString &credentialName,
         onCodeGenerationFailed(credentialName, i18n("Failed to generate code"));
         return;
     }
-    OathDevice *dev = lease->get();
-
-    auto *watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, credentialName]() {
-        QString const code = watcher->result();
-        if (!code.isEmpty()) {
-            onCodeGenerated(credentialName, code);
-        } else {
-            onCodeGenerationFailed(credentialName, i18n("Failed to generate code"));
-        }
-        watcher->deleteLater();
-    });
 
     // The lease (captured by value) keeps the device alive for the whole worker.
-    QFuture<QString> const future = QtConcurrent::run([lease, dev, credentialName]() -> QString {
-        auto result = dev->generateCode(credentialName);
-        if (result.isSuccess()) {
-            return result.value();
-        }
-        qCWarning(TouchWorkflowCoordinatorLog) << "Code generation failed:" << result.error();
-        return {};
-    });
-    watcher->setFuture(future);
+    QtConcurrent::run([lease, credentialName] { return (*lease)->generateCode(credentialName); })
+        .then(this, [this, credentialName](const Result<GenerateCodeResult> &code) {
+            if (code.isError()) {
+                qCWarning(TouchWorkflowCoordinatorLog) << "Code generation failed:" << code.error();
+                onCodeGenerationFailed(credentialName, i18n("Failed to generate code"));
+                return;
+            }
+            onCodeGenerated(credentialName, code.value());
+        });
 }
 
-void TouchWorkflowCoordinator::onCodeGenerated(const QString &credentialName, const QString &code)
+void TouchWorkflowCoordinator::onCodeGenerated(const QString &credentialName, const GenerateCodeResult &code)
 {
-    qCDebug(TouchWorkflowCoordinatorLog) << "onCodeGenerated() called for:" << credentialName
-             << "code length:" << code.length();
+    qCDebug(TouchWorkflowCoordinatorLog) << "onCodeGenerated() called for:" << credentialName;
 
     // Verify this is for the credential we're waiting for
     QString const waitingFor = m_touchHandler->waitingCredential();

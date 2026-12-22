@@ -22,33 +22,9 @@ QByteArray NitrokeySecretsOathProtocol::createSendRemainingCommand() const
     return QByteArray::fromHex("00c0000000");
 }
 
-QByteArray NitrokeySecretsOathProtocol::createCalculateCommand(const QString &name, const QByteArray &challenge)
+QByteArray NitrokeySecretsOathProtocol::createCalculateCommand(const QString &name, const QByteArray &challenge) const
 {
-    QByteArray command;
-    command.append(static_cast<char>(CLA));           // CLA = 0x00
-    command.append(static_cast<char>(INS_CALCULATE)); // INS = 0xA2
-    command.append(static_cast<char>(0x00));                       // P1
-    command.append(static_cast<char>(0x01));                       // P2 = Request response
-
-    // Data length: tag + length_byte + data for both NAME and CHALLENGE
-    QByteArray const nameBytes = name.toUtf8();
-    int const dataLen = static_cast<int>(1 + 1 + nameBytes.length() + 1 + 1 + challenge.length());
-    command.append(static_cast<char>(dataLen)); // Lc
-
-    // NAME tag + length + data
-    command.append(static_cast<char>(TAG_NAME));
-    command.append(static_cast<char>(nameBytes.length()));
-    command.append(nameBytes);
-
-    // CHALLENGE tag + length + data
-    command.append(static_cast<char>(TAG_CHALLENGE));
-    command.append(static_cast<char>(challenge.length()));
-    command.append(challenge);
-
-    // Le byte = 0x00 (expect maximum response - CCID Case 4 requirement)
-    command.append(static_cast<char>(0x00));
-
-    return command;
+    return OathProtocol::createCalculateCommand(name, challenge) + '\0';
 }
 
 // =============================================================================
@@ -121,12 +97,13 @@ QString NitrokeySecretsOathProtocol::parseCode(const QByteArray &response) const
     return {};
 }
 
-QList<OathCredential> NitrokeySecretsOathProtocol::parseCalculateAllResponse(const QByteArray &response) const
+QList<OathCredential> NitrokeySecretsOathProtocol::parseCalculateAllResponse(const QByteArray &response, qint64 validUntil) const
 {
     // Nitrokey 3 may not support CALCULATE_ALL (returns 0x6D00)
     // NitrokeyOathSession should use LIST v1 strategy instead
     // This method exists for compatibility but may not be called
-    (void)response;  // Suppress unused parameter warning
+    Q_UNUSED(response)
+    Q_UNUSED(validUntil)
 
     qCWarning(YubiKeyOathDeviceLog) << "Nitrokey parseCalculateAllResponse called - CALCULATE_ALL may not be supported";
     qCWarning(YubiKeyOathDeviceLog) << "Consider using LIST v1 strategy (createListCommandV1 + parseCredentialListV1)";

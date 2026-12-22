@@ -45,6 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while the device list was read. "Forget" now also removes a password that is being saved at that moment.
 - **Stored device password not found** after KWallet had closed the wallet, until the daemon was restarted.
 - **`AddCredential` returned a path that did not exist** for the new credential's D-Bus object.
+- **Daemon crash on accounts that count their codes** (HOTP), as soon as a code was needed. Their codes do not
+  expire, so the notification no longer counts down for them.
+- **Wrong codes for accounts with a period other than 30 seconds** on a YubiKey, after an account had been
+  deleted, or added in the dialog.
+- **Expired code shown as a fresh one** if the key had waited long for a touch. The validity now starts when the
+  key is asked, and the notification tells when the code has expired. It used to count the extra time for which
+  it stays on the screen, too.
 - **No accounts shown for a Nitrokey that holds about ten or more** — the daemon asked for the second part of
   a long list with a command that only YubiKeys know.
 - **Saved passwords on a Nitrokey shown as accounts**, although they never give a code.

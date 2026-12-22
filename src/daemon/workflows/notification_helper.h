@@ -27,16 +27,12 @@ namespace NotificationHelper
 {
 
 /**
- * @brief Calculate total notification duration
- *
- * Combines code validity period with user-configured extra time.
- *
+ * @brief Tells how long a code stays in its notification and in the clipboard
  * @param config Configuration provider for notificationExtraTime
- * @return Total duration in seconds
- *
- * @note Thread-safe
+ * @param validUntil Unix time when the code expires, 0 if it does not
+ * @return Seconds: the rest of the validity and the extra time, but at least 10 and at most 300
  */
-int calculateNotificationDuration(const ConfigurationProvider *config);
+int calculateNotificationDuration(const ConfigurationProvider *config, qint64 validUntil);
 
 /**
  * @brief Progress information for countdown timers

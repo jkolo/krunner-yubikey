@@ -203,7 +203,7 @@ public:
     QVariantMap getManagedObjectData() const;
 
 private:
-    using CodeResultCallback = std::function<void(const QString &code, qint64 validUntil, const QString &error)>;
+    using CodeResultCallback = std::function<void(const Shared::GenerateCodeResult &code, const QString &error)>;
 
     /**
      * @brief Common async pattern for code generation methods

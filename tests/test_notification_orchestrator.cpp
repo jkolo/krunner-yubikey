@@ -84,23 +84,50 @@ private Q_SLOTS:
     {
         const QString code = QStringLiteral("123456");
         const QString credential = QStringLiteral("Google:user@example.com");
-        const int expiration = 30;
 
-        m_orchestrator->showCodeNotification(code, credential, expiration, DeviceModel{});
+        m_orchestrator->showCodeNotification({.code = code, .validUntil = inSeconds(20)}, credential, DeviceModel{});
 
         // Verify notification was shown
         QCOMPARE(m_mockNotificationManager->showCallCount(), 1);
         QCOMPARE(m_mockNotificationManager->lastTitle(), credential);
         QVERIFY(m_mockNotificationManager->lastBody().contains(code));
-        QVERIFY(m_mockNotificationManager->lastBody().contains(QStringLiteral("30s")));
+    }
+
+    /// The notification stays longer than the code is valid, but must not add this time to the validity
+    void testShowCodeNotification_TellsValidity()
+    {
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("123456"), .validUntil = inSeconds(20)},
+                                            QStringLiteral("Test"), DeviceModel{});
+
+        const QString body = m_mockNotificationManager->lastBody();
+        QVERIFY2(body == QStringLiteral("123456 (copied) • expires in 20s")
+                     || body == QStringLiteral("123456 (copied) • expires in 19s"), qPrintable(body));
+    }
+
+    void testShowCodeNotification_TellsWhenCodeExpires()
+    {
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("123456"), .validUntil = inSeconds(1)},
+                                            QStringLiteral("Test"), DeviceModel{});
+
+        QTRY_COMPARE_WITH_TIMEOUT(m_mockNotificationManager->lastBody(), QStringLiteral("123456 (copied) • expired"), 3000);
+        QCOMPARE(m_mockNotificationManager->closeCallCount(), 0);
+    }
+
+    void testShowCodeNotification_HotpDoesNotExpire()
+    {
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("123456")}, QStringLiteral("Test"), DeviceModel{});
+
+        QCOMPARE(m_mockNotificationManager->lastBody(), QStringLiteral("123456 (copied)"));
+        QTRY_COMPARE_WITH_TIMEOUT(m_mockNotificationManager->updateCallCount(), 1, 3000);
+        QCOMPARE(m_mockNotificationManager->lastBody(), QStringLiteral("123456 (copied)"));
     }
 
     void testShowCodeNotification_WhenNotificationsDisabled_DoesNotShow()
     {
         m_mockConfig->setShowNotifications(false);
 
-        m_orchestrator->showCodeNotification(QStringLiteral("123456"),
-                                            QStringLiteral("Test"), 30, DeviceModel{});
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("123456"), .validUntil = inSeconds(30)},
+                                            QStringLiteral("Test"), DeviceModel{});
 
         QCOMPARE(m_mockNotificationManager->showCallCount(), 0);
     }
@@ -109,16 +136,16 @@ private Q_SLOTS:
     {
         m_mockNotificationManager->setAvailable(false);
 
-        m_orchestrator->showCodeNotification(QStringLiteral("123456"),
-                                            QStringLiteral("Test"), 30, DeviceModel{});
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("123456"), .validUntil = inSeconds(30)},
+                                            QStringLiteral("Test"), DeviceModel{});
 
         QCOMPARE(m_mockNotificationManager->showCallCount(), 0);
     }
 
     void testShowCodeNotification_StartsTimer()
     {
-        m_orchestrator->showCodeNotification(QStringLiteral("123456"),
-                                            QStringLiteral("Test"), 30, DeviceModel{});
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("123456"), .validUntil = inSeconds(30)},
+                                            QStringLiteral("Test"), DeviceModel{});
 
         // Find code update timer and verify it's active
         auto timers = m_orchestrator->findChildren<QTimer*>();
@@ -136,14 +163,14 @@ private Q_SLOTS:
     {
         // Show first notification
         m_mockNotificationManager->setNextNotificationId(100);
-        m_orchestrator->showCodeNotification(QStringLiteral("111111"),
-                                            QStringLiteral("First"), 30, DeviceModel{});
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("111111"), .validUntil = inSeconds(30)},
+                                            QStringLiteral("First"), DeviceModel{});
         QCOMPARE(m_mockNotificationManager->showCallCount(), 1);
 
         // Show second notification
         m_mockNotificationManager->setNextNotificationId(101);
-        m_orchestrator->showCodeNotification(QStringLiteral("222222"),
-                                            QStringLiteral("Second"), 30, DeviceModel{});
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("222222"), .validUntil = inSeconds(30)},
+                                            QStringLiteral("Second"), DeviceModel{});
 
         // Should have called show twice, second with replaces_id=100
         QCOMPARE(m_mockNotificationManager->showCallCount(), 2);
@@ -524,8 +551,8 @@ private Q_SLOTS:
     {
         // Show code notification
         m_mockNotificationManager->setNextNotificationId(1200);
-        m_orchestrator->showCodeNotification(QStringLiteral("123456"),
-                                            QStringLiteral("Test"), 30, DeviceModel{});
+        m_orchestrator->showCodeNotification({.code = QStringLiteral("123456"), .validUntil = inSeconds(30)},
+                                            QStringLiteral("Test"), DeviceModel{});
 
         // Simulate notification closed
         m_mockNotificationManager->simulateNotificationClosed(1200, 1);
@@ -579,6 +606,8 @@ private Q_SLOTS:
     }
 
 private:
+    static qint64 inSeconds(int seconds) { return QDateTime::currentSecsSinceEpoch() + seconds; }
+
     NotificationOrchestrator *m_orchestrator = nullptr;
     MockDBusNotificationManager *m_mockNotificationManager = nullptr;
     MockConfigurationProvider *m_mockConfig = nullptr;

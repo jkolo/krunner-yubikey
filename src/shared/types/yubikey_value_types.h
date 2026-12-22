@@ -58,7 +58,7 @@ struct CredentialInfo {
  */
 struct GenerateCodeResult {
     QString code;               ///< Generated code (6-8 digits)
-    qint64 validUntil{0};       ///< Unix timestamp when code expires
+    qint64 validUntil{0};       ///< Unix timestamp when code expires, 0 for HOTP
 };
 
 /**

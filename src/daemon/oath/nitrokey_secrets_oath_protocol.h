@@ -63,14 +63,11 @@ public:
 
     /**
      * @brief Creates CALCULATE command with Le byte for CCID compatibility
-     * @param name Credential name
-     * @param challenge TOTP challenge (8 bytes)
-     * @return APDU command bytes with Le byte
      *
      * Format: 00 A2 00 01 [Lc] [NAME tag+data] [CHALLENGE tag+data] 00
      * Le byte (0x00) required for CCID Case 4.
      */
-    static QByteArray createCalculateCommand(const QString &name, const QByteArray &challenge);
+    QByteArray createCalculateCommand(const QString &name, const QByteArray &challenge) const override;
 
     /**
      * @brief Parses CALCULATE response (Nitrokey touch: 0x6982)
@@ -93,7 +90,7 @@ public:
      * Note: This may not be called if CALCULATE_ALL is not supported (0x6D00).
      * NitrokeyOathSession should use LIST v1 strategy instead.
      */
-    QList<OathCredential> parseCalculateAllResponse(const QByteArray &response) const override;
+    QList<OathCredential> parseCalculateAllResponse(const QByteArray &response, qint64 validUntil) const override;
 
     // Nitrokey-specific extensions
     /**

@@ -13,6 +13,7 @@
 #include <QObject>
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
+#include "types/yubikey_value_types.h"
 #include "oath_protocol.h"
 #include "yk_oath_protocol.h"
 #include "management_protocol.h"
@@ -99,7 +100,7 @@ public:
 
     // OATH protocol operations (virtual methods can be overridden in subclasses)
     virtual Result<void> selectOathApplication(QByteArray &outChallenge, Version &outFirmwareVersion);
-    virtual Result<QString> calculateCode(const QString &name, int period = 30);
+    virtual Result<GenerateCodeResult> calculateCode(const OathCredential &credential);
     virtual Result<QList<OathCredential>> calculateAll();
     virtual Result<QList<OathCredential>> listCredentials();
     virtual Result<void> authenticate(const QString &password, const QString &deviceId);

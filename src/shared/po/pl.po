@@ -242,11 +242,22 @@ msgstr "YubiKey '%1' nie został podłączony na czas"
 msgid "Reconnect to '%1' cancelled"
 msgstr "Anulowano ponowne łączenie z '%1'"
 
-#: src/daemon/workflows/notification_orchestrator.cpp:67
-#: src/daemon/workflows/notification_orchestrator.cpp:439
+#: src/daemon/workflows/notification_orchestrator.cpp
 #, kde-format
 msgid "%1 (copied) • expires in %2s"
 msgstr "%1 (w schowku) • do wygaśnięcia %2s"
+
+#: src/daemon/workflows/notification_orchestrator.cpp
+#, kde-format
+msgctxt "%1 is a one-time code"
+msgid "%1 (copied) • expired"
+msgstr "%1 (w schowku) • kod wygasł"
+
+#: src/daemon/workflows/notification_orchestrator.cpp
+#, kde-format
+msgctxt "%1 is a one-time code"
+msgid "%1 (copied)"
+msgstr "%1 (w schowku)"
 
 #: src/daemon/workflows/notification_orchestrator.cpp:117
 #: src/daemon/workflows/notification_orchestrator.cpp:257
@@ -1004,11 +1015,6 @@ msgstr "Nie udało się odczytać odpowiedzi na polecenie SELECT"
 
 #: src/daemon/oath/yk_oath_session.cpp
 #, kde-format
-msgid "Failed to communicate with YubiKey"
-msgstr "Nie udało się skomunikować z YubiKey"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
 msgid "Touch required"
 msgstr "Wymagane dotknięcie"
 
@@ -1142,7 +1148,7 @@ msgstr "Nie udało się usunąć hasła (kod błędu: 0x%1)"
 msgid "Wrong current password: %1"
 msgstr "Błędne obecne hasło: %1"
 
-#: src/daemon/oath/nitrokey_oath_session.cpp
+#: src/daemon/oath/yk_oath_session.cpp
 #, kde-format
 msgid "Failed to communicate with device"
 msgstr "Nie udało się skomunikować z urządzeniem"

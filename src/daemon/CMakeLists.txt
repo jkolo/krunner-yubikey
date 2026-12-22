@@ -133,9 +133,6 @@ add_executable(yubikey-oath-daemon
     utils/secure_memory.cpp
     utils/credential_id_encoder.cpp
 
-    # Formatting
-    formatting/code_validator.cpp
-
     # Daemon utilities
     logging_categories.cpp
 )

@@ -47,9 +47,9 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 
 | ID | Usterka | Miejsce (`src/…`) | Waga | Skąd wiem | Etap | Wynik |
 |---|---|---|---|---|---|---|
-| A01 | Wygenerowanie kodu HOTP kończy daemona (dzielenie przez zero) | `daemon/oath/oath_protocol.cpp:554` (okres 0 z `:664`), `daemon/services/credential_service.cpp:244,494` | krytyczna | czytanie | 1 | otwarte |
-| A02 | Zły kod dla wpisów z okresem innym niż 30 s | `daemon/oath/yk_oath_session.cpp:311`, `credential_service.cpp:103,430` | krytyczna | czytanie, yubikit | 1 | otwarte |
-| A03 | Ważność kodu liczona po odpowiedzi klucza, więc po długim czekaniu na dotknięcie nieważny kod wygląda na świeży | `credential_service.cpp:243,493`, `daemon/oath/yk_oath_protocol.cpp:254` | wysoka | czytanie, yubikit | 1 | otwarte |
+| A01 | Wygenerowanie kodu HOTP kończy daemona (dzielenie przez zero) | `daemon/oath/oath_protocol.cpp:554` (okres 0 z `:664`), `daemon/services/credential_service.cpp:244,494` | krytyczna | czytanie | 1 | naprawione: `test_oath_device` (`testCalculatesHotpCodes`), `test_oath_dbus_service` (`testCopiesHotpCodes`) |
+| A02 | Zły kod dla wpisów z okresem innym niż 30 s | `daemon/oath/yk_oath_session.cpp:311`, `credential_service.cpp:103,430` | krytyczna | czytanie, yubikit | 1 | naprawione: `test_oath_device` (`testListsNoCodesForOtherPeriods`), `test_oath_dbus_service` (`testCopiesCodeForOtherPeriod`). Węższe, niż wynikało z czytania: tylko YubiKey, a do użytkownika zły kod trafiał dopiero po usunięciu konta albo dodaniu go przez okno, w pierwszej połowie okresu |
+| A03 | Ważność kodu liczona po odpowiedzi klucza, więc po długim czekaniu na dotknięcie nieważny kod wygląda na świeży | `credential_service.cpp:243,493`, `daemon/oath/yk_oath_protocol.cpp:254` | wysoka | czytanie, yubikit | 1 | naprawione: `test_oath_dbus_service` (`testCodeIsAsOldAsTheQuestion`), `test_notification_orchestrator`, `test_action_executor` (`testTimeInClipboard`) |
 | A04 | LIST: zamienione miejscami typ i algorytm | `oath_protocol.cpp:463-468`; ukrywa to `tests/test_oath_protocol.cpp` (`testParseCredentialList`) | wysoka (starsze Nitrokeye) | czytanie, YKOATH | 1 | otwarte |
 | A05 | Klucz, który nie potrafi udowodnić znajomości hasła, jest przyjmowany | `yk_oath_session.cpp:459-473` | wysoka | czytanie, yubikit | 1 | otwarte |
 | A06 | Własna nazwa klucza ginie przy każdym podłączeniu | `daemon/services/device_lifecycle_service.cpp:288-302` | wysoka | odtworzone | 1 | otwarte |

@@ -12,6 +12,7 @@
 #include <functional>
 #include "../../shared/types/yubikey_model.h"
 #include "../../shared/types/device_model.h"
+#include "../../shared/types/yubikey_value_types.h"
 
 // Forward declarations for Qt/KDE classes (must be outside namespace)
 class QTimer;
@@ -67,8 +68,8 @@ struct TimedNotificationState {
  * @code
  * NotificationOrchestrator *notif = new NotificationOrchestrator(dbusManager, config);
  *
- * // Show code notification with 30-second countdown
- * notif->showCodeNotification("123456", "Google:user@example.com", 30);
+ * // Show code notification with countdown
+ * notif->showCodeNotification({.code = "123456", .validUntil = 1797961380}, "Google:user@example.com", deviceModel);
  *
  * // Show touch request with 15-second timeout
  * connect(notif, &NotificationOrchestrator::touchCancelled,
@@ -109,9 +110,8 @@ public:
      * - Device model-specific icon (YubiKey, Nitrokey, etc.)
      * - Automatically closes when timer reaches 0
      *
-     * @param code The TOTP code that was copied (typically 6-8 digits)
+     * @param code The code that was copied
      * @param credentialName Credential name to display (e.g., "Google:user@example.com")
-     * @param expirationSeconds Seconds until code expires (typically 30)
      * @param deviceModel Device model for brand-specific icon
      *
      * @note Only one code notification can be active at a time. Calling this
@@ -120,9 +120,8 @@ public:
      * @par Thread Safety
      * Must be called from main/UI thread.
      */
-    void showCodeNotification(const QString &code,
+    void showCodeNotification(const Shared::GenerateCodeResult &code,
                              const QString &credentialName,
-                             int expirationSeconds,
                              const Shared::DeviceModel& deviceModel);
 
     /**
@@ -276,6 +275,7 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void updateCodeNotification();
+    QString codeNotificationBody() const;
     void updateTouchNotification();
     void updateModifierNotification();
     void updateReconnectNotification();
@@ -316,7 +316,7 @@ private:
     TimedNotificationState m_code;    ///< urgency=Critical
     int m_codeTotalSeconds = 0;
     QString m_currentCredentialName;
-    QString m_currentCode;
+    Shared::GenerateCodeResult m_currentCode;
     Shared::DeviceModel m_codeDeviceModel;
 
     // Touch notification state

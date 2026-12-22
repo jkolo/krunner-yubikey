@@ -33,12 +33,12 @@ ActionExecutor::ActionExecutor(TextInputProvider *textInput,
 {
 }
 
-ActionExecutor::ActionResult ActionExecutor::executeTypeAction(const QString &code, const QString &credentialName)
+ActionExecutor::ActionResult ActionExecutor::executeTypeAction(const GenerateCodeResult &code, const QString &credentialName)
 {
     qCDebug(ActionExecutorLog) << "Executing type action for:" << credentialName;
 
     // Validate input
-    if (code.isEmpty()) {
+    if (code.code.isEmpty()) {
         qCWarning(ActionExecutorLog) << "Cannot type empty code for:" << credentialName;
         Q_EMIT notificationRequested(i18n("Error"),
                                     i18n("No code available to type"),
@@ -66,7 +66,7 @@ ActionExecutor::ActionResult ActionExecutor::executeTypeAction(const QString &co
 
     QElapsedTimer typeTimer;
     typeTimer.start();
-    const bool success = m_textInput->typeText(code);
+    const bool success = m_textInput->typeText(code.code);
     qCDebug(ActionExecutorLog) << "[TIMING] typeText() took" << typeTimer.elapsed() << "ms";
 
     if (success) {
@@ -83,7 +83,7 @@ ActionExecutor::ActionResult ActionExecutor::executeTypeAction(const QString &co
 
         // Show notification with code visible
         Q_EMIT notificationRequested(i18n("Permission Denied"),
-                                    i18n("Code: %1 (copied to clipboard)", code),
+                                    i18n("Code: %1 (copied to clipboard)", code.code),
                                     1);
         return ActionResult::Failed;
     }
@@ -107,12 +107,12 @@ ActionExecutor::ActionResult ActionExecutor::executeTypeAction(const QString &co
     return ActionResult::Failed;
 }
 
-ActionExecutor::ActionResult ActionExecutor::executeCopyAction(const QString &code, const QString &credentialName)
+ActionExecutor::ActionResult ActionExecutor::executeCopyAction(const GenerateCodeResult &code, const QString &credentialName)
 {
     qCDebug(ActionExecutorLog) << "Executing copy action for:" << credentialName;
 
     // Validate input
-    if (code.isEmpty()) {
+    if (code.code.isEmpty()) {
         qCWarning(ActionExecutorLog) << "Cannot copy empty code for:" << credentialName;
         Q_EMIT notificationRequested(i18n("Error"),
                                     i18n("No code available to copy"),
@@ -129,10 +129,10 @@ ActionExecutor::ActionResult ActionExecutor::executeCopyAction(const QString &co
     }
 
     // Calculate code expiration time for clipboard auto-clear
-    const int totalSeconds = NotificationHelper::calculateNotificationDuration(m_config);
+    const int totalSeconds = NotificationHelper::calculateNotificationDuration(m_config, code.validUntil);
 
     // Copy to clipboard with auto-clear timeout
-    if (!m_clipboardManager->copyToClipboard(code, totalSeconds)) {
+    if (!m_clipboardManager->copyToClipboard(code.code, totalSeconds)) {
         qCWarning(ActionExecutorLog) << "Failed to copy to clipboard for:" << credentialName;
         Q_EMIT notificationRequested(i18n("Error"),
                                     i18n("Failed to copy to clipboard"),

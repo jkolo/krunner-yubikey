@@ -213,7 +213,7 @@ void OathCredentialObject::executeWithCodeGeneration(bool handleTouch, const Cod
                 m_service->getActionCoordinator()->closeTouchNotification();
             }
 
-            onResult(code, validUntil, error);
+            onResult({.code = code, .validUntil = validUntil}, error);
         }
     });
 
@@ -250,8 +250,8 @@ void OathCredentialObject::GenerateCode()
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: GenerateCode (async) for credential:"
                               << m_credential.originalName << "on device:" << m_deviceId;
 
-    executeWithCodeGeneration(false, [this](const QString &code, qint64 validUntil, const QString &error) {
-        Q_EMIT CodeGenerated(code, validUntil, error);
+    executeWithCodeGeneration(false, [this](const Shared::GenerateCodeResult &code, const QString &error) {
+        Q_EMIT CodeGenerated(code.code, code.validUntil, error);
     });
 }
 
@@ -272,7 +272,7 @@ void OathCredentialObject::CopyToClipboard()
     QElapsedTimer copyTimer;
     copyTimer.start();
 
-    executeWithCodeGeneration(true, [this, copyTimer](const QString &code, qint64 /*validUntil*/, const QString &error) {
+    executeWithCodeGeneration(true, [this, copyTimer](const Shared::GenerateCodeResult &code, const QString &error) {
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] CopyToClipboard code generation callback at"
                                   << copyTimer.elapsed() << "ms";
 
@@ -317,7 +317,7 @@ void OathCredentialObject::TypeCode(bool fallbackToCopy)
     QElapsedTimer typeCodeTimer;
     typeCodeTimer.start();
 
-    executeWithCodeGeneration(true, [this, fallbackToCopy, typeCodeTimer](const QString &code, qint64 /*validUntil*/, const QString &error) {
+    executeWithCodeGeneration(true, [this, fallbackToCopy, typeCodeTimer](const Shared::GenerateCodeResult &code, const QString &error) {
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] Code generation callback at"
                                   << typeCodeTimer.elapsed() << "ms";
 

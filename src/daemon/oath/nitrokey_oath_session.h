@@ -64,17 +64,6 @@ public:
 
     // IOathSession interface overrides (Nitrokey-specific behavior)
     /**
-     * @brief Calculates TOTP code for single credential (Nitrokey-specific)
-     * @param name Full credential name (issuer:username)
-     * @param period TOTP period in seconds (default 30)
-     * @return Result with code string or error
-     *
-     * Nitrokey-specific: Checks for touch required status word 0x6982
-     * (instead of 0x6985 used by YubiKey).
-     */
-    Result<QString> calculateCode(const QString &name, int period = 30) override;
-
-    /**
      * @brief Calculates TOTP codes for all credentials (Nitrokey-specific)
      * @return Result with list of credentials with codes or error
      *

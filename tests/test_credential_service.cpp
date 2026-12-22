@@ -300,8 +300,8 @@ private Q_SLOTS:
         auto credentials = QList<OathCredential>{ cred };
         mockDevice->setCredentials(credentials);
 
-        // Mock generateCode() to return a code
-        mockDevice->setMockGenerateCodeResult(Result<QString>::success(QStringLiteral("123456")));
+        mockDevice->setMockGenerateCodeResult(
+            Result<GenerateCodeResult>::success({.code = QStringLiteral("123456"), .validUntil = 1797961380}));
 
         auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
         mockManager->addDevice(mockDevice);
@@ -310,15 +310,8 @@ private Q_SLOTS:
         // Act: Generate code
         auto result = m_service->generateCode(deviceId, QStringLiteral("GitHub:user"));
 
-        // Assert: Code generated with validUntil calculated
-        QVERIFY(!result.code.isEmpty());
         QCOMPARE(result.code, QStringLiteral("123456"));
-        QVERIFY(result.validUntil > 0);  // validUntil should be calculated
-
-        // Verify validUntil is within expected range (current time + remaining period)
-        qint64 const currentTime = QDateTime::currentSecsSinceEpoch();
-        QVERIFY(result.validUntil > currentTime);
-        QVERIFY(result.validUntil <= currentTime + 30);  // Should be within 30 seconds
+        QCOMPARE(result.validUntil, 1797961380);  // only the device knows for which moment it has asked
 
         qDebug() << "✓ Code generated successfully with validUntil";
     }
@@ -335,46 +328,6 @@ private Q_SLOTS:
         QCOMPARE(result.validUntil, 0);
 
         qDebug() << "✓ Empty result for non-existent device";
-    }
-
-    void testGenerateCodePeriodCalculation()
-    {
-        qDebug() << "\n--- Test: generateCode() with non-standard period ---";
-
-        // Setup: Create connected mock device with 60-second period credential
-        const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        auto *mockDevice = new MockOathDevice(deviceId, this);
-
-        auto cred = TestCredentialFixture::createTotpCredential(
-            QStringLiteral("Steam:user"),
-            QStringLiteral("JBSWY3DPEHPK3PXP"),  // Default secret
-            6,   // digits
-            60,  // 60-second period
-            OathAlgorithm::SHA1
-        );
-        cred.deviceId = deviceId;
-        auto credentials = QList<OathCredential>{ cred };
-        mockDevice->setCredentials(credentials);
-
-        // Mock generateCode() to return a code
-        mockDevice->setMockGenerateCodeResult(Result<QString>::success(QStringLiteral("ABCDE")));
-
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
-        mockDevice->setState(DeviceState::Ready);
-
-        // Act: Generate code
-        auto result = m_service->generateCode(deviceId, QStringLiteral("Steam:user"));
-
-        // Assert: validUntil calculated with 60-second period
-        QVERIFY(!result.code.isEmpty());
-        QCOMPARE(result.code, QStringLiteral("ABCDE"));
-
-        qint64 const currentTime = QDateTime::currentSecsSinceEpoch();
-        QVERIFY(result.validUntil > currentTime);
-        QVERIFY(result.validUntil <= currentTime + 60);  // Should be within 60 seconds
-
-        qDebug() << "✓ validUntil calculated correctly with non-standard period";
     }
 
     void testAddCredentialAutomatic()

@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QString>
 #include "../../shared/types/yubikey_model.h"
+#include "../../shared/types/yubikey_value_types.h"
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -142,7 +143,7 @@ Q_SIGNALS:
     void touchCompleted(bool success);
 
 private Q_SLOTS:
-    void onCodeGenerated(const QString &credentialName, const QString &code);
+    void onCodeGenerated(const QString &credentialName, const Shared::GenerateCodeResult &code);
     void onCodeGenerationFailed(const QString &credentialName, const QString &error);
     void onTouchTimeout(const QString &credentialName);
     void onTouchCancelled();

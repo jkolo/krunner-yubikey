@@ -286,13 +286,33 @@ private Q_SLOTS:
         QCOMPARE(listedNames(), QStringList({QStringLiteral("TOTP"), QStringLiteral("HOTP")}));
     }
 
+    /// The first codes of the example in RFC 4226, appendix D. The key counts them itself.
+    void testCalculatesHotpCodes()
+    {
+        key->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
+        readAccounts();
+
+        QCOMPARE(code(), QStringLiteral("755224"));
+        QCOMPARE(code(), QStringLiteral("287082"));
+    }
+
+    /// Keys that calculate codes while they list their accounts do it for periods of 30 seconds
+    void testListsNoCodesForOtherPeriods()
+    {
+        key->addAccount({.name = "60/" + NAME.toUtf8()});
+
+        const QList<OathCredential> accounts = m_device->fetchCredentialsSync();
+
+        QCOMPARE(accounts.size(), 1);
+        QCOMPARE(accounts.first().period, 60);
+        QCOMPARE(accounts.first().code, QString());
+    }
+
     /// The daemon answers every D-Bus call on one thread, so listing must not wait for the key
     void testListsCredentialsWhileCardIsInUse()
     {
         putExistingCredentialOnKey();
-        m_device->updateCredentialCacheAsync();
-        QTRY_COMPARE(m_device->credentials().size(), 1);
-        QThreadPool::globalInstance()->waitForDone();
+        readAccounts();
         QMutexLocker otherApplication(&cardInUse);
         waitingForCard = false;
         m_device->updateCredentialCacheAsync();
@@ -327,6 +347,21 @@ private:
     static void putExistingCredentialOnKey()
     {
         key->addAccount({.name = NAME.toUtf8()});
+    }
+
+    /// Codes can only be generated for accounts that the device knows
+    void readAccounts()
+    {
+        m_device->updateCredentialCacheAsync();
+        QTRY_COMPARE(m_device->credentials().size(), 1);
+        QThreadPool::globalInstance()->waitForDone();
+    }
+
+    /// @return The code for the account NAME, or why there is none
+    QString code()
+    {
+        const Result<GenerateCodeResult> result = m_device->generateCode(NAME);
+        return result.isSuccess() ? result.value().code : result.error();
     }
 
     std::unique_ptr<OathDevice> m_device;

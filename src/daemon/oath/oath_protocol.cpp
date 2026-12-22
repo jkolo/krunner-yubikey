@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QRegularExpression>
+#include <QtEndian>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -48,7 +49,7 @@ QByteArray OathProtocol::createListCommand()
     return command;
 }
 
-QByteArray OathProtocol::createCalculateCommand(const QString &name, const QByteArray &challenge)
+QByteArray OathProtocol::createCalculateCommand(const QString &name, const QByteArray &challenge) const
 {
     QByteArray command;
     command.append(static_cast<char>(CLA));           // CLA
@@ -548,23 +549,12 @@ QByteArray OathProtocol::findTlvTag(const QByteArray &data, quint8 tag)
     return {};
 }
 
-QByteArray OathProtocol::calculateTotpCounter(int period)
+OathProtocol::TimeStep OathProtocol::currentTimeStep(int period)
 {
-    qint64 const currentTime = QDateTime::currentSecsSinceEpoch();
-    qint64 const counter = currentTime / period;
-
-    // Build 8-byte big-endian counter
-    QByteArray result;
-    for (int i = 7; i >= 0; --i) {
-        result.append(static_cast<char>((counter >> (i * 8)) & 0xFF));
-    }
-
-    return result;
-}
-
-QByteArray OathProtocol::createTotpChallenge(int period)
-{
-    return calculateTotpCounter(period);
+    const qint64 step = QDateTime::currentSecsSinceEpoch() / period;
+    QByteArray challenge(sizeof(step), Qt::Uninitialized);
+    qToBigEndian(step, challenge.data());
+    return {.challenge = challenge, .validUntil = (step + 1) * period};
 }
 
 quint16 OathProtocol::getStatusWord(const QByteArray &response)
@@ -660,7 +650,6 @@ void OathProtocol::parseCredentialId(const QString &credentialId,
                                      QString &outAccount)
 {
     // Default values
-    constexpr int DEFAULT_PERIOD = 30;
     outPeriod = isTotp ? DEFAULT_PERIOD : 0;
     outIssuer.clear();
     outAccount = credentialId;

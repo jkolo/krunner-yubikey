@@ -16,6 +16,7 @@
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
 #include "types/device_state.h"
+#include "types/yubikey_value_types.h"
 #include "common/result.h"
 #include "shared/types/device_model.h"
 #include "shared/utils/version.h"
@@ -104,7 +105,7 @@ public:
     enum class IfExists : uint8_t { Overwrite, Refuse };
 
     // OATH operations (implemented in base class using polymorphic m_session)
-    virtual Result<QString> generateCode(const QString &name);
+    virtual Result<GenerateCodeResult> generateCode(const QString &name);
     virtual Result<void> authenticateWithPassword(const QString &password);
     /**
      * @brief Writes a credential to the device

@@ -82,6 +82,9 @@ public:
     // OATH Application Identifier
     static const QByteArray OATH_AID;
 
+    /// Length of a TOTP time step in seconds if the name of the credential does not say otherwise
+    static constexpr int DEFAULT_PERIOD = 30;
+
     // Command creation
     /**
      * @brief Creates SELECT OATH application command
@@ -98,10 +101,10 @@ public:
     /**
      * @brief Creates CALCULATE command for single credential
      * @param name Full credential name (issuer:username)
-     * @param challenge TOTP challenge (8 bytes)
+     * @param challenge Challenge of a TimeStep
      * @return APDU command bytes
      */
-    static QByteArray createCalculateCommand(const QString &name, const QByteArray &challenge);
+    virtual QByteArray createCalculateCommand(const QString &name, const QByteArray &challenge) const;
 
     /**
      * @brief Creates CALCULATE ALL command for all credentials
@@ -237,13 +240,14 @@ public:
     /**
      * @brief Parses CALCULATE ALL response to extract all codes
      * @param response Response data from CALCULATE ALL command
-     * @return List of credentials with codes
+     * @param validUntil End of the time step for which the codes were calculated
+     * @return List of credentials, with codes for those whose time steps have the default length
      *
      * Brand-specific (MUST override): Response format differs between brands
      * - YubiKey: NAME (0x71) + RESPONSE (0x76) or TOUCH (0x7c) or HOTP (0x77)
      * - Nitrokey: May use LIST v1 format with properties byte (or empty if CALCULATE_ALL unsupported)
      */
-    virtual QList<OathCredential> parseCalculateAllResponse(const QByteArray &response) const = 0;
+    virtual QList<OathCredential> parseCalculateAllResponse(const QByteArray &response, qint64 validUntil) const = 0;
 
     /**
      * @brief Parses SET_CODE response and verifies success
@@ -269,19 +273,19 @@ public:
      */
     static QByteArray findTlvTag(const QByteArray &data, quint8 tag);
 
-    /**
-     * @brief Calculates TOTP counter from current time
-     * @param period TOTP period in seconds (typically 30)
-     * @return 8-byte counter in big-endian format
-     */
-    static QByteArray calculateTotpCounter(int period = 30);
+    /// What the key calculates a code for
+    struct TimeStep {
+        QByteArray challenge;   ///< empty for HOTP, because the key counts these codes itself
+        qint64 validUntil = 0;  ///< Unix time when the next TOTP code follows, 0 for HOTP
+    };
 
     /**
-     * @brief Creates TOTP challenge from current time
-     * @param period TOTP period in seconds (typically 30)
-     * @return 8-byte challenge for CALCULATE/CALCULATE_ALL
+     * @brief Gets the current time step of TOTP (RFC 6238)
+     * @param period Length of a time step in seconds
+     *
+     * A code is as old as its challenge. The key can answer much later, because it waits for a touch.
      */
-    static QByteArray createTotpChallenge(int period = 30);
+    static TimeStep currentTimeStep(int period);
 
     /**
      * @brief Extracts status word from response

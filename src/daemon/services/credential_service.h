@@ -185,7 +185,7 @@ Q_SIGNALS:
      * @param deviceId Device ID
      * @param credentialName Credential name
      * @param code Generated code (empty if error)
-     * @param validUntil Unix timestamp when code expires (0 if error)
+     * @param validUntil Unix timestamp when code expires (0 for HOTP or if error)
      * @param error Error message (empty if success)
      */
     void codeGenerated(const QString &deviceId,
@@ -313,13 +313,7 @@ private:
     // - Read/written in generateCodeAsync() (main thread)
     // - Written in QueuedConnection callback from worker thread (main thread)
 
-    struct CachedCode {
-        QString code;
-        qint64 validUntil{0};
-        int period{30};
-    };
-
-    QHash<QString, CachedCode> m_codeCache;   ///< key: "deviceId/credentialName"
+    QHash<QString, Shared::GenerateCodeResult> m_codeCache;   ///< key: "deviceId/credentialName"
     QSet<QString> m_pendingGenerations;        ///< Prevents duplicate PC/SC operations
 };
 

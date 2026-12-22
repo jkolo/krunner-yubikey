@@ -77,7 +77,7 @@ public:
 
     // ========== OATH Operations ==========
 
-    Shared::Result<QString> generateCode(const QString &name) override
+    Shared::Result<Shared::GenerateCodeResult> generateCode(const QString &name) override
     {
         // If custom result is set, return it
         if (m_mockGenerateCodeResult.has_value()) {
@@ -89,22 +89,22 @@ public:
             if (cred.originalName == name) {
                 // Check if should fail
                 if (m_failingCredentials.contains(name)) {
-                    return Shared::Result<QString>::error(QStringLiteral("Mock error: credential failed"));
+                    return Shared::Result<Shared::GenerateCodeResult>::error(QStringLiteral("Mock error: credential failed"));
                 }
 
                 // Generate mock code based on touch requirement
                 if (cred.requiresTouch) {
                     // Touch-required credentials return error until touch simulated
                     if (!m_touchedCredentials.contains(name)) {
-                        return Shared::Result<QString>::error(QStringLiteral("Touch required"));
+                        return Shared::Result<Shared::GenerateCodeResult>::error(QStringLiteral("Touch required"));
                     }
                 }
 
-                return Shared::Result<QString>::success(m_generatedCode);
+                return Shared::Result<Shared::GenerateCodeResult>::success({.code = m_generatedCode});
             }
         }
 
-        return Shared::Result<QString>::error(QStringLiteral("Credential not found"));
+        return Shared::Result<Shared::GenerateCodeResult>::error(QStringLiteral("Credential not found"));
     }
 
     Shared::Result<void> addCredential(const Shared::OathCredentialData &data, IfExists ifExists,
@@ -253,7 +253,7 @@ public:
      * @brief Sets custom result for generateCode()
      * @param result Result to return (overrides default behavior)
      */
-    void setMockGenerateCodeResult(const Shared::Result<QString> &result)
+    void setMockGenerateCodeResult(const Shared::Result<Shared::GenerateCodeResult> &result)
     {
         m_mockGenerateCodeResult = result;
     }
@@ -375,7 +375,7 @@ private:
     QString m_currentPassword;      // Currently set password (via setPassword)
 
     // Custom mock results (overrides default behavior when set)
-    std::optional<Shared::Result<QString>> m_mockGenerateCodeResult;
+    std::optional<Shared::Result<Shared::GenerateCodeResult>> m_mockGenerateCodeResult;
     std::optional<Shared::Result<void>> m_mockAddCredentialResult;
     std::optional<Shared::Result<void>> m_mockDeleteCredentialResult;
 };

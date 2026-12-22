@@ -208,7 +208,6 @@ ctest --output-on-failure
 
 # Individual test suites
 ./bin/test_result              # Result<T> template tests
-./bin/test_code_validator      # Code validation tests
 ./bin/test_credential_formatter # Display formatting tests
 ./bin/test_match_builder       # KRunner match building tests
 ```

@@ -407,7 +407,7 @@ msgstr "Dane uwierzytelniające dodane pomyślnie"
 msgid "No device selected"
 msgstr "Nie wybrano urządzenia"
 
-#: src/daemon/services/yubikey_service.cpp:1142
+#: src/daemon/oath/oath_device.cpp
 #, kde-format
 msgid "Credential with this name already exists on the YubiKey"
 msgstr "Dane o tej nazwie już istnieją na YubiKey"
@@ -837,10 +837,485 @@ msgstr "Nie udało się przywrócić połączenia z %1. Proszę wyjąć i włoż
 msgid "Wrong password"
 msgstr "Błędne hasło"
 
-#: src/daemon/services/oath_service.cpp
+#: src/daemon/services/oath_service.cpp src/daemon/oath/oath_device.cpp
 #, kde-format
 msgid "Password required but not available"
 msgstr "Wymagane hasło, ale niedostępne"
+
+#: src/daemon/oath/oath_device.cpp
+#, kde-format
+msgid "Could not check whether a credential with this name already exists"
+msgstr "Nie udało się sprawdzić, czy dane o tej nazwie już istnieją"
+
+#: src/daemon/services/credential_service.cpp
+#, kde-format
+msgid "Credential Added"
+msgstr "Dodano dane uwierzytelniające"
+
+#: src/daemon/services/credential_service.cpp
+#, kde-format
+msgid "Credential '%1' has been added successfully"
+msgstr "Dane uwierzytelniające '%1' dodane pomyślnie"
+
+#: src/daemon/ui/add_credential_dialog.cpp
+#, kde-format
+msgid "Saving credential"
+msgstr "Zapisywanie danych"
+
+#: src/daemon/services/credential_service.cpp
+#, kde-format
+msgid "Waiting for device connection"
+msgstr "Oczekiwanie na podłączenie urządzenia"
+
+#: src/krunner/matching/match_builder.cpp
+#, kde-format
+msgid "Add OATH to %1"
+msgstr "Dodaj OATH do %1"
+
+#: src/daemon/oath/oath_device.cpp
+#, kde-format
+msgid "Authentication failed"
+msgstr "Uwierzytelnienie nie powiodło się"
+
+#: src/daemon/actions/action_executor.cpp
+#, kde-format
+msgid "Could not type code (portal session error). Code copied to clipboard instead."
+msgstr "Nie udało się wpisać kodu (błąd sesji portalu). Kod skopiowano do schowka."
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Credential name cannot be empty"
+msgstr "Nazwa danych nie może być pusta"
+
+#: src/daemon/ui/add_credential_dialog.cpp
+#, kde-format
+msgid "Device is connected - ready to add"
+msgstr "Urządzenie jest podłączone - można dodać dane"
+
+#: src/daemon/ui/add_credential_dialog.cpp
+#, kde-format
+msgid "Device offline - will wait for connection"
+msgstr "Urządzenie niepodłączone - program poczeka na podłączenie"
+
+#: src/shared/ui/password_dialog_helper.cpp
+#, kde-format
+msgid "Device session not found"
+msgstr "Nie znaleziono sesji urządzenia"
+
+#: src/daemon/oath/oath_device.cpp
+#, kde-format
+msgid "Failed to reconnect after multiple attempts"
+msgstr "Nie udało się połączyć ponownie mimo kilku prób"
+
+#: src/daemon/services/credential_service.cpp
+#, kde-format
+msgid "Invalid parameters: deviceId and credentialName cannot be empty"
+msgstr "Nieprawidłowe parametry: deviceId i credentialName nie mogą być puste"
+
+#: src/daemon/actions/action_executor.cpp
+#, kde-format
+msgid "Typing Failed"
+msgstr "Wpisywanie nie powiodło się"
+
+#: src/shared/types/device_brand.cpp
+#, kde-format
+msgctxt "@label Device brand name"
+msgid "Nitrokey"
+msgstr "Nitrokey"
+
+#: src/shared/types/device_brand.cpp
+#, kde-format
+msgctxt "@label Device brand name"
+msgid "YubiKey"
+msgstr "YubiKey"
+
+#: src/shared/types/device_brand.cpp
+#, kde-format
+msgctxt "@label Unknown device brand"
+msgid "Unknown"
+msgstr "Nieznana"
+
+#: src/shared/types/device_state.cpp
+#, kde-format
+msgctxt "@label Device state"
+msgid "Disconnected"
+msgstr "Rozłączone"
+
+#: src/shared/types/device_state.cpp
+#, kde-format
+msgctxt "@label Device state"
+msgid "Ready"
+msgstr "Gotowe"
+
+#: src/shared/types/device_state.cpp
+#, kde-format
+msgctxt "@label Device state - error occurred"
+msgid "Error"
+msgstr "Błąd"
+
+#: src/shared/types/device_state.cpp
+#, kde-format
+msgctxt "@label Device state - operation in progress"
+msgid "Authenticating..."
+msgstr "Uwierzytelnianie..."
+
+#: src/shared/types/device_state.cpp
+#, kde-format
+msgctxt "@label Device state - operation in progress"
+msgid "Connecting..."
+msgstr "Łączenie..."
+
+#: src/shared/types/device_state.cpp
+#, kde-format
+msgctxt "@label Device state - operation in progress"
+msgid "Loading credentials..."
+msgstr "Wczytywanie danych..."
+
+#: src/shared/types/device_state.cpp
+#, kde-format
+msgctxt "@label Device state unknown"
+msgid "Unknown"
+msgstr "Nieznany"
+
+#: src/daemon/dbus/oath_credential_object.cpp
+#, kde-format
+msgid "Failed to type code"
+msgstr "Nie udało się wpisać kodu"
+
+#: src/daemon/pcsc/card_transaction.cpp
+#, kde-format
+msgid "Could not access the card (SCardBeginTransaction: 0x%1)"
+msgstr "Nie udało się uzyskać dostępu do karty (SCardBeginTransaction: 0x%1)"
+
+#: src/daemon/pcsc/card_transaction.cpp
+#, kde-format
+msgid "SELECT OATH failed: %1"
+msgstr "Polecenie SELECT OATH nie powiodło się: %1"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to select OATH application"
+msgstr "Nie udało się wybrać aplikacji OATH"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to parse SELECT response"
+msgstr "Nie udało się odczytać odpowiedzi na polecenie SELECT"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to communicate with YubiKey"
+msgstr "Nie udało się skomunikować z YubiKey"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Touch required"
+msgstr "Wymagane dotknięcie"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to parse TOTP code from response"
+msgstr "Nie udało się odczytać kodu TOTP z odpowiedzi"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to calculate codes"
+msgstr "Nie udało się obliczyć kodów"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to list credentials"
+msgstr "Nie udało się pobrać listy danych"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "No challenge received from YubiKey"
+msgstr "YubiKey nie przysłał wyzwania"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Authentication failed - no response"
+msgstr "Uwierzytelnienie nie powiodło się - brak odpowiedzi"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to encode credential data"
+msgstr "Nie udało się zakodować danych"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "No response from YubiKey"
+msgstr "Brak odpowiedzi z YubiKey"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Insufficient space on YubiKey"
+msgstr "Brak miejsca na YubiKey"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Authentication required - YubiKey is password protected"
+msgstr "Wymagane uwierzytelnienie - YubiKey jest chroniony hasłem"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Invalid credential data format"
+msgstr "Nieprawidłowy format danych"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to add credential (error code: 0x%1)"
+msgstr "Nie udało się dodać danych (kod błędu: 0x%1)"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to encode credential name"
+msgstr "Nie udało się zakodować nazwy danych"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Credential not found on YubiKey"
+msgstr "Nie znaleziono danych na YubiKey"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Invalid credential name format"
+msgstr "Nieprawidłowy format nazwy danych"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to delete credential (error code: 0x%1)"
+msgstr "Nie udało się usunąć danych (kod błędu: 0x%1)"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Device ID required for password derivation"
+msgstr "Do wyliczenia klucza z hasła potrzebny jest identyfikator urządzenia"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to select OATH application: %1"
+msgstr "Nie udało się wybrać aplikacji OATH: %1"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to derive encryption key"
+msgstr "Nie udało się wyliczyć klucza z hasła"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to create SET_CODE command"
+msgstr "Nie udało się utworzyć polecenia SET_CODE"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Password verification failed - wrong old password"
+msgstr "Weryfikacja hasła nie powiodła się - błędne dotychczasowe hasło"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Authentication required - authenticate with old password first"
+msgstr "Wymagane uwierzytelnienie dotychczasowym hasłem"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to set password (error code: 0x%1)"
+msgstr "Nie udało się ustawić hasła (kod błędu: 0x%1)"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "YubiKey authentication verification failed"
+msgstr "Nie udało się potwierdzić tożsamości YubiKey"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Authentication required - authenticate with current password first"
+msgstr "Wymagane uwierzytelnienie obecnym hasłem"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Failed to remove password (error code: 0x%1)"
+msgstr "Nie udało się usunąć hasła (kod błędu: 0x%1)"
+
+#: src/daemon/oath/yk_oath_session.cpp
+#, kde-format
+msgid "Wrong current password: %1"
+msgstr "Błędne obecne hasło: %1"
+
+#: src/daemon/oath/nitrokey_oath_session.cpp
+#, kde-format
+msgid "Failed to communicate with device"
+msgstr "Nie udało się skomunikować z urządzeniem"
+
+#: src/daemon/oath/nitrokey_oath_session.cpp
+#, kde-format
+msgid "Session lost"
+msgstr "Utracono sesję"
+
+#: src/daemon/oath/nitrokey_oath_session.cpp
+#, kde-format
+msgid "Failed to list credentials (SW: %1)"
+msgstr "Nie udało się pobrać listy danych (SW: %1)"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "YubiKey OATH Configuration"
+msgstr "Konfiguracja YubiKey OATH"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "YubiKey Devices"
+msgstr "Urządzenia YubiKey"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Display Options"
+msgstr "Opcje wyświetlania"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Notifications:"
+msgstr "Powiadomienia:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Show system notifications"
+msgstr "Pokazuj powiadomienia systemowe"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Display notifications for YubiKey touch requirements and copied codes"
+msgstr "Wyświetla powiadomienia o potrzebie dotknięcia YubiKey i o skopiowanych kodach"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Show username:"
+msgstr "Pokazuj nazwę użytkownika:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Display username in credential names"
+msgstr "Wyświetlaj nazwę użytkownika w nazwach danych"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Show username in parentheses after issuer name"
+msgstr "Pokazuje nazwę użytkownika w nawiasie po nazwie wystawcy"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Show code:"
+msgstr "Pokazuj kod:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Display code if no touch required"
+msgstr "Wyświetlaj kod, jeśli nie wymaga dotknięcia"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Show TOTP/HOTP code in search results for credentials that don't require touch"
+msgstr "Pokazuje kod TOTP/HOTP w wynikach wyszukiwania, jeśli jego wygenerowanie nie wymaga dotknięcia"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Show device name:"
+msgstr "Pokazuj nazwę urządzenia:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Display YubiKey device name"
+msgstr "Wyświetlaj nazwę urządzenia YubiKey"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Show the name of the YubiKey device in credential display"
+msgstr "Pokazuje przy danych nazwę urządzenia YubiKey"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Only when multiple devices connected"
+msgstr "Tylko gdy podłączono kilka urządzeń"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Only show device name when more than one YubiKey is connected"
+msgstr "Pokazuje nazwę urządzenia tylko wtedy, gdy podłączono więcej niż jeden YubiKey"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Touch timeout:"
+msgstr "Limit czasu na dotknięcie:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "No timeout"
+msgstr "Bez limitu"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Maximum time to wait for YubiKey touch confirmation (0 = no timeout)"
+msgstr "Najdłuższy czas oczekiwania na dotknięcie YubiKey (0 = bez limitu)"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Extra notification time:"
+msgstr "Dodatkowy czas powiadomienia:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Additional time to keep code notification visible after TOTP code expires"
+msgstr "Jak długo powiadomienie z kodem ma być widoczne po wygaśnięciu kodu TOTP"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Primary action:"
+msgstr "Główna akcja:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Default action when pressing Enter on a match"
+msgstr "Domyślna akcja po naciśnięciu Enter na wyniku"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "copy"
+msgstr "kopiuj"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "type"
+msgstr "wpisz"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Credentials cache:"
+msgstr "Pamięć podręczna danych:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Keep data about available codes for searching"
+msgstr "Zapamiętuj informacje o dostępnych kodach na potrzeby wyszukiwania"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Cache credential list when YubiKey is connected, enabling search even when device is offline"
+msgstr "Zapamiętuje listę danych, gdy YubiKey jest podłączony, dzięki czemu wyszukiwanie działa także bez urządzenia"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Reconnect timeout:"
+msgstr "Limit czasu na podłączenie:"
+
+#: src/config/oath_config.ui
+#, kde-format
+msgid "Maximum time to wait for YubiKey reconnection when generating code for cached credential"
+msgstr "Najdłuższy czas oczekiwania na podłączenie YubiKey podczas generowania kodu dla zapamiętanych danych"
+
+#: src/daemon/services/credential_service.cpp
+#, kde-format
+msgid "Device connected - saving credential"
+msgstr "Urządzenie podłączone - zapisywanie danych"
 
 #~ msgid "Device reconnected but is no longer available"
 #~ msgstr "Urządzenie podłączone, ale nie jest już dostępne"
@@ -874,10 +1349,6 @@ msgstr "Wymagane hasło, ale niedostępne"
 #, kde-format
 #~ msgid "Add Credential Failed"
 #~ msgstr "Dodawanie danych uwierzytelniających nie powiodło się"
-
-#, kde-format
-#~ msgid "Credential Added"
-#~ msgstr "Dodano dane uwierzytelniające"
 
 #, kde-format
 #~ msgid "Successfully added %1 to YubiKey"
@@ -980,14 +1451,6 @@ msgstr "Wymagane hasło, ale niedostępne"
 #~ msgstr "Hasło zapisane"
 
 #, kde-format
-#~ msgid "Card reset and reconnect failed"
-#~ msgstr "Reset karty i ponowne połączenie nie powiodło się"
-
-#, kde-format
-#~ msgid "Failed to communicate with YubiKey"
-#~ msgstr "Nie udało się komunikować z YubiKey"
-
-#, kde-format
 #~ msgid "Failed to reactivate session: %1"
 #~ msgstr "Nie udało się reaktywować sesji: %1"
 
@@ -996,24 +1459,12 @@ msgstr "Wymagane hasło, ale niedostępne"
 #~ msgstr "Sesja utracona i ponowienie nie powiodło się"
 
 #, kde-format
-#~ msgid "Touch required"
-#~ msgstr "Wymagane dotknięcie"
-
-#, kde-format
-#~ msgid "Failed to parse TOTP code from response"
-#~ msgstr "Nie udało się sparsować kodu TOTP z odpowiedzi"
-
-#, kde-format
 #~ msgid "Unexpected error in calculateCode"
 #~ msgstr "Nieoczekiwany błąd w calculateCode"
 
 #, kde-format
 #~ msgid "Unexpected error in calculateAll"
 #~ msgstr "Nieoczekiwany błąd w calculateAll"
-
-#, kde-format
-#~ msgid "Failed to reconnect after multiple attempts"
-#~ msgstr "Nie udało się połączyć ponownie po wielu próbach"
 
 #, kde-format
 #~ msgid "No YubiKey connected"

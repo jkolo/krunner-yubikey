@@ -5,6 +5,7 @@
 
 #include "oath_device.h"
 #include "oath_error_codes.h"
+#include "oath_protocol.h"
 #include "yk_oath_session.h"
 #include "../logging_categories.h"
 #include "../pcsc/card_transaction.h"
@@ -13,6 +14,8 @@
 #include <QMutexLocker>
 #include <QThread>
 #include <QtConcurrent>
+
+#include <algorithm>
 
 // C++ standard library for timeout support
 #include <future>
@@ -80,7 +83,15 @@ OathDevice::OathDevice(QObject *parent)
 {
 }
 
-OathDevice::~OathDevice() = default;
+OathDevice::~OathDevice()
+{
+    if (m_cardHandle != 0) {
+        SCardDisconnect(m_cardHandle, SCARD_LEAVE_CARD);
+    }
+    if (m_context != 0) {
+        SCardReleaseContext(m_context);
+    }
+}
 
 // ============================================================================
 // State Management Implementation
@@ -132,9 +143,8 @@ void OathDevice::setErrorState(const QString &error)
         m_lastError = error;
     }
 
-    // Emit signals outside of lock
+    // Emit signal outside of lock
     Q_EMIT stateChanged(Shared::DeviceState::Error);
-    Q_EMIT errorOccurred(error);
 }
 
 // =============================================================================
@@ -144,7 +154,14 @@ void OathDevice::setErrorState(const QString &error)
 void OathDevice::setPassword(const QString& password)
 {
     qCDebug(YubiKeyOathDeviceLog) << "setPassword() for device" << m_deviceId;
+    const QMutexLocker locker(&m_passwordMutex);
     m_password = SecureMemory::SecureString(password);
+}
+
+SecureMemory::SecureString OathDevice::password() const
+{
+    const QMutexLocker locker(&m_passwordMutex);
+    return SecureMemory::SecureString(m_password.data());
 }
 
 // =============================================================================
@@ -153,30 +170,17 @@ void OathDevice::setPassword(const QString& password)
 
 Result<QString> OathDevice::generateCode(const QString& name)
 {
-    qCDebug(YubiKeyOathDeviceLog) << "generateCode() for" << name << "on device" << m_deviceId
-                                  << "- credentials cache size:" << m_credentials.size();
+    qCDebug(YubiKeyOathDeviceLog) << "generateCode() for" << name << "on device" << m_deviceId;
 
     // Serialize card access to prevent race conditions between threads
     QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
 
-    // Find credential to get its period and touch requirement
-    int period = 30; // Default period
-    bool requiresTouch = false;
-    bool found = false;
-    for (const auto &cred : m_credentials) {
-        if (cred.originalName == name) {
-            period = cred.period;
-            requiresTouch = cred.requiresTouch;
-            found = true;
-            qCDebug(YubiKeyOathDeviceLog) << "Found credential period:" << period << "requiresTouch:" << requiresTouch << "for" << name;
-            break;
-        }
-    }
-
     // Validate credential exists before calling PC/SC
-    if (!found) {
+    const QList<OathCredential> knownCredentials = credentials();
+    const auto credential = std::ranges::find(knownCredentials, name, &OathCredential::originalName);
+    if (credential == knownCredentials.end()) {
         qCWarning(YubiKeyOathDeviceLog) << "Credential" << name << "not found in cache"
-                                        << "(cache size:" << m_credentials.size() << ")"
+                                        << "(cache size:" << knownCredentials.size() << ")"
                                         << "- cannot generate code safely";
         return Result<QString>::error(OathErrorCodes::CREDENTIAL_NOT_FOUND);
     }
@@ -184,7 +188,8 @@ Result<QString> OathDevice::generateCode(const QString& name)
     // Begin PC/SC transaction
     // Skip SELECT OATH when password is set - authenticate() does its own SELECT to get
     // a fresh challenge, so CardTransaction's SELECT would be redundant (saves ~100-500ms)
-    const bool skipSelect = !m_password.isEmpty();
+    const SecureMemory::SecureString password = this->password();
+    const bool skipSelect = !password.isEmpty();
     const CardTransaction transaction(m_cardHandle, m_session.get(), skipSelect);
     if (!transaction.isValid()) {
         qCWarning(YubiKeyOathDeviceLog) << "Transaction failed:" << transaction.errorMessage();
@@ -192,9 +197,9 @@ Result<QString> OathDevice::generateCode(const QString& name)
     }
 
     // Authenticate if password required
-    if (!m_password.isEmpty()) {
+    if (!password.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Authenticating within transaction";
-        auto authResult = m_session->authenticate(m_password, m_deviceId);
+        const auto authResult = m_session->authenticate(password, m_deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication failed:" << authResult.error();
             return Result<QString>::error(i18n("Authentication failed"));
@@ -203,13 +208,13 @@ Result<QString> OathDevice::generateCode(const QString& name)
 
     // Emit touchRequired signal BEFORE calculateCode for touch-required credentials
     // This allows notification to appear before CALCULATE blocks waiting for user touch
-    if (requiresTouch) {
+    if (credential->requiresTouch) {
         qCDebug(YubiKeyOathDeviceLog) << "Emitting touchRequired signal before CALCULATE (preemptive notification)";
         Q_EMIT touchRequired();
     }
 
     // Calculate code (session no longer does its own transaction/SELECT/auth)
-    auto result = m_session->calculateCode(name, period);
+    auto result = m_session->calculateCode(name, credential->period);
 
     return result;
 }
@@ -231,13 +236,14 @@ Result<void> OathDevice::authenticateWithPassword(const QString& password)
     // Authenticate within transaction
     auto result = m_session->authenticate(password, m_deviceId);
     if (result.isSuccess()) {
-        m_password = SecureMemory::SecureString(password);
+        setPassword(password);
     }
 
     return result;
 }
 
-Result<void> OathDevice::addCredential(const OathCredentialData &data)
+Result<void> OathDevice::addCredential(const OathCredentialData &data, IfExists ifExists,
+                                       const std::stop_token &cancelled)
 {
     qCDebug(YubiKeyOathDeviceLog) << "addCredential() for device" << m_deviceId
                                    << "credential:" << data.name;
@@ -253,13 +259,35 @@ Result<void> OathDevice::addCredential(const OathCredentialData &data)
     }
 
     // Authenticate if password required
-    if (!m_password.isEmpty()) {
+    const SecureMemory::SecureString password = this->password();
+    if (!password.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Authenticating within transaction before adding credential";
-        auto authResult = m_session->authenticate(m_password, m_deviceId);
+        const auto authResult = m_session->authenticate(password, m_deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication failed:" << authResult.error();
             return authResult;
         }
+    }
+
+    if (ifExists == IfExists::Refuse) {
+        // Ask the device: m_credentials is also empty if the last fetch failed
+        const auto existing = m_session->calculateAll();
+        if (existing.isError()) {
+            qCWarning(YubiKeyOathDeviceLog) << "Cannot tell whether the credential exists:" << existing.error();
+            return Result<void>::error(existing.error() == OathErrorCodes::PASSWORD_REQUIRED
+                                           ? i18n("Password required but not available")
+                                           : i18n("Could not check whether a credential with this name already exists"));
+        }
+        const QString storedName = QString::fromUtf8(OathProtocol::storedName(data.name));
+        if (std::ranges::contains(existing.value(), storedName, &OathCredential::originalName)) {
+            qCWarning(YubiKeyOathDeviceLog) << "Credential already exists:" << data.name;
+            return Result<void>::error(i18n("Credential with this name already exists on the YubiKey"));
+        }
+    }
+
+    if (cancelled.stop_requested()) {
+        qCDebug(YubiKeyOathDeviceLog) << "Cancelled before writing the credential";
+        return Result<void>::error(QStringLiteral("Cancelled"));
     }
 
     // Add credential via session (no longer does its own transaction/SELECT/auth)
@@ -268,7 +296,7 @@ Result<void> OathDevice::addCredential(const OathCredentialData &data)
     if (result.isSuccess()) {
         qCDebug(YubiKeyOathDeviceLog) << "Credential added successfully, triggering cache update";
         // Trigger credential cache refresh to include new credential
-        updateCredentialCacheAsync(m_password);
+        updateCredentialCacheAsync(password);
     }
 
     return result;
@@ -290,9 +318,10 @@ Result<void> OathDevice::deleteCredential(const QString &name)
     }
 
     // Authenticate if password required
-    if (!m_password.isEmpty()) {
+    const SecureMemory::SecureString password = this->password();
+    if (!password.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Authenticating within transaction before deleting credential";
-        auto authResult = m_session->authenticate(m_password, m_deviceId);
+        const auto authResult = m_session->authenticate(password, m_deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication failed:" << authResult.error();
             return authResult;
@@ -305,7 +334,7 @@ Result<void> OathDevice::deleteCredential(const QString &name)
     if (result.isSuccess()) {
         qCDebug(YubiKeyOathDeviceLog) << "Credential deleted successfully, triggering cache update";
         // Trigger credential cache refresh to remove deleted credential
-        updateCredentialCacheAsync(m_password);
+        updateCredentialCacheAsync(password);
     }
 
     return result;
@@ -356,16 +385,24 @@ void OathDevice::updateCredentialCacheAsync(const QString& password)
         setState(Shared::DeviceState::FetchingCredentials);
     }
 
-    const QString passwordToUse = password.isEmpty() ? m_password : password;
+    const QString passwordToUse = password.isEmpty() ? this->password().data() : password;
+
+    // The key can be removed while the worker waits for its answer
+    const std::shared_ptr<void> keepAlive = m_keepAlive ? m_keepAlive() : nullptr;
 
     // Note: We don't store the QFuture because we communicate via signals/slots.
     // The m_updateInProgress flag tracks whether an update is running.
-    [[maybe_unused]] auto future = QtConcurrent::run([this, passwordToUse]() {
+    [[maybe_unused]] const auto future = QtConcurrent::run([this, keepAlive, passwordToUse] {
         qCDebug(YubiKeyOathDeviceLog) << "Background thread started for credential fetch";
 
         const QList<OathCredential> credentials = this->fetchCredentialsSync(passwordToUse);
 
-        qCDebug(YubiKeyOathDeviceLog) << "Fetched" << credentials.size() << "credentials in background thread";
+        // Before the Ready state, because whoever sees that state reads the list
+        {
+            const QMutexLocker locker(&m_credentialsMutex);
+            m_credentials = credentials;
+        }
+        qCDebug(YubiKeyOathDeviceLog) << "Updated credentials cache with" << credentials.size() << "credentials";
 
         // Transition to Ready state on success
         // setState() is thread-safe (uses mutex + emits signal)
@@ -378,15 +415,6 @@ void OathDevice::updateCredentialCacheAsync(const QString& password)
         } else {
             qCWarning(YubiKeyOathDeviceLog) << "NOT transitioning to Ready - state is" << Shared::deviceStateToString(currentState);
         }
-
-        // Update credentials cache BEFORE emitting signal. Guard the write with
-        // m_cardMutex (consistent with generateCode()'s read and the getters) so the
-        // QList is never written on a worker while read elsewhere (TASK-023).
-        {
-            QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
-            m_credentials = credentials;
-        }
-        qCDebug(YubiKeyOathDeviceLog) << "Updated credentials cache with" << credentials.size() << "credentials";
 
         // Clear the update-in-progress flag (atomic)
         m_updateInProgress.store(false);
@@ -437,11 +465,7 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
     } else {
         qCDebug(YubiKeyOathDeviceLog) << "  - password parameter: PROVIDED (length:" << password.length() << ")";
     }
-    if (m_password.isEmpty()) {
-        qCDebug(YubiKeyOathDeviceLog) << "  - m_password member: EMPTY";
-    } else {
-        qCDebug(YubiKeyOathDeviceLog) << "  - m_password member: SET (length:" << m_password.data().length() << ")";
-    }
+    qCDebug(YubiKeyOathDeviceLog) << "  - m_password member:" << (hasPassword() ? "SET" : "EMPTY");
 
     // Serialize card access to prevent race conditions between threads
     QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
@@ -454,7 +478,7 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
     }
 
     // Determine which password to use
-    const QString devicePassword = password.isEmpty() ? m_password : password;
+    const QString devicePassword = password.isEmpty() ? this->password().data() : password;
 
     // Authenticate if password required
     if (!devicePassword.isEmpty()) {
@@ -463,7 +487,7 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
         if (authResult.isSuccess()) {
             qCDebug(YubiKeyOathDeviceLog) << ">>> AUTHENTICATION SUCCESSFUL <<<";
             // Update stored password
-            m_password = SecureMemory::SecureString(devicePassword);
+            setPassword(devicePassword);
         } else {
             qCWarning(YubiKeyOathDeviceLog) << ">>> AUTHENTICATION FAILED <<<";
             qCWarning(YubiKeyOathDeviceLog) << "Error:" << authResult.error();
@@ -503,10 +527,8 @@ Result<void> OathDevice::reconnectCardHandle(const QString &readerName)
     qCDebug(YubiKeyOathDeviceLog) << "reconnectCardHandle() for device" << m_deviceId
              << "reader:" << readerName;
 
-    // NOTE: No mutex lock here - safe because:
-    // 1. Only called from main thread (onReconnectTimer)
-    // 2. Background thread waits in loop.exec() for reconnectReady signal, doesn't use m_cardHandle
-    // 3. Using mutex here would cause DEADLOCK (background thread holds mutex while waiting)
+    // NOTE: No lock of m_cardMutex here. The thread that has asked for the reconnect holds it while it
+    // waits for the result, and does not use m_cardHandle meanwhile.
 
     // 1. Disconnect old card handle to free PC/SC resource
     if (m_cardHandle != 0) {

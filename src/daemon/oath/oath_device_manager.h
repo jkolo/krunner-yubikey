@@ -7,67 +7,51 @@
 
 // Qt includes
 #include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QMutex>
 #include <QObject>
 #include <QString>
-#include <QTimer>
 
 // STL includes
 #include <memory>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 // Local includes
 #include "types/oath_credential.h"
-#include "types/device_state.h"
 #include "oath_device.h"
 #include "../pcsc/card_reader_monitor.h"
-#include "common/result.h"
-
-// Forward declarations for PC/SC types
-#ifdef __APPLE__
-#include <PCSC/winscard.h>
-#include <PCSC/wintypes.h>
-#else
-#include <winscard.h>
-#endif
 
 namespace YubiKeyOath {
 namespace Shared {
-    enum class DeviceBrand : uint8_t;  // Forward declaration
     class ConfigurationProvider;       // Forward declaration
 }
 namespace Daemon {
-    class YkOathSession;  // Forward declaration
-    class OathDevice;     // Forward declaration (already in oath_device.h but needed here)
     class DeviceReconnectCoordinator;  // Forward declaration
     class OathDeviceManager;           // Forward declaration (for DeviceLease)
 
 /**
  * @brief RAII lease for an OathDevice borrowed from OathDeviceManager (TASK-021).
  *
- * While a lease is alive the manager will not destroy the underlying OathDevice,
- * even if the device is hot-unplugged or "Forget"-ten mid-operation — the actual
- * erase is deferred until the last lease is released (in-flight refcount). This
- * prevents the use-after-free where a worker thread dereferences a device that the
- * D-Bus/main thread already erased. Move-only; obtain via OathDeviceManager::acquireDevice().
+ * While a lease is alive the manager will not destroy the underlying OathDevice, even if the key was
+ * removed or "Forget"-ten mid-operation. This prevents the use-after-free where a worker thread uses
+ * a device that the main thread already destroyed. Move-only; obtain via
+ * OathDeviceManager::acquireDevice(), release before the manager is destroyed.
  */
 class DeviceLease {
 public:
     DeviceLease() = default;
-    DeviceLease(OathDeviceManager *manager, QString deviceId, OathDevice *device)
-        : m_manager(manager), m_deviceId(std::move(deviceId)), m_device(device) {}
+    DeviceLease(OathDeviceManager *manager, OathDevice *device)
+        : m_manager(manager), m_device(device) {}
     ~DeviceLease();
 
     DeviceLease(const DeviceLease &) = delete;
     DeviceLease &operator=(const DeviceLease &) = delete;
 
     DeviceLease(DeviceLease &&other) noexcept
-        : m_manager(other.m_manager), m_deviceId(std::move(other.m_deviceId)), m_device(other.m_device) {
-        other.m_manager = nullptr;
-        other.m_device = nullptr;
-    }
+        : m_manager(std::exchange(other.m_manager, nullptr)), m_device(std::exchange(other.m_device, nullptr)) {}
     DeviceLease &operator=(DeviceLease &&other) noexcept;
 
     [[nodiscard]] OathDevice *operator->() const { return m_device; }
@@ -78,33 +62,25 @@ private:
     void release();
 
     OathDeviceManager *m_manager = nullptr;
-    QString m_deviceId;
     OathDevice *m_device = nullptr;
 };
 
 /**
- * @brief Manages multiple YubiKey devices for OATH (TOTP/HOTP) operations
- *
- * This class acts as a manager for multiple YubiKey devices, coordinating
- * PC/SC context, device lifecycle (hot-plug detection), and providing
- * access to individual device instances.
- *
- * Supports multiple YubiKey devices simultaneously via per-device instances.
- * Each device is represented by a YubiKeyOathDevice instance that manages
- * its own PC/SC connection, credentials, and authentication state.
+ * @brief Manages multiple OATH devices (YubiKey, Nitrokey) for TOTP/HOTP operations
  *
  * Responsibilities:
- * - PC/SC context management (shared by all devices)
  * - Device hot-plug detection via CardReaderMonitor
  * - Device connection/disconnection lifecycle
  * - Credential aggregation from multiple devices via getCredentials()
- * - Device access via getDevice(deviceId)
- * - Signal forwarding from individual devices for multi-device monitoring
+ * - Device access via getDevice(deviceId) and acquireDevice(deviceId)
  *
- * Usage Pattern:
- * - For device-specific operations: use getDevice(deviceId) and call methods on the device
- * - For multi-device aggregation: use getCredentials() to get all credentials
- * - For device lifecycle: listen to deviceConnected/deviceDisconnected signals
+ * Threads: The manager lives in the main thread, and only that thread changes the set of devices. It
+ * never talks to a card, because that can take long. Keys are connected to by PcscWorkerPool.
+ *
+ * Lifetime of devices: A key that comes back gets a new OathDevice, also if the old one is still in
+ * use. The old one is retired: it can't be found any more, sends no signals, and is destroyed when
+ * its last lease is released. In the main thread, the pointer from getDevice() stays valid until the
+ * caller returns to an event loop or runs one. Everything else needs a lease from acquireDevice().
  */
 class OathDeviceManager : public QObject
 {
@@ -118,9 +94,9 @@ public:
     explicit OathDeviceManager(QObject *parent = nullptr);
 
     /**
-     * @brief Destructor
+     * @brief Destructor. Calls cleanup().
      */
-    ~OathDeviceManager();
+    ~OathDeviceManager() override;
 
     /**
      * @brief Sets configuration provider for device settings
@@ -133,27 +109,16 @@ public:
 
     // Device lifecycle management
     /**
-     * @brief Initializes PC/SC context (without starting monitoring)
-     * @return Result indicating success or containing error message
+     * @brief Starts to look for keys and to connect to them, also to those that are already there
      *
-     * Creates PC/SC context but does NOT start reader monitoring.
-     * Call startMonitoring() after D-Bus interface is fully initialized.
-     */
-    Result<void> initialize();
-
-    /**
-     * @brief Starts PC/SC reader monitoring and device enumeration
-     *
-     * Should be called AFTER D-Bus interface is fully initialized with
-     * all database objects. Starts reader monitoring event loop and
-     * enumerates existing devices.
-     *
-     * NOTE: Must call initialize() first to create PC/SC context.
+     * Should be called AFTER D-Bus interface is fully initialized with all database objects.
      */
     void startMonitoring();
 
     /**
-     * @brief Cleans up resources and disconnects
+     * @brief Stops to look for keys, disconnects all devices and waits until all workers have finished
+     *
+     * Workers use the devices, this manager and the services, so call it before any of them is destroyed.
      */
     void cleanup();
 
@@ -210,25 +175,19 @@ public:
     /**
      * @brief Acquires an RAII lease on a device, safe to use across thread boundaries (TASK-021)
      * @param deviceId Device ID to borrow
-     * @return A valid DeviceLease, or an empty lease if the device is absent or being removed
+     * @return A valid DeviceLease, or an empty lease if the device is absent
      *
-     * Increments the device's in-flight refcount under m_devicesMutex. The device will
-     * not be destroyed until the returned lease (and any others) is released. Capture the
-     * lease into a worker lambda for the WHOLE operation — not just the lookup — so the
-     * device cannot be erased while a worker still holds it. Replaces raw getDevice() for
-     * cross-thread use.
+     * The device will not be destroyed until the returned lease (and any others) is released.
+     * Capture the lease into a worker lambda for the WHOLE operation — not just the lookup — so the
+     * device cannot be destroyed while a worker still uses it.
+     * Virtual to allow mocking in tests.
      */
-    DeviceLease acquireDevice(const QString &deviceId);
+    virtual DeviceLease acquireDevice(const QString &deviceId);
 
     /**
      * @brief Releases a device lease (called by ~DeviceLease) — internal use
-     * @param deviceId Device ID previously acquired
-     *
-     * Decrements the in-flight refcount. If the device was marked for removal while
-     * leases were outstanding, the last release triggers the deferred erase, marshaled
-     * to the manager thread.
      */
-    void releaseDevice(const QString &deviceId);
+    void releaseDevice(const OathDevice *device);
 
     /**
      * @brief Removes device from memory (called when device is forgotten)
@@ -237,12 +196,14 @@ public:
      * This method clears the device from m_devices map, effectively
      * forgetting it from the daemon's runtime state. Used when a device
      * is removed from configuration/database via ForgetDevice().
+     * If the key stays plugged in, it is connected to again after it was removed and came back.
      */
     virtual void removeDeviceFromMemory(const QString &deviceId);
 
     /**
      * @brief Asynchronously reconnects to YubiKey after card reset
      * @param deviceId Device ID to reconnect
+     * @param device The device that needs it. If another one has taken its place, the reconnect fails.
      * @param readerName PC/SC reader name to reconnect to
      * @param command APDU command to retry after successful reconnect
      *
@@ -255,25 +216,10 @@ public:
      * The exponential backoff allows external apps (like ykman) to release
      * the card before we retry connection.
      */
-    void reconnectDeviceAsync(const QString &deviceId, const QString &readerName, const QByteArray &command);
+    void reconnectDeviceAsync(const QString &deviceId, const OathDevice *device,
+                              const QString &readerName, const QByteArray &command);
 
 Q_SIGNALS:
-    /**
-     * @brief Emitted when YubiKey touch is required
-     */
-    void touchRequired();
-
-    /**
-     * @brief Emitted when an error occurs
-     * @param error Error description
-     */
-    void errorOccurred(const QString &error);
-
-    /**
-     * @brief Emitted when credential list changes
-     */
-    void credentialsChanged();
-
     /**
      * @brief Emitted when a YubiKey device is connected
      * @param deviceId Device ID of the connected YubiKey
@@ -319,145 +265,31 @@ Q_SIGNALS:
      */
     void reconnectCompleted(const QString &deviceId, bool success);
 
-    /**
-     * @brief Emitted when device state changes
-     * @param deviceId Device ID whose state changed
-     * @param state New device state
-     *
-     * Emitted during async device initialization to track progress:
-     * - Disconnected → Connecting (SCardConnect started)
-     * - Connecting → Authenticating (PC/SC connected, loading password)
-     * - Authenticating → FetchingCredentials (starting credential fetch)
-     * - FetchingCredentials → Ready (initialization complete)
-     * - Any state → Error (on failure)
-     */
-    void deviceStateChanged(const QString &deviceId, Shared::DeviceState state);
-
 private Q_SLOTS:
-    /**
-     * @brief Handles reader list change (device added/removed)
-     */
-    void onReaderListChanged();
-
-    /**
-     * @brief Handles card insertion event from monitor
-     * @param readerName Name of reader with inserted card
-     */
     void onCardInserted(const QString &readerName);
-
-    /**
-     * @brief Handles card removal event from monitor
-     * @param readerName Name of reader with removed card
-     */
     void onCardRemoved(const QString &readerName);
-
-    /**
-     * @brief Handles completion of asynchronous credential cache fetching for specific device
-     * @param deviceId Device ID that was updated
-     * @param credentials List of fetched credentials
-     */
-    void onCredentialCacheFetchedForDevice(const QString &deviceId, const QList<OathCredential> &credentials);
-
-
-    /**
-     * @brief Handles PC/SC service loss (pcscd restart)
-     *
-     * Triggered by CardReaderMonitor::pcscServiceLost() signal when SCARD_E_NO_SERVICE detected.
-     * Performs automatic PC/SC context recreation:
-     * 1. Stop monitoring
-     * 2. Disconnect all devices (card handles become invalid)
-     * 3. Release old context
-     * 4. Wait 2 seconds for pcscd stabilization
-     * 5. Re-establish context
-     * 6. Reset monitor state and restart monitoring
-     *
-     * This ensures daemon continues operating after pcscd restart without manual intervention.
-     */
-    void handlePcscServiceLost();
+    void onPcscServiceLost();
 
 private:
-    // Core PC/SC operations
-    /**
-     * @brief Enumerates readers and connects to devices asynchronously
-     *
-     * Called from initialize() to avoid blocking daemon startup.
-     * Runs in worker pool to enumerate PC/SC readers and connect to each.
-     */
-    void enumerateAndConnectDevicesAsync();
-
-    /**
-     * @brief Asynchronously connects to specific YubiKey device by reader name
-     * @param readerName PC/SC reader name to connect to
-     *
-     * Submits device connection task to PcscWorkerPool with Normal priority.
-     * Emits deviceStateChanged() signals during progress:
-     * - Connecting (when PC/SC connection starts)
-     * - Ready (when device fully initialized)
-     * - Error (on failure)
-     *
-     * Emits deviceConnected(deviceId) on success.
-     */
-    void connectToDeviceAsync(const QString &readerName);
-
-    /**
-     * @brief Synchronous device connection (internal use only)
-     * @param readerName PC/SC reader name to connect to
-     * @return Device ID (hex string) on success, empty string on failure
-     *
-     * @deprecated Used internally by async wrapper. Will be refactored.
-     *
-     * Creates temporary OathSession to execute SELECT and get device ID.
-     */
-    QString connectToDevice(const QString &readerName);
-
-    /**
-     * @brief Disconnects from specific YubiKey device
-     * @param deviceId Device ID to disconnect
-     */
+    void connectToReader(const QString &readerName);
+    void onConnected(const QString &readerName, std::unique_ptr<OathDevice> device);
+    void addDevice(std::unique_ptr<OathDevice> newDevice);
     void disconnectDevice(const QString &deviceId);
 
-    /**
-     * @brief Factory method: Creates appropriate OathSession for device brand
-     * @param brand Device brand (YubiKey, Nitrokey, etc.)
-     * @param cardHandle PC/SC card handle
-     * @param protocol PC/SC protocol (T=0 or T=1)
-     * @param deviceId Device ID for logging
-     * @return Brand-specific session instance (YkOathSession or NitrokeyOathSession)
-     *
-     * This factory method implements Dependency Inversion Principle:
-     * - Manager depends on abstraction (YkOathSession base class)
-     * - Concrete session types are selected at runtime based on brand
-     * - Easy to extend for new brands without modifying manager
-     */
-    std::unique_ptr<YkOathSession> createSession(Shared::DeviceBrand brand,
-                                                 SCARDHANDLE cardHandle,
-                                                 DWORD protocol,
-                                                 const QString &deviceId);
-
-    /**
-     * @brief Factory method: Creates appropriate OathDevice for device brand
-     * @param brand Device brand (YubiKey, Nitrokey, etc.)
-     * @param deviceId Device ID
-     * @param readerName PC/SC reader name
-     * @param cardHandle PC/SC card handle
-     * @param protocol PC/SC protocol
-     * @param challenge Challenge from SELECT response
-     * @param requiresPassword Password requirement flag
-     * @return Brand-specific device instance (YubiKeyOathDevice or NitrokeyOathDevice)
-     */
-    std::unique_ptr<OathDevice> createDevice(Shared::DeviceBrand brand,
-                                            const QString &deviceId,
-                                            const QString &readerName,
-                                            SCARDHANDLE cardHandle,
-                                            DWORD protocol,
-                                            const QByteArray &challenge,
-                                            bool requiresPassword);
+    /// @return False if there is no such device
+    bool retireDevice(const QString &deviceId);
+    void destroyRetiredDevices();
 
     // Member variables
     CardReaderMonitor *m_readerMonitor;
     Shared::ConfigurationProvider *m_config = nullptr;  ///< Configuration provider (not owned)
-    mutable QMutex m_devicesMutex;  ///< Protects m_devices map from concurrent access
-    QMap<QString, QString> m_readerToDeviceMap;  ///< Tracks which readers are in use (reader name → device ID) to prevent duplicate connections
+
+    /// What happened to a card while a worker connects to it
+    struct Connecting {
+        bool cardGone = false;  ///< It was removed, so the result is useless
+        bool newCard = false;   ///< Then a card was inserted, maybe the same one
+    };
+    QHash<QString, Connecting> m_connecting;  ///< by reader name, one worker at most for each reader
 
     // Use std::unordered_map for unique_ptr support (Qt containers don't support move-only types)
     struct QStringHash {
@@ -465,28 +297,19 @@ private:
             return qHash(key);
         }
     };
-    std::unordered_map<QString, std::unique_ptr<OathDevice>, QStringHash> m_devices;  ///< deviceId → device instance mapping for multi-device support
-
-    /// Per-device in-flight lease refcount + pending-removal flag (TASK-021).
-    /// Guarded by m_devicesMutex. Keyed by deviceId, parallel to m_devices.
-    struct DeviceRefState {
-        int inFlight = 0;     ///< number of live DeviceLease handles
-        bool removing = false; ///< device scheduled for removal; no new leases granted
+    struct ManagedDevice {
+        std::unique_ptr<OathDevice> device;
+        int leases = 0;
     };
-    std::unordered_map<QString, DeviceRefState, QStringHash> m_deviceRefs;
+    std::unordered_map<QString, ManagedDevice, QStringHash> m_devices;  ///< by device ID
+    std::vector<ManagedDevice> m_retiredDevices;
 
-    /// Marks a device for removal and erases it immediately if no leases are
-    /// outstanding, otherwise defers the erase to the last releaseDevice(). Caller
-    /// MUST hold m_devicesMutex (TASK-021).
-    void requestRemoveLocked(const QString &deviceId);
+    /// Protects m_devices and m_retiredDevices. Devices lock it during OATH operations, so none of
+    /// these may be called while holding it.
+    mutable QMutex m_devicesMutex;
 
-    /// Erases the device + its refstate + reader mapping. Caller MUST hold
-    /// m_devicesMutex. Runs ~OathDevice on the calling thread, so it is only ever
-    /// invoked on the manager thread (directly, or via a queued release) (TASK-021).
-    void eraseDeviceLocked(const QString &deviceId);
-
-    SCARDCONTEXT m_context = 0;  ///< PC/SC context (shared by all devices)
-    bool m_initialized = false;  ///< Tracks initialization state
+    /// @return Null if the device is unknown. The caller must hold m_devicesMutex.
+    ManagedDevice *findDevice(const OathDevice *device);
 
     // Reconnect coordinator (extracted from inline state management)
     std::unique_ptr<DeviceReconnectCoordinator> m_reconnectCoordinator;

@@ -13,7 +13,9 @@
 #include <QObject>
 #include <QString>
 #include <QList>
+#include <algorithm>
 #include <optional>
+#include <stop_token>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -72,7 +74,6 @@ public:
     bool requiresPassword() const override { return m_mockRequiresPassword; }
     quint8 formFactor() const override { return m_mockFormFactor; }
     QList<Shared::OathCredential> credentials() const override { return m_mockCredentials; }
-    bool isUpdateInProgress() const override { return m_mockUpdateInProgress; }
 
     // ========== OATH Operations ==========
 
@@ -106,21 +107,27 @@ public:
         return Shared::Result<QString>::error(QStringLiteral("Credential not found"));
     }
 
-    Shared::Result<void> addCredential(const Shared::OathCredentialData &data) override
+    Shared::Result<void> addCredential(const Shared::OathCredentialData &data, IfExists ifExists,
+                                       const std::stop_token &cancelled) override
     {
         // If custom result is set, return it
         if (m_mockAddCredentialResult.has_value()) {
             return m_mockAddCredentialResult.value();
         }
 
-        // Default behavior: check for duplicates
-        for (const auto &cred : m_mockCredentials) {
-            if (cred.originalName == data.name) {
-                return Shared::Result<void>::error(QStringLiteral("Credential already exists"));
-            }
+        // Default behavior: refuse or replace a credential of the same name, as the real device does
+        if (ifExists == IfExists::Refuse
+            && std::ranges::contains(m_mockCredentials, data.name, &Shared::OathCredential::originalName)) {
+            return Shared::Result<void>::error(QStringLiteral("Credential already exists"));
+        }
+        if (cancelled.stop_requested()) {
+            return Shared::Result<void>::error(QStringLiteral("Cancelled"));
         }
 
-        // Add credential
+        // Add credential, in place of one with the same name
+        m_mockCredentials.removeIf([&data](const Shared::OathCredential &cred) {
+            return cred.originalName == data.name;
+        });
         Shared::OathCredential newCred;
         newCred.originalName = data.name;
         newCred.issuer = data.issuer;
@@ -355,7 +362,6 @@ private:
     Shared::DeviceModel m_mockDeviceModel;
     quint32 m_mockSerialNumber;
     quint8 m_mockFormFactor;
-    bool m_mockUpdateInProgress{false};
     bool m_mockRequiresPassword{false};
 
     // Mock credential data

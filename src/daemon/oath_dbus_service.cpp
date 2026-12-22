@@ -47,7 +47,6 @@ void OathDBusService::registerDBusTypes()
 OathDBusService::OathDBusService(QObject *parent)
     : QObject(parent)
     , m_service(std::make_unique<OathService>(this))
-    , m_manager(nullptr)
 {
     // Register D-Bus types before any D-Bus operations
     registerDBusTypes();
@@ -56,7 +55,7 @@ OathDBusService::OathDBusService(QObject *parent)
 
     // Create and register Manager object at /pl/jkolo/yubikey/oath
     const QDBusConnection connection = QDBusConnection::sessionBus();
-    m_manager = new OathManagerObject(m_service.get(), connection, this);
+    m_manager = std::make_unique<OathManagerObject>(m_service.get(), connection);
 
     if (!m_manager->registerObject()) {
         qCCritical(OathDaemonLog) << "OathDBusService: Failed to register Manager object - daemon cannot function";

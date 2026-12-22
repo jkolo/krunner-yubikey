@@ -4,8 +4,10 @@
  */
 
 #include "credential_service.h"
+#include "../actions/action_readiness.h"
 #include "../oath/oath_device_manager.h"
 #include "../oath/oath_device.h"
+#include "../oath/oath_protocol.h"
 #include "../storage/oath_database.h"
 #include "../../shared/config/configuration_provider.h"
 #include "../logging_categories.h"
@@ -14,16 +16,33 @@
 #include "utils/device_name_formatter.h"
 
 #include <QTimer>
+#include <QThread>
 #include <QFutureWatcher>
 #include <QMetaObject>
 #include <QPointer>
 #include <memory>
+#include <stop_token>
+#include <utility>
 #include <QtConcurrent/QtConcurrent>
 #include <KLocalizedString>
 
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
+
+namespace {
+
+/// Leases the device unless it is unplugged or still initializing, when its password is not loaded yet
+DeviceLease acquireReadyDevice(OathDeviceManager &manager, const QString &deviceId)
+{
+    DeviceLease device = manager.acquireDevice(deviceId);
+    if (device && shouldDeferActionUntilReady(device->state())) {
+        return {};
+    }
+    return device;
+}
+
+} // namespace
 
 CredentialService::CredentialService(OathDeviceManager *deviceManager,
                                    OathDatabase *database,
@@ -193,7 +212,7 @@ GenerateCodeResult CredentialService::generateCode(const QString &deviceId,
                               << credentialName << "on device:" << deviceId;
 
     // Get device instance
-    auto *device = m_deviceManager->getDevice(deviceId);
+    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
         return {.code = QString(), .validUntil = 0};
@@ -231,6 +250,13 @@ GenerateCodeResult CredentialService::generateCode(const QString &deviceId,
     return {.code = code, .validUntil = validUntil};
 }
 
+bool CredentialService::needsInteractiveMode(const QString &deviceId,
+                                             const QString &name,
+                                             const QString &secret)
+{
+    return deviceId.isEmpty() || name.isEmpty() || secret.isEmpty();
+}
+
 AddCredentialResult CredentialService::addCredential(const QString &deviceId,
                                                     const QString &name,
                                                     const QString &secret,
@@ -245,9 +271,7 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
                               << "name:" << name << "hasSecret:" << !secret.isEmpty();
 
     // Check if we need interactive mode (dialog)
-    const bool needsInteractiveMode = deviceId.isEmpty() || name.isEmpty() || secret.isEmpty();
-
-    if (needsInteractiveMode) {
+    if (needsInteractiveMode(deviceId, name, secret)) {
         qCDebug(OathDaemonLog) << "CredentialService: Using interactive mode (showing dialog asynchronously)";
 
         // Prepare initial data with provided parameters (or defaults)
@@ -281,7 +305,7 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
     qCDebug(OathDaemonLog) << "CredentialService: Using automatic mode (no dialog)";
 
     // Get device instance
-    auto *device = m_deviceManager->getDevice(deviceId);
+    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
         return {QStringLiteral("Error"), i18n("Device not found")};
@@ -347,7 +371,7 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
     }
 
     qCDebug(OathDaemonLog) << "CredentialService: Credential added successfully";
-    return {QStringLiteral("Success"), i18n("Credential added successfully")};
+    return {QStringLiteral("Success"), QString::fromUtf8(OathProtocol::storedName(data.name))};
 }
 
 bool CredentialService::deleteCredential(const QString &deviceId, const QString &credentialName)
@@ -360,7 +384,7 @@ bool CredentialService::deleteCredential(const QString &deviceId, const QString 
     }
 
     // Get device instance
-    auto *device = m_deviceManager->getDevice(deviceId);
+    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
         return false;
@@ -546,12 +570,14 @@ void CredentialService::deleteCredentialAsync(const QString &deviceId, const QSt
 void CredentialService::showAddCredentialDialogAsync(const QString &deviceId,
                                                      const OathCredentialData &initialData)
 {
+    Q_ASSERT(QThread::currentThread() == thread());  // widgets only work on the GUI thread
+
     qCDebug(OathDaemonLog) << "CredentialService: Showing add credential dialog asynchronously";
 
     // Get all available devices (connected and disconnected)
     const QList<DeviceInfo> availableDevices = getAvailableDevices();
 
-    // Create dialog on heap (will be deleted by showSaveResult on success, or manually on cancel)
+    // Create dialog on heap (deleted by showSaveResult on success, or below when the user closes it)
     auto *dialog = new AddCredentialDialog(initialData, availableDevices, deviceId);
 
     // Keep dialog alive in active dialogs list (important for disconnected device waiting)
@@ -563,9 +589,18 @@ void CredentialService::showAddCredentialDialogAsync(const QString &deviceId,
         qCDebug(OathDaemonLog) << "CredentialService: Dialog destroyed, removed from active list";
     });
 
+    // Closing must cancel: a dialog that is only hidden goes on waiting and writes to the device later.
+    // The worker thread must not touch the dialog, so it gets a flag to look at.
+    std::stop_source closed;
+    const std::stop_token cancelled = closed.get_token();
+    connect(dialog, &QDialog::rejected, dialog, [dialog, closed = std::move(closed)] mutable {
+        closed.request_stop();
+        dialog->deleteLater();
+    });
+
     // Connect credentialReadyToSave signal to handle async save
     connect(dialog, &AddCredentialDialog::credentialReadyToSave,
-            this, [this, dialog](const OathCredentialData &data, const QString &selectedDeviceId) {
+            this, [this, dialog, cancelled](const OathCredentialData &data, const QString &selectedDeviceId) {
         qCDebug(OathDaemonLog) << "CredentialService: Credential ready to save -"
                                   << "name:" << data.name
                                   << "issuer:" << data.issuer
@@ -578,59 +613,52 @@ void CredentialService::showAddCredentialDialogAsync(const QString &deviceId,
                                   << "secret length:" << data.secret.length()
                                   << "device:" << selectedDeviceId;
 
-        // === SINGLE CODE PATH: Check device connection ===
-        auto *device = m_deviceManager->getDevice(selectedDeviceId);
+        if (selectedDeviceId.isEmpty()) {
+            qCWarning(OathDaemonLog) << "CredentialService: No device selected";
+            dialog->showSaveResult(false, i18n("No device selected"));
+            return;
+        }
 
-        if (!device) {
-            // Device NOT connected - wait for connection
-            qCDebug(OathDaemonLog) << "CredentialService: Device not connected, waiting for connection:" << selectedDeviceId;
+        DeviceLease readyDevice = acquireReadyDevice(*m_deviceManager, selectedDeviceId);
+        if (!readyDevice) {
+            qCDebug(OathDaemonLog) << "CredentialService: Device not ready, waiting for it:" << selectedDeviceId;
 
             // Update dialog overlay
-            dialog->updateOverlayStatus(i18n("Waiting for device connection..."));
+            dialog->updateOverlayStatus(i18n("Waiting for device connection"));
 
-            // Wait for the device to connect. Tie the connection's lifetime to the
+            // Wait until the credentials are fetched: after deviceConnected alone, the password
+            // may not be loaded yet. Tie the connection's lifetime to the
             // dialog (context = dialog) so it auto-disconnects if the dialog is
             // destroyed, and guard the captured pointer with QPointer — no leaked
             // QMetaObject::Connection and no use-after-free on the cancel /
             // device-never-connected path (TASK-030).
             const QPointer<AddCredentialDialog> guard(dialog);
             auto connection = std::make_shared<QMetaObject::Connection>();
-            *connection = connect(m_deviceManager, &OathDeviceManager::deviceConnected,
-                    dialog, [this, guard, data, selectedDeviceId, connection](const QString &deviceId) {
+            *connection = connect(m_deviceManager, &OathDeviceManager::credentialCacheFetchedForDevice,
+                    dialog, [this, guard, data, selectedDeviceId, cancelled, connection](const QString &deviceId) {
                 if (deviceId != selectedDeviceId || !guard) {
                     return;
                 }
-                qCDebug(OathDaemonLog) << "CredentialService: Device connected:" << deviceId;
+                DeviceLease readyDevice = acquireReadyDevice(*m_deviceManager, deviceId);
+                if (!readyDevice) {
+                    return;  // unplugged in the meantime, so go on waiting
+                }
+                qCDebug(OathDaemonLog) << "CredentialService: Device ready:" << deviceId;
 
-                // Single-shot: disconnect after the first matching connection.
+                // Single-shot: disconnect after the first matching device.
                 QObject::disconnect(*connection);
 
-                guard->updateOverlayStatus(i18n("Device connected - saving credential..."));
-
-                QString errorMessage;
-                auto *device = validateCredentialBeforeSave(data, selectedDeviceId, errorMessage);
-                if (!device) {
-                    guard->showSaveResult(false, errorMessage);
-                    return;
-                }
+                guard->updateOverlayStatus(i18n("Device connected - saving credential"));
 
                 // Save credential asynchronously (extracted helper method)
-                saveCredentialToDeviceAsync(device, data, guard);
+                saveCredentialToDeviceAsync(std::move(readyDevice), data, guard, cancelled);
             });
 
             return;  // Exit early - wait for device
         }
 
-        // === Device connected - validate and save ===
-        QString errorMessage;
-        device = validateCredentialBeforeSave(data, selectedDeviceId, errorMessage);
-        if (!device) {
-            dialog->showSaveResult(false, errorMessage);
-            return;
-        }
-
         // Save credential asynchronously (extracted helper method)
-        saveCredentialToDeviceAsync(device, data, dialog);
+        saveCredentialToDeviceAsync(std::move(readyDevice), data, dialog, cancelled);
     });
 
     // Ensure dialog is visible and on top (important for daemon processes without main window)
@@ -676,59 +704,19 @@ QList<DeviceInfo> CredentialService::getAvailableDevices()
     return availableDevices;
 }
 
-OathDevice* CredentialService::validateCredentialBeforeSave(const OathCredentialData &data,
-                                                                    const QString &selectedDeviceId,
-                                                                    QString &errorMessage)
-{
-    // Check device exists
-    if (selectedDeviceId.isEmpty()) {
-        qCWarning(OathDaemonLog) << "CredentialService: No device selected";
-        errorMessage = i18n("No device selected");
-        return nullptr;
-    }
-
-    auto *device = m_deviceManager->getDevice(selectedDeviceId);
-    if (!device) {
-        qCWarning(OathDaemonLog) << "CredentialService: Device" << selectedDeviceId << "not found";
-        errorMessage = i18n("Device not found");
-        return nullptr;
-    }
-
-    // Check for duplicate credential
-    auto existingCredentials = device->credentials();
-    for (const auto &cred : existingCredentials) {
-        if (cred.originalName == data.name) {
-            qCWarning(OathDaemonLog) << "CredentialService: Credential already exists:" << data.name;
-            errorMessage = i18n("Credential with this name already exists on the YubiKey");
-            return nullptr;
-        }
-    }
-
-    // Validation passed
-    return device;
-}
-
-void CredentialService::saveCredentialToDeviceAsync(OathDevice *device,
+void CredentialService::saveCredentialToDeviceAsync(DeviceLease device,
                                                      const OathCredentialData &data,
-                                                     AddCredentialDialog *dialog)
+                                                     const QPointer<AddCredentialDialog> &dialog,
+                                                     const std::stop_token &cancelled)
 {
-    Q_ASSERT(device);
-
-    // Acquire an RAII lease so the device cannot be freed while the add-credential
+    // Share the RAII lease so the device cannot be freed while the add-credential
     // worker runs (hot-unplug / Forget mid-save would otherwise be a UAF) — TASK-021.
-    auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(device->deviceId()));
-    if (!*lease) {
-        qCWarning(OathDaemonLog) << "CredentialService: Device gone before save";
-        if (dialog) {
-            dialog->showSaveResult(false, i18n("Device not found"));
-        }
-        return;
-    }
+    const auto lease = std::make_shared<DeviceLease>(std::move(device));
     OathDevice *dev = lease->get();
 
     // Run addCredential in background thread to avoid blocking UI. The lease (captured
     // by value) keeps the device alive for the worker and the result watcher.
-    QFuture<Result<void>> const future = QtConcurrent::run([lease, dev, data]() -> Result<void> {
+    QFuture<Result<void>> const future = QtConcurrent::run([lease, dev, data, cancelled]() -> Result<void> {
         qCDebug(OathDaemonLog) << "CredentialService: Background thread - starting addCredential";
 
         // Make copy for modification
@@ -741,7 +729,7 @@ void CredentialService::saveCredentialToDeviceAsync(OathDevice *device,
         }
 
         // PC/SC operation in background thread
-        return dev->addCredential(dialogData);
+        return dev->addCredential(dialogData, OathDevice::IfExists::Refuse, cancelled);
     });
 
     // Watch future and handle result in UI thread
@@ -765,7 +753,7 @@ void CredentialService::saveCredentialToDeviceAsync(OathDevice *device,
                     0,
                     QStringLiteral("yubikey"),
                     i18n("Credential Added"),
-                    i18n("Credential '%1' has been added successfully").arg(data.name),
+                    i18n("Credential '%1' has been added successfully", data.name),
                     QStringList(),
                     QVariantMap(),
                     5000

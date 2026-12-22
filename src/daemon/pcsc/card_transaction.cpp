@@ -6,6 +6,7 @@
 #include "card_transaction.h"
 #include "../logging_categories.h"
 
+#include <KLocalizedString>
 #include <QLoggingCategory>
 
 namespace YubiKeyOath {
@@ -30,7 +31,7 @@ CardTransaction::CardTransaction(SCARDHANDLE cardHandle,
     const LONG result = SCardBeginTransaction(m_cardHandle);
 
     if (result != SCARD_S_SUCCESS) {
-        m_error = QStringLiteral("SCardBeginTransaction failed: 0x%1").arg(result, 0, 16);
+        m_error = i18n("Could not access the card (SCardBeginTransaction: 0x%1)", QString::number(result, 16));
         qCWarning(YubiKeyPcscLog) << m_error;
         return;
     }
@@ -55,7 +56,7 @@ CardTransaction::CardTransaction(SCARDHANDLE cardHandle,
         auto selectResult = session->selectOathApplication(challenge, firmwareVersion);
 
         if (selectResult.isError()) {
-            m_error = QStringLiteral("SELECT OATH failed: %1").arg(selectResult.error());
+            m_error = i18n("SELECT OATH failed: %1", selectResult.error());
             qCWarning(YubiKeyPcscLog) << m_error;
             // Keep m_transactionStarted = true so destructor will call EndTransaction
             return;

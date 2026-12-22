@@ -32,8 +32,8 @@ namespace Daemon {
  * Usage:
  * @code
  * auto *overlay = new ProcessingOverlay(parentWidget);
- * overlay->show("Processing...");  // Show with message
- * overlay->updateStatus("Almost done..."); // Update message with fade
+ * overlay->show("Processing");  // Show with message, the overlay adds the dots
+ * overlay->updateStatus("Almost done"); // Update message with fade
  * overlay->hide();  // Hide overlay
  * @endcode
  */

@@ -5,6 +5,10 @@
 
 #include <QTest>
 #include <QSignalSpy>
+#include <QThread>
+
+#include <functional>
+#include <memory>
 
 #include "daemon/services/password_service.h"
 #include "mocks/mock_oath_device_manager.h"
@@ -29,7 +33,7 @@ using namespace YubiKeyOath::Shared;
  * - MockSecretStorage - KWallet mock with configurable save/load behavior
  * - TestDeviceFixture - Factory for creating device records
  *
- * Test cases (9 tests):
+ * Test cases (12 tests):
  * 1. testSavePasswordSuccess() - Valid password saved to device and KWallet
  * 2. testSavePasswordInvalidPassword() - Wrong password rejected by device
  * 3. testSavePasswordDeviceNotFound() - Missing device returns error
@@ -39,6 +43,9 @@ using namespace YubiKeyOath::Shared;
  * 7. testChangePasswordDeviceNotFound() - Missing device returns error
  * 8. testPasswordPersistence() - Saved password can be loaded from KWallet
  * 9. testKWalletFailureHandling() - KWallet save failures handled gracefully
+ * 10. testWorkerLeavesDatabaseToItsThread() - Database is only used in the thread that opened it
+ * 11. testStoresNoPasswordOfForgottenDevice() - Device forgotten while its password was being checked
+ * 12. testKeepsPasswordIfDatabaseDoesNotWork() - Failed query is not taken for a forgotten device
  */
 class TestPasswordService : public QObject
 {
@@ -368,6 +375,87 @@ private Q_SLOTS:
         qDebug() << "✓ KWallet failure handled gracefully";
     }
 
+    // D-Bus requests are handled in workers, but a SQL connection may only be used in the thread that created it
+    void testWorkerLeavesDatabaseToItsThread_data()
+    {
+        QTest::addColumn<Request>("request");
+        QTest::addColumn<bool>("requiresPassword");
+
+        QTest::newRow("save password")
+            << Request([](PasswordService *service, const QString &id) { return service->savePassword(id, "secret"); }) << true;
+        QTest::newRow("save password for key without one")
+            << Request([](PasswordService *service, const QString &id) { return service->savePassword(id, "other"); }) << false;
+        QTest::newRow("change password")
+            << Request([](PasswordService *service, const QString &id) { return service->changePassword(id, "secret", "new"); }) << true;
+        QTest::newRow("remove password")
+            << Request([](PasswordService *service, const QString &id) { return service->changePassword(id, "secret", ""); }) << false;
+    }
+
+    void testWorkerLeavesDatabaseToItsThread()
+    {
+        QFETCH(const Request, request);
+        QFETCH(const bool, requiresPassword);
+
+        const QString deviceId = QStringLiteral("1234567890ABCDEF");
+        auto *device = new MockOathDevice(deviceId, this);
+        device->setRequiresPassword(true);
+        device->setCorrectPassword(QStringLiteral("secret"));
+        device->setCredentials({OathCredential(QStringLiteral("GitHub:user"))});
+        m_deviceManager->addDevice(device);
+        m_database->addDevice(deviceId, QStringLiteral("YubiKey"), !requiresPassword);
+
+        QVERIFY(runInWorker(request, deviceId));
+
+        QCOMPARE(m_database->requiresPassword(deviceId), !requiresPassword);
+        QCoreApplication::processEvents();
+        QCOMPARE(m_database->requiresPassword(deviceId), requiresPassword);
+    }
+
+    /// "Forget" removes the password and the database entry, while a worker can still be waiting for the device
+    void testStoresNoPasswordOfForgottenDevice_data()
+    {
+        QTest::addColumn<Request>("request");
+
+        QTest::newRow("save password")
+            << Request([](PasswordService *service, const QString &id) { return service->savePassword(id, "secret"); });
+        QTest::newRow("change password")
+            << Request([](PasswordService *service, const QString &id) { return service->changePassword(id, "secret", "new"); });
+    }
+
+    void testStoresNoPasswordOfForgottenDevice()
+    {
+        QFETCH(const Request, request);
+
+        const QString deviceId = QStringLiteral("1234567890ABCDEF");
+        auto *device = new MockOathDevice(deviceId, this);
+        device->setRequiresPassword(true);
+        device->setCorrectPassword(QStringLiteral("secret"));
+        m_deviceManager->addDevice(device);
+        QVERIFY(!m_database->hasDevice(deviceId));
+
+        QVERIFY(runInWorker(request, deviceId));
+
+        QVERIFY(m_secretStorage->hasPassword(deviceId));
+        QCoreApplication::processEvents();
+        QVERIFY(!m_secretStorage->hasPassword(deviceId));
+    }
+
+    /// Then it cannot tell whether the device was forgotten
+    void testKeepsPasswordIfDatabaseDoesNotWork()
+    {
+        const QString deviceId = QStringLiteral("1234567890ABCDEF");
+        auto *device = new MockOathDevice(deviceId, this);
+        device->setRequiresPassword(true);
+        device->setCorrectPassword(QStringLiteral("secret"));
+        m_deviceManager->addDevice(device);
+        OathDatabase database;  // was never opened
+        PasswordService service(m_deviceManager, &database, m_secretStorage);
+
+        QVERIFY(service.savePassword(deviceId, QStringLiteral("secret")));
+
+        QVERIFY(m_secretStorage->hasPassword(deviceId));
+    }
+
     void cleanupTestCase()
     {
         qDebug() << "\n========================================";
@@ -388,12 +476,26 @@ private Q_SLOTS:
         qDebug() << "7. testChangePasswordDeviceNotFound - Missing device error";
         qDebug() << "8. testPasswordPersistence - Saved password can be loaded";
         qDebug() << "9. testKWalletFailureHandling - KWallet errors handled gracefully";
+        qDebug() << "10. testWorkerLeavesDatabaseToItsThread - Database only used in its own thread";
+        qDebug() << "11. testStoresNoPasswordOfForgottenDevice - No password of a forgotten device";
+        qDebug() << "12. testKeepsPasswordIfDatabaseDoesNotWork - Failed query does not remove a password";
         qDebug() << "";
         qDebug() << "Target: 100% coverage for security-critical component ✓";
         qDebug() << "";
     }
 
 private:
+    using Request = std::function<bool(PasswordService *, const QString &)>;
+
+    /// This thread handles no events until the worker has finished
+    bool runInWorker(const Request &request, const QString &deviceId)
+    {
+        bool done = false;
+        const std::unique_ptr<QThread> worker(QThread::create([&] { done = request(m_service, deviceId); }));
+        worker->start();
+        return worker->wait() && done;
+    }
+
     PasswordService *m_service = nullptr;
     MockOathDeviceManager *m_deviceManager = nullptr;
     MockOathDatabase *m_database = nullptr;

@@ -50,6 +50,17 @@ public:
     }
 
     /**
+     * @brief Leases a mock device (overrides base class, which only knows real devices)
+     * @param deviceId Device identifier
+     * @return Lease on the device, empty if not found
+     */
+    DeviceLease acquireDevice(const QString &deviceId) override
+    {
+        OathDevice *const device = getDevice(deviceId);
+        return device ? DeviceLease(this, device) : DeviceLease();
+    }
+
+    /**
      * @brief Gets device by ID with concrete type
      * @param deviceId Device identifier
      * @return Mock device pointer or nullptr if not found

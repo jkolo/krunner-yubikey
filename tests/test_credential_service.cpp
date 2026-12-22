@@ -408,7 +408,7 @@ private Q_SLOTS:
 
         // Assert: Success result
         QCOMPARE(result.status, QStringLiteral("Success"));
-        QVERIFY(!result.message.isEmpty());
+        QCOMPARE(result.message, QStringLiteral("GitHub:newuser"));
 
         qDebug() << "✓ Credential added successfully in automatic mode";
     }

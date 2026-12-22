@@ -5,351 +5,238 @@
 
 #include "card_reader_monitor.h"
 #include "../logging_categories.h"
-#include <QDebug>
+
 #include <QMutexLocker>
-#include <QStringList>
+
+#include <utility>
 #include <vector>
-#include <cstring>
 
 namespace YubiKeyOath {
 namespace Daemon {
 
-// PC/SC state flags
-#ifndef SCARD_STATE_UNAWARE
-#define SCARD_STATE_UNAWARE 0x00000000
-#endif
-#ifndef SCARD_STATE_CHANGED
-#define SCARD_STATE_CHANGED 0x00000002
-#endif
-#ifndef SCARD_STATE_PRESENT
-#define SCARD_STATE_PRESENT 0x00000020
-#endif
-#ifndef SCARD_STATE_EMPTY
-#define SCARD_STATE_EMPTY 0x00000010
-#endif
+namespace {
 
-// PC/SC error codes
-#ifndef SCARD_E_UNKNOWN_READER
-#define SCARD_E_UNKNOWN_READER ((LONG)0x80100009)
-#endif
-#ifndef SCARD_E_NO_SERVICE
-#define SCARD_E_NO_SERVICE ((LONG)0x8010001D)
-#endif
-#ifndef SCARD_E_SERVICE_STOPPED
-#define SCARD_E_SERVICE_STOPPED ((LONG)0x8010001E)
-#endif
-#ifndef SCARD_E_INVALID_HANDLE
-#define SCARD_E_INVALID_HANDLE ((LONG)0x80100003)
-#endif
+/// Name of a pseudo reader. Its state changes when a reader is added or removed.
+constexpr auto PNP_NOTIFICATION = "\\\\?PnP?\\Notification";
+
+constexpr DWORD WAIT_MS = 1000;
+constexpr int SERVICE_RETRY_MS = 1000;
+constexpr int ERROR_PAUSE_MS = 300;
+
+/// PC/SC keeps a counter in the upper half of a state
+constexpr int COUNTER_SHIFT = 16;
+
+/**
+ * A restart of pcscd shows up in more than one way (TASK-028), as SCARD_F_COMM_ERROR if it happens
+ * during a call. Everything else is no reason to give up the context.
+ */
+bool isServiceLost(LONG error)
+{
+    return error == SCARD_E_NO_SERVICE || error == SCARD_E_SERVICE_STOPPED || error == SCARD_E_INVALID_HANDLE
+        || error == SCARD_F_COMM_ERROR;
+}
+
+} // namespace
 
 CardReaderMonitor::CardReaderMonitor(QObject *parent)
     : QThread(parent)
 {
-    qCDebug(CardReaderMonitorLog) << "Constructor called";
 }
 
 CardReaderMonitor::~CardReaderMonitor()
 {
-    qCDebug(CardReaderMonitorLog) << "Destructor called";
     stopMonitoring();
 }
 
-void CardReaderMonitor::startMonitoring(SCARDCONTEXT context)
+void CardReaderMonitor::startMonitoring()
 {
-    qCDebug(CardReaderMonitorLog) << "startMonitoring() called";
-
-    QMutexLocker locker(&m_mutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
-
-    if (m_running) {
-        qCDebug(CardReaderMonitorLog) << "Already running";
-        return;
+    if (!m_running.exchange(true)) {
+        qCDebug(CardReaderMonitorLog) << "Starting";
+        start();
     }
-
-    m_context = context;
-    m_running = true;
-
-    qCDebug(CardReaderMonitorLog) << "Starting thread";
-    start();
 }
 
 void CardReaderMonitor::stopMonitoring()
 {
-    qCDebug(CardReaderMonitorLog) << "stopMonitoring() called";
-
-    if (!m_running) {
-        qCDebug(CardReaderMonitorLog) << "Not running";
-        return;
-    }
+    const auto wakeUp = [this] {
+        const QMutexLocker locker(&m_mutex);
+        m_stopping.wakeAll();
+        if (m_context != 0) {
+            SCardCancel(m_context);  // has no effect if the thread is not waiting yet
+        }
+    };
 
     m_running = false;
-
-    // Cancel blocking SCardGetStatusChange()
-    if (m_context) {
-        qCDebug(CardReaderMonitorLog) << "Calling SCardCancel() to interrupt blocking call";
-        SCardCancel(m_context);
+    wakeUp();
+    while (!wait(100)) {
+        wakeUp();
     }
-
-    // Wait for thread to finish
-    if (isRunning()) {
-        qCDebug(CardReaderMonitorLog) << "Waiting for thread to finish";
-        wait(5000); // 5 second timeout
-    }
-
-    qCDebug(CardReaderMonitorLog) << "Stopped";
 }
 
 void CardReaderMonitor::run()
 {
-    qCDebug(CardReaderMonitorLog) << "Thread started";
-
+    LONG lastResult = SCARD_S_SUCCESS;
     while (m_running) {
-        // Monitor for reader changes (PnP) - detects USB YubiKey plug/unplug
-        if (!monitorReaderChanges()) {
-            break; // Error or cancelled
+        SCARDCONTEXT context = 0;
+        const LONG result = SCardEstablishContext(SCARD_SCOPE_SYSTEM, nullptr, nullptr, &context);
+        if (result == SCARD_S_SUCCESS) {
+            {
+                const QMutexLocker locker(&m_mutex);
+                m_context = context;
+            }
+            m_readers.clear();
+            m_readerEvents = 0;
+            while (m_running && watchReaders()) {
+            }
+            {
+                const QMutexLocker locker(&m_mutex);
+                m_context = 0;
+            }
+            SCardReleaseContext(context);
+            if (m_running) {
+                qCWarning(CardReaderMonitorLog) << "PC/SC service lost";
+                Q_EMIT pcscServiceLost();
+            }
+        } else if (result != lastResult) {
+            qCWarning(CardReaderMonitorLog) << "Waiting for the PC/SC service, error" << Qt::hex << result;
         }
+        lastResult = result;
 
-        // Also monitor all existing readers for card insertion/removal
-        // This is needed for NFC readers where YubiKey appears as a card
-        if (!monitorAllReadersForCardChanges()) {
-            break; // Error or cancelled
+        const QMutexLocker locker(&m_mutex);
+        if (m_running) {
+            m_stopping.wait(&m_mutex, SERVICE_RETRY_MS);
         }
     }
-
-    qCDebug(CardReaderMonitorLog) << "Thread finished";
 }
 
-bool CardReaderMonitor::monitorReaderChanges()
+bool CardReaderMonitor::watchReaders()
 {
-    if (!m_running || !m_context) {
-        return false;
-    }
-
-    SCARD_READERSTATE readerState;
-    memset(&readerState, 0, sizeof(readerState));
-
-    readerState.szReader = PNP_NOTIFICATION;
-    readerState.dwCurrentState = m_lastPnPState;
-
-    qCDebug(CardReaderMonitorLog) << "Monitoring for reader changes (PnP)";
-
-    // Wait for reader change with 1 second timeout
-    // (short timeout so we can check m_running frequently)
-    const LONG result = SCardGetStatusChange(m_context, 1000, &readerState, 1);
-
-    if (result == SCARD_E_TIMEOUT) {
-        // Timeout is normal - no changes detected
+    const auto handleError = [](const char *function, LONG error) {
+        qCWarning(CardReaderMonitorLog) << function << "failed with error" << Qt::hex << error;
+        if (isServiceLost(error)) {
+            return false;
+        }
+        msleep(ERROR_PAUSE_MS);
         return true;
+    };
+
+    DWORD length = 0;
+    LONG result = SCardListReaders(m_context, nullptr, nullptr, &length);
+    QByteArray names(static_cast<qsizetype>(length), '\0');
+    if (result == SCARD_S_SUCCESS) {
+        result = SCardListReaders(m_context, nullptr, names.data(), &length);
+    }
+    if (result == SCARD_E_INSUFFICIENT_BUFFER) {
+        return true;  // A reader was added between the two calls
+    }
+    if (result != SCARD_S_SUCCESS && result != SCARD_E_NO_READERS_AVAILABLE) {
+        return handleError("SCardListReaders()", result);
+    }
+    updateReaderList(names.split('\0'));
+
+    // One wait for everything: while waiting for one thing only, the monitor would miss the others
+    std::vector<SCARD_READERSTATE> states(static_cast<size_t>(m_readers.size()) + 1);
+    states.front().szReader = PNP_NOTIFICATION;
+    states.front().dwCurrentState = m_readerEvents << COUNTER_SHIFT;
+    auto state = states.begin();
+    for (const auto &[reader, readerState] : std::as_const(m_readers).asKeyValueRange()) {
+        ++state;
+        state->szReader = reader.constData();
+        state->dwCurrentState = readerState;
     }
 
-    if (result == SCARD_E_CANCELLED) {
-        qCDebug(CardReaderMonitorLog) << "SCardGetStatusChange cancelled (reader changes)";
-        return false;
+    result = SCardGetStatusChange(m_context, WAIT_MS, states.data(), states.size());
+    if (result == SCARD_E_CANCELLED || result == SCARD_E_UNKNOWN_READER) {
+        return true;  // Stopped, or a reader was removed after it was listed
+    }
+    if (result != SCARD_S_SUCCESS && result != SCARD_E_TIMEOUT) {
+        return handleError("SCardGetStatusChange()", result);
     }
 
-    if (result != SCARD_S_SUCCESS) {
-        qCWarning(CardReaderMonitorLog) << "SCardGetStatusChange failed (reader changes):"
-                   << QString::number(result, 16);
-        msleep(300); // Wait before retry
-        return true;
+    // PC/SC fills in the states after a timeout as well
+    countReaderEvents(states.front().dwEventState >> COUNTER_SHIFT, result == SCARD_E_TIMEOUT);
+    for (state = std::next(states.begin()); state != states.end(); ++state) {
+        updateReader(QByteArray(state->szReader), state->dwEventState & ~SCARD_STATE_CHANGED);
     }
-
-    // Check if state changed
-    if (readerState.dwEventState & SCARD_STATE_CHANGED) {
-        qCDebug(CardReaderMonitorLog) << "Reader change detected - emitting readerListChanged()";
-        Q_EMIT readerListChanged();
-
-        // Update state for next iteration (clear CHANGED flag)
-        m_lastPnPState = readerState.dwEventState & ~SCARD_STATE_CHANGED;
-    }
-
     return true;
 }
 
-bool CardReaderMonitor::monitorAllReadersForCardChanges()
+void CardReaderMonitor::updateReaderList(const QList<QByteArray> &readers)
 {
-    if (!m_running || !m_context) {
-        return false;
-    }
-
-    // Get list of all PC/SC readers
-    DWORD readersLen = 0;
-    LONG result = SCardListReaders(m_context, nullptr, nullptr, &readersLen);
-
-    if (result == SCARD_E_NO_READERS_AVAILABLE) {
-        // No readers available - this is normal, just continue
-        msleep(300);
-        return true;
-    }
-
-    if (result != SCARD_S_SUCCESS) {
-        // Check for PC/SC service unavailable (e.g., pcscd restart)
-        if (!checkAndHandlePcscServiceLoss(result)) {
-            qCWarning(CardReaderMonitorLog) << "SCardListReaders failed (get length):"
-                       << QStringLiteral("0x%1").arg(result, 0, 16);
+    const QList<QByteArray> knownReaders = m_readers.keys();
+    for (const QByteArray &reader : knownReaders) {
+        if (!readers.contains(reader)) {
+            removeReader(reader);
         }
-        msleep(300);
-        return true;
     }
-
-    if (readersLen == 0) {
-        // No readers - continue monitoring
-        msleep(300);
-        return true;
-    }
-
-    // Allocate buffer and get reader names
-    std::vector<char> readersBuffer(readersLen);
-    result = SCardListReaders(m_context, nullptr, readersBuffer.data(), &readersLen);
-
-    if (result != SCARD_S_SUCCESS) {
-        // Check for PC/SC service unavailable (e.g., pcscd restart)
-        if (!checkAndHandlePcscServiceLoss(result)) {
-            qCWarning(CardReaderMonitorLog) << "SCardListReaders failed (get data):"
-                       << QStringLiteral("0x%1").arg(result, 0, 16);
+    for (const QByteArray &reader : readers) {
+        if (!reader.isEmpty() && !m_readers.contains(reader)) {
+            m_readers.insert(reader, SCARD_STATE_UNAWARE);
+            --m_unseenEvents;
         }
-        msleep(300);
-        return true;
     }
 
-    // Parse reader names (null-separated list, double-null terminated)
-    QStringList currentReaders;
-    const char *ptr = readersBuffer.data();
-    while (*ptr) {
-        const QString readerName = QString::fromUtf8(ptr);
-        currentReaders.append(readerName);
-        ptr += strlen(ptr) + 1;
-    }
-
-    if (currentReaders.isEmpty()) {
-        msleep(300);
-        return true;
-    }
-
-    qCDebug(CardReaderMonitorLog) << "Monitoring" << currentReaders.size() << "readers for card changes";
-
-    // Build array of SCARD_READERSTATE structures
-    std::vector<SCARD_READERSTATE> readerStates;
-    std::vector<QByteArray> readerNameBytes; // Keep data alive
-
-    for (const QString &readerName : currentReaders) {
-        SCARD_READERSTATE state;
-        memset(&state, 0, sizeof(state));
-
-        // Store reader name bytes (need to keep alive during SCardGetStatusChange)
-        readerNameBytes.push_back(readerName.toUtf8());
-        state.szReader = readerNameBytes.back().constData();
-
-        // Get previous state for this reader, or UNAWARE if first time
-        if (m_allReaderStates.contains(readerName)) {
-            state.dwCurrentState = m_allReaderStates[readerName];
-        } else {
-            state.dwCurrentState = SCARD_STATE_UNAWARE;
+    if (m_unseenEvents >= 2) {
+        // A reader was removed and added again so quickly that its name was never missing. It is not
+        // known which one, so all cards count as new. Two readers that PC/SC cannot use look the same,
+        // and then the cards are connected to again for nothing.
+        qCDebug(CardReaderMonitorLog) << "A reader was replaced";
+        for (auto it = m_readers.begin(); it != m_readers.end(); ++it) {
+            if (std::exchange(it.value(), SCARD_STATE_UNAWARE) & SCARD_STATE_PRESENT) {
+                Q_EMIT cardRemoved(QString::fromUtf8(it.key()));
+            }
         }
-
-        readerStates.push_back(state);
+        m_unseenEvents = 0;
     }
-
-    // Monitor all readers with 1 second timeout
-    result = SCardGetStatusChange(m_context, 1000, readerStates.data(), readerStates.size());
-
-    if (result == SCARD_E_TIMEOUT) {
-        // Timeout is normal - no changes detected
-        return true;
-    }
-
-    if (result == SCARD_E_CANCELLED) {
-        qCDebug(CardReaderMonitorLog) << "SCardGetStatusChange cancelled (all readers)";
-        return false;
-    }
-
-    if (result == SCARD_E_UNKNOWN_READER) {
-        // Reader list changed - clear cached states and retry next iteration
-        qCDebug(CardReaderMonitorLog) << "Reader list changed - clearing cached states";
-        m_allReaderStates.clear();
-        return true;
-    }
-
-    if (result != SCARD_S_SUCCESS) {
-        // Check for PC/SC service unavailable (e.g., pcscd restart)
-        if (!checkAndHandlePcscServiceLoss(result)) {
-            qCWarning(CardReaderMonitorLog) << "SCardGetStatusChange failed (all readers):"
-                       << QStringLiteral("0x%1").arg(result, 0, 16);
-        }
-        msleep(300);
-        return true;
-    }
-
-    // Process state changes for each reader
-    for (size_t i = 0; i < readerStates.size(); i++) {
-        const SCARD_READERSTATE &state = readerStates[i];
-        const QString &readerName = currentReaders[static_cast<qsizetype>(i)];
-        const DWORD eventState = state.dwEventState;
-        const DWORD currentState = state.dwCurrentState;
-
-        // Check if state changed
-        if (!(eventState & SCARD_STATE_CHANGED)) {
-            continue;
-        }
-
-        qCDebug(CardReaderMonitorLog) << "Reader" << readerName << "state changed - current:"
-                 << QString::number(currentState, 16) << "event:" << QString::number(eventState, 16)
-                 << "present:" << static_cast<bool>(eventState & SCARD_STATE_PRESENT);
-
-        // If this is first check for this reader (UNAWARE), just initialize state
-        if (currentState == SCARD_STATE_UNAWARE) {
-            qCDebug(CardReaderMonitorLog) << "Initial state detection for" << readerName
-                     << "- present:" << static_cast<bool>(eventState & SCARD_STATE_PRESENT)
-                     << "- not emitting signals";
-            m_allReaderStates[readerName] = eventState & ~SCARD_STATE_CHANGED;
-            continue;
-        }
-
-        // Detect card insertion - card wasn't present before, now it is
-        if ((eventState & SCARD_STATE_PRESENT) && !(currentState & SCARD_STATE_PRESENT)) {
-            qCDebug(CardReaderMonitorLog) << "Card inserted into" << readerName;
-            Q_EMIT cardInserted(readerName);
-        }
-
-        // Detect card removal - card was present before, now it's not
-        if ((currentState & SCARD_STATE_PRESENT) && !(eventState & SCARD_STATE_PRESENT)) {
-            qCDebug(CardReaderMonitorLog) << "Card removed from" << readerName;
-            Q_EMIT cardRemoved(readerName);
-        }
-
-        // Update cached state for this reader (clear CHANGED flag)
-        m_allReaderStates[readerName] = eventState & ~SCARD_STATE_CHANGED;
-    }
-
-    return true;
 }
 
-bool CardReaderMonitor::checkAndHandlePcscServiceLoss(LONG result)
+void CardReaderMonitor::updateReader(const QByteArray &reader, DWORD state)
 {
-    // A pcscd restart surfaces in more than one way: NO_SERVICE (service gone),
-    // SERVICE_STOPPED (stopping), and INVALID_HANDLE (the already-open context is
-    // invalidated). Treat all three as context loss so the v2.4.0 recovery path
-    // (OathDeviceManager::handlePcscServiceLost) actually runs (TASK-028).
-    // Deliberately NOT a catch-all on != SCARD_S_SUCCESS: SCARD_E_NO_READERS_AVAILABLE
-    // is handled separately and must not trigger context recreation.
-    const bool serviceLost = (result == SCARD_E_NO_SERVICE)
-                          || (result == SCARD_E_SERVICE_STOPPED)
-                          || (result == SCARD_E_INVALID_HANDLE);
-
-    if (serviceLost && m_pcscServiceAvailable) {
-        qCCritical(CardReaderMonitorLog)
-            << "PC/SC service lost (code" << QStringLiteral("0x%1").arg(result, 0, 16)
-            << ") - emitting pcscServiceLost() for context recreation";
-        m_pcscServiceAvailable = false;
-        Q_EMIT pcscServiceLost();
-        return true;
+    if (state & SCARD_STATE_UNKNOWN) {
+        removeReader(reader);
+        return;
     }
-    return false;
+
+    DWORD &knownState = m_readers[reader];
+    const bool hadCard = knownState & SCARD_STATE_PRESENT;
+    const bool hasCard = state & SCARD_STATE_PRESENT;
+    const bool isReplaced = hadCard && hasCard && (knownState >> COUNTER_SHIFT) != (state >> COUNTER_SHIFT);
+
+    // The state of a new reader is not known at first. The next wait has to end when there is a card
+    // in it, while SCARD_STATE_UNAWARE would end that wait at once, again and again.
+    knownState = state == SCARD_STATE_UNAWARE ? SCARD_STATE_EMPTY : state;
+
+    if ((hadCard && !hasCard) || isReplaced) {
+        qCDebug(CardReaderMonitorLog) << "Card removed from" << reader;
+        Q_EMIT cardRemoved(QString::fromUtf8(reader));
+    }
+    if ((hasCard && !hadCard) || isReplaced) {
+        qCDebug(CardReaderMonitorLog) << "Card inserted into" << reader;
+        Q_EMIT cardInserted(QString::fromUtf8(reader));
+    }
 }
 
-void CardReaderMonitor::resetPcscServiceState()
+void CardReaderMonitor::removeReader(const QByteArray &reader)
 {
-    qCDebug(CardReaderMonitorLog) << "Resetting PC/SC service availability flag";
-    m_pcscServiceAvailable = true;
+    qCDebug(CardReaderMonitorLog) << "Reader removed:" << reader;
+    if (m_readers.take(reader) & SCARD_STATE_PRESENT) {
+        Q_EMIT cardRemoved(QString::fromUtf8(reader));
+    }
+    --m_unseenEvents;
+}
+
+void CardReaderMonitor::countReaderEvents(DWORD readerEvents, bool nothingChanged)
+{
+    const bool isComparable = m_readerEvents != 0 && readerEvents >= m_readerEvents;
+    if (isComparable && (!nothingChanged || readerEvents != m_readerEvents)) {
+        m_unseenEvents += static_cast<int>(readerEvents - m_readerEvents);
+    } else {
+        // PC/SC counts an event shortly after it can be seen. If there is a difference even after a
+        // quiet wait, it is because PC/SC counts a reader with two slots once, and a reader that it
+        // cannot use too.
+        m_unseenEvents = 0;
+    }
+    m_readerEvents = readerEvents;
 }
 
 } // namespace Daemon

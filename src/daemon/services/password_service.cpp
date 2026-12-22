@@ -34,7 +34,7 @@ bool PasswordService::savePassword(const QString &deviceId, const QString &passw
     qCDebug(OathDaemonLog) << "PasswordService: savePassword for device:" << deviceId;
 
     // First test the password by attempting authentication
-    auto *device = m_deviceManager->getDevice(deviceId);
+    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "PasswordService: Device not found:" << deviceId;
         return false;
@@ -51,7 +51,7 @@ bool PasswordService::savePassword(const QString &deviceId, const QString &passw
         const QList<OathCredential> testCreds = device->fetchCredentialsSync(QString());
         if (!testCreds.isEmpty()) {
             qCDebug(OathDaemonLog) << "PasswordService: Device doesn't require password!";
-            m_database->setRequiresPassword(deviceId, false);
+            setRequiresPassword(deviceId, false);
             device->updateCredentialCacheAsync(QString());
             return true;  // Success - device doesn't need password
         }
@@ -69,7 +69,7 @@ bool PasswordService::savePassword(const QString &deviceId, const QString &passw
     }
 
     // Update database flag
-    m_database->setRequiresPassword(deviceId, true);
+    setRequiresPassword(deviceId, true);
 
     // Trigger credential cache refresh with the new password
     qCDebug(OathDaemonLog) << "PasswordService: Password saved, triggering credential cache refresh";
@@ -86,7 +86,7 @@ bool PasswordService::changePassword(const QString &deviceId,
     qCDebug(OathDaemonLog) << "PasswordService: changePassword for device:" << deviceId;
 
     // Get device
-    auto *device = m_deviceManager->getDevice(deviceId);
+    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "PasswordService: Device not found:" << deviceId;
         return false;
@@ -108,7 +108,7 @@ bool PasswordService::changePassword(const QString &deviceId,
         m_secretStorage->removePassword(deviceId);
 
         // Update database - no longer requires password
-        m_database->setRequiresPassword(deviceId, false);
+        setRequiresPassword(deviceId, false);
 
         // Clear password from device
         device->setPassword(QString());
@@ -124,7 +124,7 @@ bool PasswordService::changePassword(const QString &deviceId,
         }
 
         // Update database - still requires password
-        m_database->setRequiresPassword(deviceId, true);
+        setRequiresPassword(deviceId, true);
 
         // Update password in device for future operations
         device->setPassword(newPassword);
@@ -138,6 +138,18 @@ bool PasswordService::changePassword(const QString &deviceId,
 
     qCDebug(OathDaemonLog) << "PasswordService: changePassword completed successfully";
     return true;
+}
+
+void PasswordService::setRequiresPassword(const QString &deviceId, bool requiresPassword)
+{
+    QMetaObject::invokeMethod(m_database, [database = m_database, secretStorage = m_secretStorage, deviceId, requiresPassword] {
+        // If the database does not work, it does not have the device either
+        const bool isDatabaseWorking = database->setRequiresPassword(deviceId, requiresPassword);
+        if (requiresPassword && isDatabaseWorking && !database->hasDevice(deviceId)) {
+            qCDebug(OathDaemonLog) << "PasswordService: Device was forgotten in the meantime:" << deviceId;
+            secretStorage->removePassword(deviceId);
+        }
+    });
 }
 
 } // namespace Daemon

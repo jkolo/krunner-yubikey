@@ -6,10 +6,12 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QList>
 #include <QHash>
 #include <QSet>
+#include <stop_token>
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
 #include "types/yubikey_value_types.h"
@@ -19,9 +21,9 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 // Forward declarations
+class DeviceLease;
 class OathDeviceManager;
 class OathDatabase;
-class OathDevice;
 class DBusNotificationManager;
 
 /**
@@ -77,6 +79,19 @@ public:
                                             const QString &credentialName);
 
     /**
+     * @brief Tells whether addCredential() opens a dialog instead of writing to the device
+     * @param deviceId Device ID
+     * @param name Credential name
+     * @param secret Base32-encoded secret
+     * @return true if any of them is missing, so the user has to provide it
+     *
+     * Such a call creates widgets and must therefore be made on the GUI thread.
+     */
+    [[nodiscard]] static bool needsInteractiveMode(const QString &deviceId,
+                                                   const QString &name,
+                                                   const QString &secret);
+
+    /**
      * @brief Adds OATH credential to device
      * @param deviceId Device ID
      * @param name Credential name
@@ -90,7 +105,7 @@ public:
      * @return AddCredentialResult with status and message
      *
      * Returns immediately:
-     * - status="Success": Credential added successfully
+     * - status="Success": Credential added, message is the name that the device stores for it
      * - status="Interactive": Dialog shown asynchronously (non-blocking)
      * - status="Error": Error occurred with message
      */
@@ -234,7 +249,7 @@ private:
      *
      * Dialog is shown in background, doesn't block D-Bus call.
      * On accept: adds credential and emits credentialsUpdated signal.
-     * On reject: dialog is closed and deleted.
+     * On reject: dialog is closed and deleted, and a save that has not started writing is cancelled.
      */
     void showAddCredentialDialogAsync(const QString &deviceId,
                                       const Shared::OathCredentialData &initialData);
@@ -246,29 +261,21 @@ private:
     QList<Shared::DeviceInfo> getAvailableDevices();
 
     /**
-     * @brief Validates credential data before saving to device
-     * @param data Credential data to validate
-     * @param selectedDeviceId Device ID
-     * @param errorMessage Output parameter for error message
-     * @return OathDevice* if validation passed, nullptr otherwise
-     */
-    OathDevice* validateCredentialBeforeSave(const Shared::OathCredentialData &data,
-                                                     const QString &selectedDeviceId,
-                                                     QString &errorMessage);
-
-    /**
      * @brief Saves credential to device asynchronously with QFutureWatcher
-     * @param device Device to save credential to
+     * @param device Device to save credential to; not released before the save is over
      * @param data Credential data to save
-     * @param dialog Dialog to show result in (may be nullptr for non-dialog saves)
+     * @param dialog Dialog to show result in, unless it has been closed by then
+     * @param cancelled Cancels the save if the write has not started yet
      *
      * Runs addCredential in background thread, handles result on UI thread.
+     * Fails if the device already has a credential with this name.
      * Shows notification on success if enabled.
      * Extracted from showAddCredentialDialogAsync to reduce duplication.
      */
-    void saveCredentialToDeviceAsync(OathDevice *device,
+    void saveCredentialToDeviceAsync(DeviceLease device,
                                      const Shared::OathCredentialData &data,
-                                     class AddCredentialDialog *dialog);
+                                     const QPointer<class AddCredentialDialog> &dialog,
+                                     const std::stop_token &cancelled);
 
     // === Code cache helpers ===
 

@@ -7,6 +7,7 @@
 
 #include "../utils/secure_memory.h"
 
+#include <QMutex>
 #include <QObject>
 #include <QString>
 
@@ -23,6 +24,8 @@ namespace Daemon {
  * @brief Manages secure secret storage using KWallet
  *
  * Single Responsibility: Handle secret persistence in KWallet (passwords, tokens)
+ *
+ * The methods can be called in any thread. They wait for each other, also while KWallet asks the user to unlock it.
  */
 class SecretStorage : public QObject
 {
@@ -81,6 +84,7 @@ public:
 
 private:
     KWallet::Wallet *m_wallet;
+    QMutex m_walletMutex;  // Protects m_wallet
 
     // Helper methods for constants (to avoid QStringLiteral macro issues)
     static QString walletFolder() { return QStringLiteral("YubiKey OATH Application"); }
@@ -91,6 +95,7 @@ private:
     // Portal restore token key (used by portal_text_input for session persistence)
     static constexpr const char* PORTAL_TOKEN_KEY = "portal_restore_token";
 
+    /// Needs m_walletMutex locked
     bool ensureWalletOpen();
 };
 

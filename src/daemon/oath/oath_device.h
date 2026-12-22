@@ -10,7 +10,9 @@
 #include <QList>
 #include <QMutex>
 #include <atomic>
+#include <functional>
 #include <memory>
+#include <stop_token>
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
 #include "types/device_state.h"
@@ -43,6 +45,11 @@ class YkOathSession;
  * Single Responsibility Principle:
  * Each instance handles communication with ONE OATH device.
  * Methods do not require deviceId parameter - the instance represents a specific device.
+ *
+ * The device owns its card handle and the PC/SC context of that handle. No other device may use the
+ * same context: PC/SC locks it during every call, and a call can last until the user touches the key.
+ *
+ * The OATH operations wait for the card, which can take long. The getters never wait for it.
  */
 class OathDevice : public QObject
 {
@@ -50,6 +57,7 @@ class OathDevice : public QObject
 
 public:
     explicit OathDevice(QObject *parent = nullptr);
+    /// Closes the connection to the card
     ~OathDevice() override;
 
     // Device information getters (pure virtual - must be implemented)
@@ -61,7 +69,6 @@ public:
     virtual bool requiresPassword() const = 0;
     virtual quint8 formFactor() const = 0;
     virtual QList<OathCredential> credentials() const = 0;
-    virtual bool isUpdateInProgress() const = 0;
 
     // State management
     /**
@@ -93,14 +100,27 @@ public:
      */
     void setErrorState(const QString &error);
 
+    /// What addCredential() does if the device already has a credential with this name
+    enum class IfExists : uint8_t { Overwrite, Refuse };
+
     // OATH operations (implemented in base class using polymorphic m_session)
     virtual Result<QString> generateCode(const QString &name);
     virtual Result<void> authenticateWithPassword(const QString &password);
-    virtual Result<void> addCredential(const OathCredentialData &data);
+    /**
+     * @brief Writes a credential to the device
+     * @param data Credential data
+     * @param ifExists A YubiKey overwrites a credential of the same name without asking. To refuse
+     *        that, the names are read from the device right before the write.
+     * @param cancelled Checked last before the write, because the device can be busy for long
+     * @return Success or error. If the device did not answer, it may have the credential nevertheless.
+     */
+    virtual Result<void> addCredential(const OathCredentialData &data,
+                                       IfExists ifExists = IfExists::Overwrite,
+                                       const std::stop_token &cancelled = {});
     virtual Result<void> deleteCredential(const QString &name);
     virtual Result<void> changePassword(const QString &oldPassword, const QString &newPassword);
     virtual void setPassword(const QString &password);
-    [[nodiscard]] virtual bool hasPassword() const { return !m_password.isEmpty(); }
+    [[nodiscard]] virtual bool hasPassword() const { return !password().isEmpty(); }
     virtual void updateCredentialCacheAsync(const QString &password = QString());
     virtual void cancelPendingOperation();
     virtual void onReconnectResult(bool success);
@@ -115,10 +135,18 @@ public:
      */
     void setSessionRateLimitMs(qint64 intervalMs);
 
+    /// Returns an object that prevents the deletion of this device for as long as it exists
+    using KeepAlive = std::function<std::shared_ptr<void>()>;
+
+    /**
+     * @brief Sets what updateCredentialCacheAsync() uses to keep the device alive while it works
+     *
+     * Without it, the device must not be deleted before credentialCacheFetched().
+     */
+    void setKeepAlive(KeepAlive keepAlive) { m_keepAlive = std::move(keepAlive); }
+
 Q_SIGNALS:
     void touchRequired();
-    void errorOccurred(const QString &error);
-    void credentialsChanged();
     void credentialCacheFetched(const QList<OathCredential> &credentials);
     void needsReconnect(const QString &deviceId, const QString &readerName, const QByteArray &command);
 
@@ -142,6 +170,9 @@ protected Q_SLOTS:
     void onCardResetDetected(const QByteArray &command);
 
 protected:
+    /// Returns a copy, because another thread can set a new password at any time
+    [[nodiscard]] SecureMemory::SecureString password() const;
+
     // Common member variables shared by all OATH device implementations
     // Moved from YubiKeyOathDevice and NitrokeyOathDevice to eliminate duplication
 
@@ -149,7 +180,7 @@ protected:
     QString m_deviceId;
     QString m_readerName;
 
-    // PC/SC handles
+    // PC/SC handles (owned)
     SCARDHANDLE m_cardHandle{0};
     DWORD m_protocol{0};
     SCARDCONTEXT m_context{0};
@@ -164,18 +195,22 @@ protected:
     // Authentication state
     bool m_requiresPassword{false};
     SecureMemory::SecureString m_password;  // Secure storage, auto-wiped on destruction
+    mutable QMutex m_passwordMutex;  // Protects m_password
 
-    // Credential cache (m_credentials guarded by m_cardMutex; m_updateInProgress is atomic) — TASK-023
+    // Credential cache. It has its own mutex, because m_cardMutex can be locked for long.
     QList<OathCredential> m_credentials;
+    mutable QMutex m_credentialsMutex;
     std::atomic<bool> m_updateInProgress{false};
+    KeepAlive m_keepAlive;
 
     // Device state machine
     Shared::DeviceState m_state{Shared::DeviceState::Disconnected};
     QString m_lastError;
     mutable QMutex m_stateMutex;  // Protects m_state and m_lastError
 
-    // Thread safety (mutable so const getters like credentials() can lock — TASK-023)
-    mutable QMutex m_cardMutex;
+    // Locked during an operation, also while that waits for a touch or for another application.
+    // OathDeviceManager::m_devicesMutex may be locked while holding it, but not the other way round.
+    QMutex m_cardMutex;
 
     // OATH session (polymorphic base type)
     // Each derived class provides brand-specific session implementation

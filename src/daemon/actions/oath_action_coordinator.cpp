@@ -23,7 +23,10 @@
 #include "utils/credential_finder.h"
 #include "utils/device_name_formatter.h"
 
+#include <KLocalizedString>
 #include <QDebug>
+#include <QtConcurrent>
+#include <memory>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -306,22 +309,18 @@ bool OathActionCoordinator::executeActionInternal(const QString &deviceId,
         return true; // Workflow started successfully
     }
 
-    // No touch required - generate code synchronously and execute with notification
-    auto codeResult = device->generateCode(credentialName);
-    if (codeResult.isError()) {
-        qCWarning(OathActionCoordinatorLog) << "OathActionCoordinator: Failed to generate code:" << codeResult.error();
-        return false;
-    }
-
-    const QString code = codeResult.value();
-
-    // Get device model for notification icon
-    const Shared::DeviceModel deviceModel = device->deviceModel();
-
-    // Use unified action execution with notification handling (pass formatted title and device model)
-    const ActionExecutor::ActionResult result = executeActionWithNotification(code, formattedTitle, actionType, deviceModel);
-    // Success if not Failed (WaitingForPermission is a valid transient state, not a failure)
-    return result != ActionExecutor::ActionResult::Failed;
+    // No touch required - generate code in a worker, because another application may be using the key
+    const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(actualDeviceId));
+    QtConcurrent::run([lease, credentialName] { return (*lease)->generateCode(credentialName); })
+        .then(this, [this, formattedTitle, actionType, deviceModel = device->deviceModel()](const Result<QString> &code) {
+            if (code.isError()) {
+                qCWarning(OathActionCoordinatorLog) << "OathActionCoordinator: Failed to generate code:" << code.error();
+                m_notificationOrchestrator->showSimpleNotification(i18n("Error"), i18n("Failed to generate code"), 0);
+                return;
+            }
+            executeActionWithNotification(code.value(), formattedTitle, actionType, deviceModel);
+        });
+    return true;
 }
 
 } // namespace Daemon

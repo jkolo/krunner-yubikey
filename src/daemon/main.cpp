@@ -13,6 +13,10 @@
 #include <QDebug>
 #include <KLocalizedString>
 
+#include <chrono>
+#include <cstdlib>
+#include <thread>
+
 int main(int argc, char *argv[])
 {
     // NOLINTNEXTLINE(misc-const-correctness) - QApplication is modified internally by Qt
@@ -52,5 +56,13 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    return app.exec();
+    const int exitCode = app.exec();
+
+    // ~OathDBusService() waits for the requests that still use it, but another application can hold a
+    // device for any length of time
+    std::thread([exitCode] {
+        std::this_thread::sleep_for(std::chrono::seconds(3));
+        std::_Exit(exitCode);
+    }).detach();
+    return exitCode;
 }

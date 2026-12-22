@@ -1,0 +1,591 @@
+/*
+ * SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QSemaphore>
+#include <QSignalSpy>
+#include <QTest>
+#include <QThreadPool>
+
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <thread>
+
+#include "daemon/infrastructure/pcsc_worker_pool.h"
+#include "daemon/oath/oath_device_manager.h"
+#include "daemon/services/credential_service.h"
+#include "daemon/services/password_service.h"
+#include "mocks/mock_daemon_configuration.h"
+#include "mocks/mock_oath_database.h"
+#include "mocks/mock_secret_storage.h"
+#include "mocks/virtual_pcsc.h"
+#include "mocks/virtual_yubikey.h"
+
+using namespace YubiKeyOath::Daemon;
+using namespace YubiKeyOath::Shared;
+
+namespace {
+
+const QString KEY_ID = QStringLiteral("1234567890abcdef");
+const QString OTHER_KEY_ID = QStringLiteral("fedcba0987654321");
+const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
+const QString OTHER_READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 01 00");
+const QString NAME = QStringLiteral("GitHub:user");
+const QString SECRET = QStringLiteral("JBSWY3DPEHPK3PXP");
+
+using Request = std::function<void(CredentialService &, PasswordService &)>;
+
+/// A smart card without the OATH application
+class OtherCard : public VirtualYubiKey
+{
+public:
+    OtherCard()
+        : VirtualYubiKey(OTHER_KEY_ID, Version(5, 4, 3), QString())
+    {
+    }
+
+    QByteArray handleSelect(const QByteArray &) override { return QByteArray::fromHex("6a82"); }
+};
+
+std::shared_ptr<VirtualOathDevice> makeKey(const QString &id)
+{
+    auto key = std::make_shared<VirtualYubiKey>(id, Version(5, 4, 3), QStringLiteral("YubiKey 5C NFC"));
+    OathCredential credential;
+    credential.originalName = NAME;
+    key->addCredential(credential);
+    return key;
+}
+
+/// Holds back one command to a key until the test lets it go on
+class HeldCommand
+{
+public:
+    /// @param skip How many commands may pass before
+    explicit HeldCommand(int skip = 0)
+        : m_skip(skip)
+    {
+        VirtualPcsc::setCommandHook([this] {
+            if (m_skip.fetch_sub(1) == 0) {
+                m_held.release();
+                m_letGo.acquire();
+            }
+        });
+    }
+
+    ~HeldCommand()
+    {
+        letGo();
+        VirtualPcsc::setCommandHook({});
+        // The worker can still be in the hook
+        PcscWorkerPool::instance().waitForDone();
+        QThreadPool::globalInstance()->waitForDone();
+    }
+
+    Q_DISABLE_COPY_MOVE(HeldCommand)
+
+    [[nodiscard]] bool isHeld() const { return m_held.available() > 0; }
+
+    void letGo()
+    {
+        if (!m_done.exchange(true)) {
+            m_letGo.release();
+        }
+    }
+
+private:
+    std::atomic<int> m_skip;
+    QSemaphore m_held;
+    QSemaphore m_letGo;
+    std::atomic<bool> m_done = false;
+};
+
+} // namespace
+
+/**
+ * @brief Tests how OathDeviceManager follows keys that come and go
+ *
+ * Runs the real manager, monitor, device and session code with virtual readers.
+ */
+class TestOathDeviceManager : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void init()
+    {
+        VirtualPcsc::reset();
+        m_key = makeKey(KEY_ID);
+        m_manager = std::make_unique<OathDeviceManager>();
+        m_connected = std::make_unique<QSignalSpy>(m_manager.get(), &OathDeviceManager::deviceConnected);
+        m_disconnected = std::make_unique<QSignalSpy>(m_manager.get(), &OathDeviceManager::deviceDisconnected);
+    }
+
+    void cleanup()
+    {
+        m_manager.reset();
+        QThreadPool::globalInstance()->waitForDone();
+        PcscWorkerPool::instance().waitForDone();
+        QCOMPARE(VirtualPcsc::misuse(), QStringList());
+        QCOMPARE(VirtualPcsc::openHandles(), 0);
+        QCOMPARE(VirtualPcsc::openContexts(), 0);
+    }
+
+    void testConnectsKeyPresentAtStart()
+    {
+        VirtualPcsc::plugIn(READER, m_key);
+
+        m_manager->startMonitoring();
+
+        QTRY_COMPARE(m_connected->count(), 1);
+        QCOMPARE(m_connected->first().first().toString(), KEY_ID);
+        // Signals to an object that lives in a worker thread would never arrive
+        QCOMPARE(m_manager->getDevice(KEY_ID)->thread(), thread());
+    }
+
+    void testConnectsEachKeyOnce()
+    {
+        HeldCommand connecting;
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_VERIFY(connecting.isHeld());
+
+        VirtualPcsc::plugIn(OTHER_READER, makeKey(OTHER_KEY_ID));
+        QTRY_COMPARE(VirtualPcsc::connections(OTHER_READER), 1);
+        connecting.letGo();
+
+        QTRY_COMPARE(m_connected->count(), 2);
+        finishWork();
+        QCOMPARE(VirtualPcsc::connections(READER), 1);
+        QCOMPARE(m_connected->count(), 2);
+    }
+
+    /// The key comes at the one moment when the monitor is not waiting for changes
+    void testNoticesKeyThatComesAfterFirstListing()
+    {
+        VirtualPcsc::setListHook([this, plugged = std::make_shared<std::atomic<bool>>(false)] {
+            const bool inMonitor = QThread::currentThread() != thread();
+            if (inMonitor && !plugged->exchange(true)) {
+                VirtualPcsc::plugIn(READER, m_key);
+            }
+        });
+
+        m_manager->startMonitoring();
+
+        QTRY_COMPARE(m_connected->count(), 1);
+    }
+
+    void testNoticesKeyBetweenTwoWaitsWithoutDelay()
+    {
+        VirtualPcsc::plugIn(READER, m_key);
+        VirtualPcsc::setListHook([this, otherKey = makeKey(OTHER_KEY_ID), calls = std::make_shared<std::atomic<int>>(0)] {
+            const bool inMonitor = QThread::currentThread() != thread();
+            // It asks for the length of the list first, and then for the list
+            if (inMonitor && VirtualPcsc::statusCalls() == 1 && ++*calls == 2) {
+                VirtualPcsc::plugIn(OTHER_READER, otherKey);
+            }
+        });
+        std::atomic<int> timeouts = -1;
+        connect(m_manager->findChild<CardReaderMonitor *>(), &CardReaderMonitor::cardInserted,
+                this, [&timeouts](const QString &reader) {
+            if (reader == OTHER_READER) {
+                timeouts = VirtualPcsc::statusTimeouts();
+            }
+        }, Qt::DirectConnection);
+
+        m_manager->startMonitoring();
+
+        QTRY_COMPARE(m_connected->count(), 2);
+        QCOMPARE(timeouts.load(), 0);
+    }
+
+    void testFollowsCardOnReader()
+    {
+        VirtualPcsc::placeCard(READER, nullptr);
+        m_manager->startMonitoring();
+
+        VirtualPcsc::placeCard(READER, m_key);
+        QTRY_COMPARE(m_connected->count(), 1);
+
+        VirtualPcsc::takeCard(READER);
+        QTRY_COMPARE(m_disconnected->count(), 1);
+        QVERIFY(!m_manager->getDevice(KEY_ID));
+    }
+
+    void testNoticesQuickReplacement_data()
+    {
+        QTest::addColumn<bool>("isNfc");
+        QTest::newRow("USB") << false;
+        QTest::newRow("NFC") << true;
+    }
+
+    /// Everything looks the same as before when the monitor looks again
+    void testNoticesQuickReplacement()
+    {
+        QFETCH(const bool, isNfc);
+        const auto insert = isNfc ? VirtualPcsc::placeCard : VirtualPcsc::plugIn;
+        const auto remove = isNfc ? VirtualPcsc::takeCard : VirtualPcsc::unplug;
+        insert(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_COMPARE(m_connected->count(), 1);
+
+        VirtualPcsc::setListHook([insert, remove, replaced = std::make_shared<std::atomic<bool>>(false)] {
+            if (!replaced->exchange(true)) {
+                remove(READER);
+                insert(READER, makeKey(OTHER_KEY_ID));
+            }
+        });
+
+        QTRY_COMPARE(m_connected->count(), 2);
+        QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
+    }
+
+    void testWaitsForKeyThatStartsUp()
+    {
+        m_manager->startMonitoring();
+        QTRY_VERIFY(VirtualPcsc::statusCalls() > 0);
+
+        VirtualPcsc::beginPlugIn(READER);
+        QTest::qWait(500);
+        QVERIFY2(VirtualPcsc::statusCalls() < 5, "Polls the reader");
+
+        VirtualPcsc::plugIn(READER, m_key);
+        QTRY_COMPARE(m_connected->count(), 1);
+    }
+
+    void testWaitsForOtherApplication()
+    {
+        VirtualPcsc::setCardsInUse(true);
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTest::qWait(100);
+        QCOMPARE(m_connected->count(), 0);
+
+        VirtualPcsc::setCardsInUse(false);
+
+        QTRY_COMPARE(m_connected->count(), 1);
+    }
+
+    void testIgnoresCardWithoutOathApplication()
+    {
+        VirtualPcsc::placeCard(READER, std::make_shared<OtherCard>());
+        m_manager->startMonitoring();
+        QTRY_COMPARE(VirtualPcsc::connections(READER), 1);
+        QTRY_COMPARE(VirtualPcsc::openHandles(), 0);
+
+        VirtualPcsc::takeCard(READER);
+        VirtualPcsc::placeCard(READER, m_key);
+
+        QTRY_COMPARE(m_connected->count(), 1);
+        QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(KEY_ID));
+    }
+
+    /// For example a key in a USB port that somebody also holds to an NFC reader
+    void testUsesLatestReaderOfKey()
+    {
+        connectKey();
+
+        VirtualPcsc::placeCard(OTHER_READER, m_key);
+        QTRY_COMPARE(m_connected->count(), 2);
+        QCOMPARE(m_disconnected->count(), 1);
+
+        VirtualPcsc::unplug(READER);
+        QTest::qWait(100);
+        QCOMPARE(m_disconnected->count(), 1);
+        QCOMPARE(m_manager->getDevice(KEY_ID)->readerName(), OTHER_READER);
+    }
+
+    void testKeepsDeviceWhileItIsInUse_data()
+    {
+        QTest::addColumn<QString>("newReader");
+        QTest::newRow("same port") << READER;
+        QTest::newRow("other port") << OTHER_READER;
+    }
+
+    /// Such a lease can last long, for example while KWallet asks the user for its password
+    void testKeepsDeviceWhileItIsInUse()
+    {
+        QFETCH(const QString, newReader);
+        connectKey();
+        DeviceLease lease = m_manager->acquireDevice(KEY_ID);
+        const QPointer<OathDevice> oldDevice = lease.get();
+
+        VirtualPcsc::unplug(READER);
+        QTRY_COMPARE(m_disconnected->count(), 1);
+        VirtualPcsc::plugIn(newReader, m_key);
+        QTRY_COMPARE(m_connected->count(), 2);
+
+        QVERIFY(oldDevice);
+        const OathDevice *const newDevice = m_manager->getDevice(KEY_ID);
+        QVERIFY(newDevice);
+        QVERIFY(newDevice != oldDevice);
+
+        lease = DeviceLease();
+        QTRY_VERIFY(!oldDevice);
+        QCOMPARE(m_manager->getDevice(KEY_ID), newDevice);
+    }
+
+    void testKeepsDeviceDuringRequest_data()
+    {
+        QTest::addColumn<Request>("request");
+        const auto addRequest = [](const char *name, const Request &request) { QTest::newRow(name) << request; };
+        addRequest("generate code", [](CredentialService &credentials, PasswordService &) {
+            credentials.generateCode(KEY_ID, NAME);
+        });
+        addRequest("add credential", [](CredentialService &credentials, PasswordService &) {
+            credentials.addCredential(KEY_ID, NAME, SECRET, {}, {}, 0, 0, 0, false);
+        });
+        addRequest("delete credential", [](CredentialService &credentials, PasswordService &) {
+            credentials.deleteCredential(KEY_ID, NAME);
+        });
+        addRequest("save password", [](CredentialService &, PasswordService &passwords) {
+            passwords.savePassword(KEY_ID, QStringLiteral("password"));
+        });
+        addRequest("change password", [](CredentialService &, PasswordService &passwords) {
+            passwords.changePassword(KEY_ID, {}, QStringLiteral("password"));
+        });
+    }
+
+    /// The key is removed while a worker waits for its answer
+    void testKeepsDeviceDuringRequest()
+    {
+        QFETCH(const Request, request);
+        connectKey();
+        QCOMPARE(fetchedCredentials(), QStringList(NAME));
+        MockOathDatabase database;
+        MockDaemonConfiguration config;
+        MockSecretStorage storage;
+        CredentialService credentials(m_manager.get(), &database, &config);
+        PasswordService passwords(m_manager.get(), &database, &storage);
+        const QPointer<OathDevice> device = m_manager->getDevice(KEY_ID);
+        HeldCommand answer;
+        PcscWorkerPool::instance().submit(KEY_ID, [&] { request(credentials, passwords); });
+        QTRY_VERIFY(answer.isHeld());
+
+        VirtualPcsc::unplug(READER);
+        QTRY_COMPARE(m_disconnected->count(), 1);
+
+        QTest::qWait(50);
+        QVERIFY(device);
+        answer.letGo();
+        finishWork();
+        QVERIFY(!device);
+    }
+
+    void testForgetsDeviceInUse()
+    {
+        connectKey();
+        DeviceLease lease = m_manager->acquireDevice(KEY_ID);
+        const QPointer<OathDevice> device = lease.get();
+
+        m_manager->removeDeviceFromMemory(KEY_ID);
+
+        QVERIFY(!m_manager->getDevice(KEY_ID));
+        QTest::qWait(50);
+        QVERIFY(device);
+        lease = DeviceLease();
+        QTRY_VERIFY(!device);
+    }
+
+    void testDropsKeyRemovedWhileConnecting()
+    {
+        HeldCommand connecting(1);
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_VERIFY(connecting.isHeld());
+
+        VirtualPcsc::unplug(READER);
+        QTest::qWait(100);
+        connecting.letGo();
+
+        finishWork();
+        QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList());
+    }
+
+    void testConnectsKeyThatCameBackWhileConnecting()
+    {
+        HeldCommand connecting(1);
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_VERIFY(connecting.isHeld());
+
+        VirtualPcsc::unplug(READER);
+        QTest::qWait(100);
+        VirtualPcsc::plugIn(READER, m_key);
+        QTest::qWait(100);
+        connecting.letGo();
+
+        QTRY_COMPARE(m_manager->getConnectedDeviceIds(), QStringList(KEY_ID));
+        finishWork();
+        QCOMPARE(fetchedCredentials(), QStringList(NAME));
+    }
+
+    void testRemovalDoesNotWaitForWork()
+    {
+        connectKey();
+        HeldCommand reading;
+        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        QTRY_VERIFY(reading.isHeld());
+        QElapsedTimer timer;
+        timer.start();
+
+        VirtualPcsc::unplug(READER);
+        QTRY_COMPARE(m_disconnected->count(), 1);
+
+        QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
+    }
+
+    /// The old device reads an empty list because its key is gone. That says nothing about the new one.
+    void testIgnoresLateResultOfRemovedKey()
+    {
+        connectKey();
+        const QSignalSpy fetched(m_manager.get(), &OathDeviceManager::credentialCacheFetchedForDevice);
+        HeldCommand reading;
+        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        QTRY_VERIFY(reading.isHeld());
+
+        VirtualPcsc::unplug(READER);
+        QTRY_COMPARE(m_disconnected->count(), 1);
+        VirtualPcsc::plugIn(READER, m_key);
+        QTRY_COMPARE(m_connected->count(), 2);
+        reading.letGo();
+
+        finishWork();
+        QCOMPARE(fetched.count(), 0);
+        QCOMPARE(fetchedCredentials(), QStringList(NAME));
+    }
+
+    void testIgnoresResultThatComesRightAfterRemoval()
+    {
+        connectKey();
+        const QSignalSpy fetched(m_manager.get(), &OathDeviceManager::credentialCacheFetchedForDevice);
+        HeldCommand reading;
+        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        QTRY_VERIFY(reading.isHeld());
+
+        // While the main thread is busy, first the removal and then the result get into its queue
+        QSemaphore noticed;
+        connect(m_manager->findChild<CardReaderMonitor *>(), &CardReaderMonitor::cardRemoved,
+                this, [&noticed] { noticed.release(); }, Qt::DirectConnection);
+        VirtualPcsc::unplug(READER);
+        QVERIFY(noticed.tryAcquire(1, 5000));
+        reading.letGo();
+        QThreadPool::globalInstance()->waitForDone();
+        QCOMPARE(m_disconnected->count(), 0);
+
+        finishWork();
+        QCOMPARE(m_disconnected->count(), 1);
+        QCOMPARE(fetched.count(), 0);
+    }
+
+    void testWaitsForStartOfCardService()
+    {
+        VirtualPcsc::setServiceRunning(false);
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTest::qWait(100);
+
+        VirtualPcsc::setServiceRunning(true);
+
+        QTRY_COMPARE(m_connected->count(), 1);
+    }
+
+    void testRecoversFromRestartOfCardService()
+    {
+        connectKey();
+        DeviceLease lease = m_manager->acquireDevice(KEY_ID);
+        const QPointer<OathDevice> oldDevice = lease.get();
+
+        VirtualPcsc::restartService();
+
+        QTRY_COMPARE(m_disconnected->count(), 1);
+        QTRY_COMPARE(m_connected->count(), 2);
+        QVERIFY(oldDevice);
+        lease = DeviceLease();
+        QTRY_VERIFY(!oldDevice);
+        QCOMPARE(fetchedCredentials(), QStringList(NAME));
+    }
+
+    void testDisconnectsKeyWhenCardServiceStops()
+    {
+        connectKey();
+
+        VirtualPcsc::setServiceRunning(false);
+
+        QTRY_COMPARE(m_disconnected->count(), 1);
+        QCOMPARE(m_manager->getDevice(KEY_ID), nullptr);
+    }
+
+    void testConnectsKeyIfCardServiceRestartsWhileConnecting()
+    {
+        VirtualPcsc::plugIn(READER, m_key);
+        HeldCommand identifying;
+        m_manager->startMonitoring();
+        QTRY_VERIFY(identifying.isHeld());
+
+        int insertions = 0;
+        connect(m_manager->findChild<CardReaderMonitor *>(), &CardReaderMonitor::cardInserted,
+                this, [&insertions] { ++insertions; });
+        VirtualPcsc::restartService();
+        QTRY_COMPARE(insertions, 1);
+        QCOMPARE(m_connected->count(), 0);
+        identifying.letGo();
+
+        QTRY_COMPARE(m_connected->count(), 1);
+        QCOMPARE(fetchedCredentials(), QStringList(NAME));
+    }
+
+    void testCanBeDestroyedWhileConnecting()
+    {
+        HeldCommand connecting;
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_VERIFY(connecting.isHeld());
+        const std::jthread keyAnswersLater([&connecting] {
+            QThread::msleep(100);
+            connecting.letGo();
+        });
+
+        m_manager.reset();
+    }
+
+private:
+    void connectKey()
+    {
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_COMPARE(m_connected->count(), 1);
+    }
+
+    /// Lets the workers finish and the manager take notice of their results
+    static void finishWork()
+    {
+        for (int i = 0; i < 2; ++i) {
+            PcscWorkerPool::instance().waitForDone();
+            QThreadPool::globalInstance()->waitForDone();
+            QTest::qWait(50);
+        }
+    }
+
+    QStringList fetchedCredentials()
+    {
+        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        finishWork();
+        QStringList names;
+        for (const OathCredential &credential : m_manager->getDevice(KEY_ID)->credentials()) {
+            names.append(credential.originalName);
+        }
+        return names;
+    }
+
+    std::shared_ptr<VirtualOathDevice> m_key;
+    std::unique_ptr<OathDeviceManager> m_manager;
+    std::unique_ptr<QSignalSpy> m_connected;
+    std::unique_ptr<QSignalSpy> m_disconnected;
+};
+
+QTEST_GUILESS_MAIN(TestOathDeviceManager)
+#include "test_oath_device_manager.moc"

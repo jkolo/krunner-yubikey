@@ -5,10 +5,13 @@
 
 #pragma once
 
-#include <QThread>
-#include <QString>
-#include <QMutex>
+#include <QByteArray>
+#include <QList>
 #include <QMap>
+#include <QMutex>
+#include <QString>
+#include <QThread>
+#include <QWaitCondition>
 #include <atomic>
 
 extern "C" {
@@ -19,14 +22,13 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 /**
- * @brief Monitors PC/SC card readers for connect/disconnect events
+ * @brief Watches the PC/SC readers in a thread of its own and tells when cards come and go
  *
- * Single Responsibility: Event-driven monitoring of smart card reader changes
- * - Uses SCardGetStatusChange() in background thread
- * - Emits signals when readers/cards appear or disappear
- * - Replaces polling-based detection
+ * A USB key is a reader with a card in it, an NFC key is a card on a reader. The monitor reports
+ * both in the same way, and also the cards that are already there when it starts.
  *
- * Thread Safety: Runs in separate thread, uses signals for communication
+ * It has a PC/SC context of its own, because a context is locked for as long as
+ * SCardGetStatusChange() waits. If the PC/SC service does not run, the monitor waits for it.
  */
 class CardReaderMonitor : public QThread
 {
@@ -36,93 +38,53 @@ public:
     explicit CardReaderMonitor(QObject *parent = nullptr);
     ~CardReaderMonitor() override;
 
-    /**
-     * @brief Starts monitoring with given PC/SC context
-     * @param context Active SCARDCONTEXT to use
-     */
-    void startMonitoring(SCARDCONTEXT context);
+    void startMonitoring();
 
     /**
-     * @brief Stops monitoring gracefully
+     * @brief Stops the thread and waits for its end
+     *
+     * Signals that are already on their way to another thread still arrive there.
      */
     void stopMonitoring();
 
-    /**
-     * @brief Resets PC/SC service availability flag
-     *
-     * Called by OathDeviceManager after successful context recreation.
-     * Allows monitor to resume normal operation and re-detect future service losses.
-     */
-    void resetPcscServiceState();
-
 Q_SIGNALS:
-    /**
-     * @brief Emitted when the list of readers changes (device added/removed)
-     */
-    void readerListChanged();
-
-    /**
-     * @brief Emitted when a card is inserted into monitored reader
-     * @param readerName Name of the reader with inserted card
-     */
+    /// A card is ready to be connected to. For each reader, cardRemoved() comes before the next one.
     void cardInserted(const QString &readerName);
 
-    /**
-     * @brief Emitted when a card is removed from monitored reader
-     * @param readerName Name of the reader with removed card
-     */
+    /// The card is gone, alone or together with its reader. Handles of this card are useless now.
     void cardRemoved(const QString &readerName);
 
     /**
-     * @brief Emitted when PC/SC service becomes unavailable (e.g., pcscd restart)
+     * @brief The PC/SC service stopped, so all card handles are useless now
      *
-     * This signal triggers automatic context recreation in OathDeviceManager.
-     * Emitted once when service loss is detected (SCARD_E_NO_SERVICE,
-     * SCARD_E_SERVICE_STOPPED, or SCARD_E_INVALID_HANDLE), not on every retry.
+     * Stands for cardRemoved() of all cards. When the service is back, cardInserted() comes for
+     * every card.
      */
     void pcscServiceLost();
 
 protected:
-    /**
-     * @brief Thread main loop - monitors using SCardGetStatusChange()
-     */
     void run() override;
 
 private:
     /**
-     * @brief Monitors for new reader additions using PnP notification
-     * @return true if should continue monitoring
+     * @brief Looks once at all readers and waits for a change, but not longer than a second
+     * @return False if the PC/SC service is gone
      */
-    bool monitorReaderChanges();
+    bool watchReaders();
+    void updateReaderList(const QList<QByteArray> &readers);
+    void updateReader(const QByteArray &reader, DWORD state);
+    void removeReader(const QByteArray &reader);
+    void countReaderEvents(DWORD readerEvents, bool nothingChanged);
 
-    /**
-     * @brief Monitors all readers for card insertion/removal (for NFC detection)
-     * @return true if should continue monitoring
-     */
-    bool monitorAllReadersForCardChanges();
-
-    /**
-     * @brief Checks if PC/SC error indicates service loss and handles it
-     * @param result PC/SC operation result code
-     * @return true if service loss detected and signal emitted, false otherwise
-     *
-     * If a service-loss code (SCARD_E_NO_SERVICE, SCARD_E_SERVICE_STOPPED, or
-     * SCARD_E_INVALID_HANDLE) is detected and service was previously available,
-     * emits pcscServiceLost() signal and updates internal state.
-     */
-    bool checkAndHandlePcscServiceLoss(LONG result);
-
+    std::atomic<bool> m_running = false;
+    QMutex m_mutex;  ///< keeps m_context open while stopMonitoring() uses it
+    QWaitCondition m_stopping;
     SCARDCONTEXT m_context = 0;
-    QMutex m_mutex;
-    std::atomic<bool> m_running{false};
-    std::atomic<bool> m_pcscServiceAvailable{true};  // Tracks PC/SC service availability for single pcscServiceLost() emission
 
-    // Reader state tracking
-    DWORD m_lastPnPState = SCARD_STATE_UNAWARE;         // For PnP reader list monitoring
-    QMap<QString, DWORD> m_allReaderStates;             // Track state for all readers (for NFC)
-
-    // Special reader name for PnP notifications
-    static constexpr const char *PNP_NOTIFICATION = "\\\\?PnP?\\Notification";
+    // Only used in run()
+    QMap<QByteArray, DWORD> m_readers;  ///< state of each reader when last seen
+    DWORD m_readerEvents = 0;  ///< how often PC/SC has added or removed a reader, 0 if not known
+    int m_unseenEvents = 0;    ///< how many of these the monitor has not seen (yet)
 };
 
 } // namespace Daemon

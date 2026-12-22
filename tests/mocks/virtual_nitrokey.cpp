@@ -79,20 +79,15 @@ QByteArray VirtualNitrokey::handleList(const QByteArray& apdu)
         // TAG_NAME_LIST (0x72)
         QByteArray nameBytes = cred.originalName.toUtf8();
         response.append(static_cast<char>(OathProtocol::TAG_NAME_LIST));
-        response.append(static_cast<char>(nameBytes.size() + 1)); // +1 for type byte
+        response.append(static_cast<char>(nameBytes.size() + 2)); // +2 for type and properties bytes
 
         // Type byte
         quint8 typeByte = (cred.isTotp ? 0x20 : 0x10) | static_cast<quint8>(cred.algorithm);
         response.append(static_cast<char>(typeByte));
         response.append(nameBytes);
 
-        // TAG_PROPERTY (0x78) - CRITICAL: Tag-Value format, NOT TLV!
-        // Correct: 78 02 (tag, value)
-        // Wrong:   78 01 02 (tag, length, value) - this causes 0x6a80 error
-        if (cred.requiresTouch) {
-            response.append(static_cast<char>(OathProtocol::TAG_PROPERTY));
-            response.append(static_cast<char>(0x02)); // Value directly (touch required bit)
-        }
+        // Properties byte, always the last one of the entry: bit 0 = touch required
+        response.append(static_cast<char>(cred.requiresTouch ? 0x01 : 0x00));
     }
 
     return createSuccessResponse(response);

@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <QByteArray>
 #include <QString>
@@ -67,8 +68,6 @@ struct ExtendedDeviceInfo {
  * - All PC/SC operations are synchronous blocking calls
  *
  * Signals:
- * - touchRequired() - emitted when YubiKey requires physical touch (SW=0x6985)
- * - errorOccurred() - emitted when PC/SC communication fails
  * - cardResetDetected() - emitted when SCARD_W_RESET_CARD detected
  * - reconnectReady() - emitted by upper layer after successful reconnect
  * - reconnectFailed() - emitted by upper layer when reconnect fails
@@ -134,20 +133,6 @@ public:
     [[nodiscard]] qint64 rateLimitMs() const { return m_rateLimitMs; }
 
 Q_SIGNALS:
-    /**
-     * @brief Emitted when YubiKey requires physical touch
-     *
-     * Triggered when CALCULATE returns status word 0x6985.
-     * Client should show touch prompt to user.
-     */
-    void touchRequired();
-
-    /**
-     * @brief Emitted when PC/SC communication error occurs
-     * @param error Error description
-     */
-    void errorOccurred(const QString &error);
-
     /**
      * @brief Emitted when card reset is detected (SCARD_W_RESET_CARD)
      * @param command The APDU command that failed due to reset
@@ -216,7 +201,7 @@ protected:
     bool m_requiresPassword = false;  ///< Password requirement from SELECT TAG_CHALLENGE presence
     std::unique_ptr<OathProtocol> m_oathProtocol;  ///< Brand-specific OATH protocol implementation
     qint64 m_lastPcscOperationTime = 0;  ///< Timestamp (ms since epoch) of last PC/SC operation for rate limiting
-    qint64 m_rateLimitMs = 0;  ///< Configurable rate limit in ms (0 = no delay, default for max performance)
+    std::atomic<qint64> m_rateLimitMs = 0;  ///< Configurable rate limit in ms (0 = no delay, default for max performance), another thread can change it
 };
 
 } // namespace Daemon

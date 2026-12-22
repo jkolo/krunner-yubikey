@@ -320,8 +320,9 @@ void ScreenshotCapturer::performCapture(int timeout)
     // Use QPointer for safe access to 'this'
     const QPointer<ScreenshotCapturer> self(this);
 
+    // The watcher itself is the context: it must run, and free the image, even if 'this' is gone
     connect(watcher, &QFutureWatcher<QPair<bool, QImage>>::finished,
-            this, [self, watcher]()
+            watcher, [self, watcher]()
     {
         // Check if object still exists
         if (!self) {

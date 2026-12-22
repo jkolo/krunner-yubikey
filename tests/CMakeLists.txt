@@ -502,8 +502,7 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
         target_include_directories(test_device_lifecycle_service PRIVATE ${PCSCLITE_INCLUDE_DIRS})
 
         # Phase 1.5: CredentialService tests
-        add_yubikey_test(test_credential_service
-            SOURCES test_credential_service.cpp
+        set(CREDENTIAL_SERVICE_SOURCES
                     mocks/mock_oath_database.cpp
                     mocks/mock_oath_device_manager.cpp
                     mocks/mock_oath_device.cpp
@@ -531,7 +530,6 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/daemon/logging_categories.cpp
                     ../src/daemon/ui/add_credential_dialog.cpp
                     ../src/daemon/ui/processing_overlay.cpp
-                    ../src/daemon/notification/dbus_notification_manager.cpp
                     ../src/daemon/utils/screenshot_capturer.cpp
                     ../src/daemon/utils/qr_code_parser.cpp
                     ../src/daemon/utils/otpauth_uri_parser.cpp
@@ -544,14 +542,92 @@ if(KF6_Wallet_FOUND AND PKG_CONFIG_FOUND)
                     ../src/shared/types/oath_credential.cpp
                     ../src/shared/types/yubikey_value_types.cpp
                     ../src/shared/utils/version.cpp
+        )
+        add_yubikey_test(test_credential_service
+            SOURCES test_credential_service.cpp
+                    ../src/daemon/notification/dbus_notification_manager.cpp
+                    ${CREDENTIAL_SERVICE_SOURCES}
             LIBRARIES Qt6::DBus Qt6::Sql Qt6::Concurrent Qt6::Widgets KF6::I18n KF6::Notifications KF6::WidgetsAddons ZXing::ZXing ${PCSCLITE_LIBRARIES}
         )
         target_include_directories(test_credential_service PRIVATE ${PCSCLITE_INCLUDE_DIRS})
+
+        # Test: OathDevice (adding credentials to emulated keys)
+        add_yubikey_test(test_oath_device
+            SOURCES test_oath_device.cpp
+                    mocks/virtual_oath_device.cpp
+                    mocks/virtual_yubikey.cpp
+                    mocks/virtual_nitrokey.cpp
+                    ../src/daemon/oath/oath_device.cpp
+                    ../src/daemon/oath/yubikey_oath_device.cpp
+                    ../src/daemon/oath/nitrokey_oath_device.cpp
+                    ../src/daemon/oath/yk_oath_session.cpp
+                    ../src/daemon/oath/nitrokey_oath_session.cpp
+                    ../src/daemon/oath/oath_protocol.cpp
+                    ../src/daemon/oath/yk_oath_protocol.cpp
+                    ../src/daemon/oath/nitrokey_secrets_oath_protocol.cpp
+                    ../src/daemon/oath/extended_device_info_fetcher.cpp
+                    ../src/daemon/oath/management_protocol.cpp
+                    ../src/daemon/oath/nitrokey_model_detector.cpp
+                    ../src/daemon/pcsc/card_transaction.cpp
+                    ../src/daemon/utils/secure_memory.cpp
+                    ../src/daemon/logging_categories.cpp
+                    ../src/shared/types/device_state.cpp
+                    ../src/shared/types/device_brand.cpp
+                    ../src/shared/types/yubikey_model.cpp
+                    ../src/shared/types/device_model.cpp
+                    ../src/shared/types/device_capabilities.cpp
+                    ../src/shared/types/oath_credential.cpp
+                    ../src/shared/types/yubikey_value_types.cpp
+                    ../src/shared/utils/version.cpp
+            LIBRARIES Qt6::DBus Qt6::Concurrent KF6::I18n ${PCSCLITE_LIBRARIES}
+        )
+        target_include_directories(test_oath_device PRIVATE ${PCSCLITE_INCLUDE_DIRS})
+
+        # Test: OathDeviceManager (keys that come and go, with virtual card readers)
+        add_yubikey_test(test_oath_device_manager
+            SOURCES test_oath_device_manager.cpp
+                    mocks/mock_secret_storage.cpp
+                    mocks/virtual_pcsc.cpp
+                    mocks/virtual_oath_device.cpp
+                    mocks/virtual_yubikey.cpp
+                    ../src/daemon/notification/dbus_notification_manager.cpp
+                    ../src/daemon/services/password_service.cpp
+                    ../src/daemon/storage/secret_storage.cpp
+                    ${CREDENTIAL_SERVICE_SOURCES}
+            LIBRARIES Qt6::DBus Qt6::Sql Qt6::Concurrent Qt6::Widgets KF6::I18n KF6::Notifications KF6::WidgetsAddons KF6::Wallet ZXing::ZXing ${PCSCLITE_LIBRARIES}
+        )
+        target_include_directories(test_oath_device_manager PRIVATE ${PCSCLITE_INCLUDE_DIRS})
+
+        # Test: OathDeviceObject (AddCredential and the dialog it opens)
+        # Links what test_credential_service does plus the D-Bus object itself. The .h files are
+        # listed for moc: the test provides stand-ins for the matching .cpp files.
+        qt6_add_dbus_adaptor(DEVICE_ADAPTOR_SOURCES
+            ../src/daemon/dbus/pl.jkolo.yubikey.oath.Device.xml
+            dbus/oath_device_object.h
+            YubiKeyOath::Daemon::OathDeviceObject
+        )
+        qt6_add_dbus_adaptor(DEVICE_ADAPTOR_SOURCES
+            ../src/daemon/dbus/pl.jkolo.yubikey.oath.DeviceSession.xml
+            dbus/oath_device_object.h
+            YubiKeyOath::Daemon::OathDeviceObject
+        )
+        add_yubikey_test(test_oath_device_object
+            SOURCES test_oath_device_object.cpp
+                    ../src/daemon/dbus/oath_device_object.cpp
+                    ../src/daemon/dbus/credential_object_manager.h
+                    ../src/daemon/notification/dbus_notification_manager.h
+                    ../src/daemon/services/oath_service.h
+                    ../src/daemon/utils/credential_id_encoder.cpp
+                    ${DEVICE_ADAPTOR_SOURCES}
+                    ${CREDENTIAL_SERVICE_SOURCES}
+            LIBRARIES Qt6::DBus Qt6::Sql Qt6::Concurrent Qt6::Widgets KF6::I18n KF6::Notifications KF6::WidgetsAddons KF6::ConfigCore KF6::Wallet ZXing::ZXing ${PCSCLITE_LIBRARIES}
+        )
+        target_include_directories(test_oath_device_object PRIVATE ${CMAKE_SOURCE_DIR}/src/daemon ${PCSCLITE_INCLUDE_DIRS})
     else()
-        message(STATUS "PCSCLite not found - skipping test_password_service, test_device_lifecycle_service, and test_credential_service")
+        message(STATUS "PCSCLite not found - skipping test_password_service, test_device_lifecycle_service, test_credential_service, test_oath_device, test_oath_device_manager and test_oath_device_object")
     endif()
 else()
-    message(STATUS "KWallet or PkgConfig not found - skipping test_password_service and test_device_lifecycle_service")
+    message(STATUS "KWallet or PkgConfig not found - skipping test_password_service, test_device_lifecycle_service, test_credential_service, test_oath_device, test_oath_device_manager and test_oath_device_object")
 endif()
 
 # ============================================================================
@@ -615,6 +691,15 @@ target_compile_options(test_secret_storage PRIVATE
 )
 
 add_test(NAME test_secret_storage COMMAND test_secret_storage)
+
+# Test: SecretStorage with a stand-in for the KWallet service
+add_yubikey_test(test_secret_storage_wallet
+    SOURCES test_secret_storage_wallet.cpp
+            ../src/daemon/storage/secret_storage.cpp
+            ../src/daemon/logging_categories.cpp
+            ../src/daemon/utils/secure_memory.cpp
+    LIBRARIES Qt6::DBus KF6::Wallet
+)
 
 # ============================================================================
 # D-Bus Object Layer Tests
@@ -812,6 +897,21 @@ add_e2e_test(test_e2e_device_lifecycle
     LIBRARIES KF6::I18n
 )
 
+# Test: OathDBusService (the whole daemon except main(), with a virtual key)
+find_package(KF6 REQUIRED COMPONENTS GuiAddons)
+pkg_check_modules(DAEMON_INPUT REQUIRED IMPORTED_TARGET x11 xtst xkbcommon)
+add_yubikey_test(test_oath_dbus_service
+    SOURCES test_oath_dbus_service.cpp
+            mocks/virtual_pcsc.cpp
+            mocks/virtual_oath_device.cpp
+            mocks/virtual_yubikey.cpp
+            $<FILTER:$<TARGET_OBJECTS:yubikey-oath-daemon>,EXCLUDE,/main\\.cpp>
+    LIBRARIES Qt6::Widgets Qt6::DBus Qt6::Sql Qt6::Concurrent KF6::I18n KF6::Wallet KF6::Notifications KF6::ConfigCore
+              KF6::GuiAddons KF6::WidgetsAddons Plasma::KWaylandClient yubikey_dbus_client ZXing::ZXing
+              PkgConfig::LIBPORTAL_QT6 PkgConfig::DAEMON_INPUT ${PCSCLITE_LIBRARIES}
+)
+target_include_directories(test_oath_dbus_service PRIVATE ${PCSCLITE_INCLUDE_DIRS})
+
 # E2E Test: YubiKey Proxy Architecture (D-Bus proxy layer with isolated daemon)
 # Tests OathManagerProxy, OathDeviceProxy, OathCredentialProxy against real daemon
 # NOTE: Tests that require physical devices will QSKIP (PC/SC virtual device injection not yet implemented)
@@ -844,7 +944,14 @@ message(STATUS "  - test_notification_orchestrator (NotificationOrchestrator wit
 message(STATUS "  - test_relative_time_formatter (RelativeTimeFormatter utility)")
 message(STATUS "  - test_device_icon_resolver (IDeviceIconResolver interface compliance)")
 message(STATUS "  - test_device_card_layout (DeviceCardLayout - UI layout calculator)")
+message(STATUS "  - test_secret_storage_wallet (SecretStorage - KWallet library used by two threads)")
+message(STATUS "  - test_oath_dbus_service (OathDBusService - shutdown of the whole daemon)")
 # message(STATUS "  - test_device_delegate (SKIPPED - requires refactoring)")
+if(TARGET test_oath_device_object)
+    message(STATUS "  - test_oath_device (OathDevice - requests to emulated keys)")
+    message(STATUS "  - test_oath_device_manager (OathDeviceManager - keys that come and go)")
+    message(STATUS "  - test_oath_device_object (OathDeviceObject - AddCredential and the dialog it opens)")
+endif()
 if(KF6_Runner_FOUND)
     message(STATUS "  - test_match_builder (MatchBuilder)")
     message(STATUS "  - test_modifier_key_checker (ModifierKeyChecker)")

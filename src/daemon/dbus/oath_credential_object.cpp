@@ -13,6 +13,7 @@
 #include "logging_categories.h"
 #include "credentialadaptor.h"  // Auto-generated D-Bus adaptor
 
+#include <KLocalizedString>
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QElapsedTimer>
@@ -296,7 +297,7 @@ void OathCredentialObject::CopyToClipboard()
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] CopyToClipboard action took"
                                   << actionTimer.elapsed() << "ms, total:" << copyTimer.elapsed() << "ms";
 
-        Q_EMIT ClipboardCopied(success, success ? QString() : QStringLiteral("Failed to copy to clipboard"));
+        Q_EMIT ClipboardCopied(success, success ? QString() : i18n("Failed to copy to clipboard"));
     });
 }
 
@@ -349,7 +350,7 @@ void OathCredentialObject::TypeCode(bool fallbackToCopy)
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] TypeCode total:"
                                   << typeCodeTimer.elapsed() << "ms";
 
-        Q_EMIT CodeTyped(success, success ? QString() : QStringLiteral("Failed to type code"));
+        Q_EMIT CodeTyped(success, success ? QString() : i18n("Failed to type code"));
     });
 }
 

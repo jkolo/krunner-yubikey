@@ -16,6 +16,7 @@ class QComboBox;
 class QSpinBox;
 class QCheckBox;
 class QLabel;
+class QDialogButtonBox;
 class QPushButton;
 class KMessageWidget;
 
@@ -120,6 +121,7 @@ private:
     void wipeSecretField();  ///< Overwrite + clear the base32 secret field (TASK-042)
 
     // UI elements
+    QWidget *m_form = nullptr;
     QLineEdit *m_issuerField = nullptr;
     QLineEdit *m_accountField = nullptr;
     QLineEdit *m_secretField = nullptr;
@@ -133,6 +135,7 @@ private:
     QPushButton *m_revealSecretButton = nullptr;
     QPushButton *m_scanQrButton = nullptr;
     QLabel *m_errorLabel = nullptr;
+    QDialogButtonBox *m_buttonBox = nullptr;
     QPushButton *m_okButton = nullptr;
     KMessageWidget *m_messageWidget = nullptr;
 

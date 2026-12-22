@@ -66,7 +66,7 @@ struct GenerateCodeResult {
  */
 struct AddCredentialResult {
     QString status;             ///< Status: "Success", "Interactive", "Error"
-    QString message;            ///< Success/error message or empty string
+    QString message;            ///< Text for the user; on success the stored name (services) or the object path (D-Bus)
 
     AddCredentialResult() = default;
     AddCredentialResult(QString s, QString m = QString())

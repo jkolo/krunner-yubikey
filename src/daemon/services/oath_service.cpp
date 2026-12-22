@@ -22,6 +22,7 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include <QCoreApplication>
 #include <QVariantMap>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrent>
@@ -53,12 +54,6 @@ OathService::OathService(QObject *parent)
         qCWarning(OathDaemonLog) << "OathService: Failed to initialize database";
     }
 
-    // Initialize OATH
-    auto initResult = m_deviceManager->initialize();
-    if (initResult.isError()) {
-        qCWarning(OathDaemonLog) << "OathService: Failed to initialize OATH:" << initResult.error();
-    }
-
     // Connect device lifecycle signals (delegate to DeviceLifecycleService)
     connect(m_deviceManager.get(), &OathDeviceManager::deviceConnected,
             m_deviceLifecycleService.get(), &DeviceLifecycleService::onDeviceConnected);
@@ -85,11 +80,6 @@ OathService::OathService(QObject *parent)
     connect(m_config.get(), &DaemonConfiguration::configurationChanged,
             this, &OathService::onConfigurationChanged);
 
-    // ASYNC: Device initialization happens via deviceConnected signal from OathDeviceManager
-    // The manager's initialize() now triggers async device enumeration which will emit
-    // deviceConnected signals, and those are already connected to onDeviceConnected above (line 60-61).
-    // This removes the blocking loop that was causing 5-30s startup delay.
-
     // Initialize devices from database after signal connections are established
     // This ensures OathManagerObject receives deviceConnected signals for all known devices
     QTimer::singleShot(0, this, [this]() {
@@ -107,16 +97,15 @@ OathService::OathService(QObject *parent)
         qCDebug(OathDaemonLog) << "OathService: Device initialization signals emitted for" << devices.size() << "devices";
     });
 
-    qCDebug(OathDaemonLog) << "OathService: Initialization complete (async device enumeration in progress)";
+    qCDebug(OathDaemonLog) << "OathService: Initialization complete";
 }
 
 OathService::~OathService()
 {
     qCDebug(OathDaemonLog) << "OathService: Destructor";
 
-    if (m_deviceManager) {
-        m_deviceManager->cleanup();
-    }
+    m_deviceManager->cleanup();  // Workers use the members, so they have to finish before any of those is destroyed
+    QCoreApplication::sendPostedEvents(m_database.get());  // What they have left to be stored
 }
 
 QList<DeviceInfo> OathService::listDevices()

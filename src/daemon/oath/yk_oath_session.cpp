@@ -10,6 +10,7 @@
 #include "../utils/secure_logging.h"
 #include "../utils/password_derivation.h"
 
+#include <KLocalizedString>
 #include <QCryptographicHash>
 #include <QMessageAuthenticationCode>
 #include <QRandomGenerator>
@@ -27,6 +28,15 @@ using namespace YubiKeyOath::Shared;
 #ifndef SCARD_W_RESET_CARD
 #define SCARD_W_RESET_CARD ((LONG)0x80100068)
 #endif
+
+namespace {
+
+QString toHex(quint16 statusWord)
+{
+    return QStringLiteral("%1").arg(statusWord, 4, 16, QLatin1Char('0'));
+}
+
+} // namespace
 
 YkOathSession::YkOathSession(SCARDHANDLE cardHandle,
                          DWORD protocol,
@@ -65,13 +75,14 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
     // PC/SC rate limiting: configurable interval between operations
     // Default is 0 (no delay) for maximum performance.
     // Users experiencing communication errors with specific readers can increase this value.
-    if (m_rateLimitMs > 0 && m_lastPcscOperationTime > 0) {
+    const qint64 rateLimitMs = m_rateLimitMs;
+    if (rateLimitMs > 0 && m_lastPcscOperationTime > 0) {
         const qint64 currentTime = QDateTime::currentMSecsSinceEpoch();
         const qint64 elapsed = currentTime - m_lastPcscOperationTime;
-        if (elapsed < m_rateLimitMs) {
-            const qint64 sleepTime = m_rateLimitMs - elapsed;
+        if (elapsed < rateLimitMs) {
+            const qint64 sleepTime = rateLimitMs - elapsed;
             qCDebug(YubiKeyOathDeviceLog) << "PC/SC rate limiting: sleeping for" << sleepTime << "ms"
-                     << "(elapsed since last operation:" << elapsed << "ms, limit:" << m_rateLimitMs << "ms)";
+                     << "(elapsed since last operation:" << elapsed << "ms, limit:" << rateLimitMs << "ms)";
             QThread::msleep(sleepTime);
         }
     }
@@ -104,9 +115,6 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
         if (result == SCARD_W_RESET_CARD && retryCount == 0) {
             qCWarning(YubiKeyOathDeviceLog) << "Card reset detected (SCARD_W_RESET_CARD), emitting signal and waiting for reconnect";
 
-            // Emit signal to trigger reconnect workflow in upper layers
-            Q_EMIT cardResetDetected(command);
-
             // Wait for reconnect result using QEventLoop
             QEventLoop loop;
             bool reconnectSuccess = false;
@@ -131,6 +139,9 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
                 loop.quit();
             });
 
+            // Emit signal to trigger reconnect workflow in upper layers
+            Q_EMIT cardResetDetected(command);
+
             qCDebug(YubiKeyOathDeviceLog) << "Waiting for reconnect result...";
             loop.exec(); // Block here until signal or timeout
 
@@ -144,7 +155,6 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
                 return sendApdu(command, retryCount + 1);
             } else {
                 qCWarning(YubiKeyOathDeviceLog) << "Reconnect failed or timeout, cannot retry APDU";
-                Q_EMIT errorOccurred(tr("Card reset and reconnect failed"));
                 return {};
             }
         }
@@ -156,7 +166,6 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
             qCDebug(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "was removed, disconnected, or reset (after retry)";
         }
 
-        Q_EMIT errorOccurred(tr("Failed to send APDU: 0x%1").arg(result, 0, 16));
         return {};
     }
 
@@ -220,7 +229,7 @@ Result<void> YkOathSession::selectOathApplication(QByteArray &outChallenge, Vers
 
     if (response.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Empty response from SELECT";
-        return Result<void>::error(tr("Failed to select OATH application"));
+        return Result<void>::error(i18n("Failed to select OATH application"));
     }
 
     // Parse response to get device ID, challenge, firmware version, password requirement, and serial
@@ -230,7 +239,7 @@ Result<void> YkOathSession::selectOathApplication(QByteArray &outChallenge, Vers
     quint32 serialNumber = 0;
     if (!m_oathProtocol->parseSelectResponse(response, deviceId, outChallenge, outFirmwareVersion, requiresPassword, serialNumber)) {
         qCDebug(YubiKeyOathDeviceLog) << "Failed to parse SELECT response - length:" << response.length();
-        return Result<void>::error(tr("Failed to parse SELECT response"));
+        return Result<void>::error(i18n("Failed to parse SELECT response"));
     }
 
     // Update device ID if we got one from response
@@ -269,7 +278,7 @@ Result<QString> YkOathSession::calculateCode(const QString &name, int period)
 
     if (response.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Empty response from CALCULATE";
-        return Result<QString>::error(tr("Failed to communicate with YubiKey"));
+        return Result<QString>::error(i18n("Failed to communicate with YubiKey"));
     }
 
     // Check status word
@@ -278,8 +287,7 @@ Result<QString> YkOathSession::calculateCode(const QString &name, int period)
     // Check for touch required
     if (sw == OathProtocol::SW_CONDITIONS_NOT_SATISFIED) {
         qCDebug(YubiKeyOathDeviceLog) << "Touch required (SW=6985)";
-        Q_EMIT touchRequired();
-        return Result<QString>::error(tr("Touch required"));
+        return Result<QString>::error(i18n("Touch required"));
     }
 
     // Check for authentication required
@@ -291,7 +299,7 @@ Result<QString> YkOathSession::calculateCode(const QString &name, int period)
     // Parse code
     const QString code = m_oathProtocol->parseCode(response);
     if (code.isEmpty()) {
-        return Result<QString>::error(tr("Failed to parse TOTP code from response"));
+        return Result<QString>::error(i18n("Failed to parse TOTP code from response"));
     }
 
     qCDebug(YubiKeyOathDeviceLog) << "Code generated successfully";
@@ -310,7 +318,7 @@ Result<QList<OathCredential>> YkOathSession::calculateAll()
 
     if (response.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Empty response from CALCULATE ALL";
-        return Result<QList<OathCredential>>::error(tr("Failed to calculate codes"));
+        return Result<QList<OathCredential>>::error(i18n("Failed to calculate codes"));
     }
 
     // Check status word
@@ -320,6 +328,12 @@ Result<QList<OathCredential>> YkOathSession::calculateAll()
     if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCDebug(YubiKeyOathDeviceLog) << "Password required for CALCULATE ALL";
         return Result<QList<OathCredential>>::error(OathErrorCodes::PASSWORD_REQUIRED);
+    }
+
+    // Anything else is a failure as well, not a device without credentials
+    if (!OathProtocol::isSuccess(sw)) {
+        qCWarning(YubiKeyOathDeviceLog) << "CALCULATE ALL failed: SW=" << QString::number(sw, 16);
+        return Result<QList<OathCredential>>::error(i18n("Failed to calculate codes"));
     }
 
     // Parse response
@@ -344,7 +358,7 @@ Result<QList<OathCredential>> YkOathSession::listCredentials()
 
     if (response.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Empty response from LIST";
-        return Result<QList<OathCredential>>::error(tr("Failed to list credentials"));
+        return Result<QList<OathCredential>>::error(i18n("Failed to list credentials"));
     }
 
     // Check status word
@@ -386,7 +400,7 @@ Result<void> YkOathSession::authenticate(const QString &password, const QString 
 
     if (freshChallenge.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "No challenge in SELECT response";
-        return Result<void>::error(tr("No challenge received from YubiKey"));
+        return Result<void>::error(i18n("No challenge received from YubiKey"));
     }
 
     qCDebug(YubiKeyOathDeviceLog) << "Fresh challenge obtained from SELECT";
@@ -424,7 +438,7 @@ Result<void> YkOathSession::authenticate(const QString &password, const QString 
 
     if (response.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Empty response from VALIDATE";
-        return Result<void>::error(tr("Authentication failed - no response"));
+        return Result<void>::error(i18n("Authentication failed - no response"));
     }
 
     // STEP 5: Check status word
@@ -460,11 +474,11 @@ Result<void> YkOathSession::authenticate(const QString &password, const QString 
         return Result<void>::success();
     } else if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCDebug(YubiKeyOathDeviceLog) << "Wrong password";
-        return Result<void>::error(tr("Wrong password"));
+        return Result<void>::error(i18n("Wrong password"));
     }
 
     qCDebug(YubiKeyOathDeviceLog) << "Authentication failed with unknown error";
-    return Result<void>::error(tr("Authentication failed"));
+    return Result<void>::error(i18n("Authentication failed"));
 }
 
 Result<void> YkOathSession::putCredential(const OathCredentialData &data)
@@ -483,7 +497,7 @@ Result<void> YkOathSession::putCredential(const OathCredentialData &data)
     const QByteArray command = OathProtocol::createPutCommand(data);
     if (command.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to create PUT command";
-        return Result<void>::error(tr("Failed to encode credential data"));
+        return Result<void>::error(i18n("Failed to encode credential data"));
     }
 
     qCDebug(YubiKeyOathDeviceLog) << "Sending PUT command, length:" << command.length();
@@ -493,7 +507,7 @@ Result<void> YkOathSession::putCredential(const OathCredentialData &data)
 
     if (response.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Empty response from PUT command";
-        return Result<void>::error(tr("No response from YubiKey"));
+        return Result<void>::error(i18n("No response from YubiKey"));
     }
 
     // Check status word
@@ -508,23 +522,22 @@ Result<void> YkOathSession::putCredential(const OathCredentialData &data)
     // Handle specific error cases
     if (sw == OathProtocol::SW_INSUFFICIENT_SPACE) {
         qCWarning(YubiKeyOathDeviceLog) << "Insufficient space on YubiKey";
-        return Result<void>::error(tr("Insufficient space on YubiKey"));
+        return Result<void>::error(i18n("Insufficient space on YubiKey"));
     }
 
     if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCWarning(YubiKeyOathDeviceLog) << "Authentication required";
-        return Result<void>::error(tr("Authentication required - YubiKey is password protected"));
+        return Result<void>::error(i18n("Authentication required - YubiKey is password protected"));
     }
 
     if (sw == OathProtocol::SW_WRONG_DATA) {
         qCWarning(YubiKeyOathDeviceLog) << "Wrong data format";
-        return Result<void>::error(tr("Invalid credential data format"));
+        return Result<void>::error(i18n("Invalid credential data format"));
     }
 
     // Unknown error
     qCWarning(YubiKeyOathDeviceLog) << "PUT failed with status word:" << QString::number(sw, 16);
-    return Result<void>::error(tr("Failed to add credential (error code: 0x%1)")
-                                .arg(sw, 4, 16, QLatin1Char('0')));
+    return Result<void>::error(i18n("Failed to add credential (error code: 0x%1)", toHex(sw)));
 }
 
 Result<void> YkOathSession::deleteCredential(const QString &name)
@@ -534,14 +547,14 @@ Result<void> YkOathSession::deleteCredential(const QString &name)
 
     if (name.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Empty credential name";
-        return Result<void>::error(tr("Credential name cannot be empty"));
+        return Result<void>::error(i18n("Credential name cannot be empty"));
     }
 
 // Create DELETE command
     const QByteArray command = OathProtocol::createDeleteCommand(name);
     if (command.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to create DELETE command";
-        return Result<void>::error(tr("Failed to encode credential name"));
+        return Result<void>::error(i18n("Failed to encode credential name"));
     }
 
     qCDebug(YubiKeyOathDeviceLog) << "Sending DELETE command, length:" << command.length();
@@ -551,7 +564,7 @@ Result<void> YkOathSession::deleteCredential(const QString &name)
 
     if (response.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Empty response from DELETE command";
-        return Result<void>::error(tr("No response from YubiKey"));
+        return Result<void>::error(i18n("No response from YubiKey"));
     }
 
     // Check status word
@@ -566,23 +579,22 @@ Result<void> YkOathSession::deleteCredential(const QString &name)
     // Handle specific error cases
     if (sw == OathProtocol::SW_NO_SUCH_OBJECT) {
         qCWarning(YubiKeyOathDeviceLog) << "Credential not found";
-        return Result<void>::error(tr("Credential not found on YubiKey"));
+        return Result<void>::error(i18n("Credential not found on YubiKey"));
     }
 
     if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCWarning(YubiKeyOathDeviceLog) << "Authentication required";
-        return Result<void>::error(tr("Authentication required - YubiKey is password protected"));
+        return Result<void>::error(i18n("Authentication required - YubiKey is password protected"));
     }
 
     if (sw == OathProtocol::SW_WRONG_DATA) {
         qCWarning(YubiKeyOathDeviceLog) << "Wrong data format";
-        return Result<void>::error(tr("Invalid credential name format"));
+        return Result<void>::error(i18n("Invalid credential name format"));
     }
 
     // Unknown error
     qCWarning(YubiKeyOathDeviceLog) << "DELETE failed with status word:" << QString::number(sw, 16);
-    return Result<void>::error(tr("Failed to delete credential (error code: 0x%1)")
-                                .arg(sw, 4, 16, QLatin1Char('0')));
+    return Result<void>::error(i18n("Failed to delete credential (error code: 0x%1)", toHex(sw)));
 }
 
 Result<void> YkOathSession::setPassword(const QString &newPassword, const QString &deviceId)
@@ -591,12 +603,12 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
 
     if (newPassword.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Empty new password";
-        return Result<void>::error(tr("Password cannot be empty"));
+        return Result<void>::error(i18n("Password cannot be empty"));
     }
 
     if (deviceId.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Empty device ID";
-        return Result<void>::error(tr("Device ID required for password derivation"));
+        return Result<void>::error(i18n("Device ID required for password derivation"));
     }
 
     // Execute SELECT to ensure OATH application is selected before SET_CODE
@@ -606,7 +618,7 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
     auto selectResult = selectOathApplication(selectChallenge, firmwareVersion);
     if (selectResult.isError()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to SELECT OATH application:" << selectResult.error();
-        return Result<void>::error(tr("Failed to select OATH application: %1").arg(selectResult.error()));
+        return Result<void>::error(i18n("Failed to select OATH application: %1", selectResult.error()));
     }
 
     // Derive key from password using PBKDF2
@@ -619,7 +631,7 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
 
     if (key.length() != 16) {
         qCWarning(YubiKeyOathDeviceLog) << "PBKDF2 failed to derive 16-byte key";
-        return Result<void>::error(tr("Failed to derive encryption key"));
+        return Result<void>::error(i18n("Failed to derive encryption key"));
     }
 
     // Generate random challenge for mutual authentication
@@ -641,7 +653,7 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
     const QByteArray command = OathProtocol::createSetCodeCommand(key, challenge, response);
     if (command.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to create SET_CODE command";
-        return Result<void>::error(tr("Failed to create SET_CODE command"));
+        return Result<void>::error(i18n("Failed to create SET_CODE command"));
     }
 
     qCDebug(YubiKeyOathDeviceLog) << "Sending SET_CODE command, length:" << command.length();
@@ -651,7 +663,7 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
 
     if (apduResponse.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Empty response from SET_CODE command";
-        return Result<void>::error(tr("No response from YubiKey"));
+        return Result<void>::error(i18n("No response from YubiKey"));
     }
 
     // Parse response
@@ -663,13 +675,12 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
         qCWarning(YubiKeyOathDeviceLog) << "SET_CODE failed with status word:" << QString::number(sw, 16);
 
         if (sw == 0x6984) {
-            return Result<void>::error(tr("Password verification failed - wrong old password"));
+            return Result<void>::error(i18n("Password verification failed - wrong old password"));
         }
         if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
-            return Result<void>::error(tr("Authentication required - authenticate with old password first"));
+            return Result<void>::error(i18n("Authentication required - authenticate with old password first"));
         }
-        return Result<void>::error(tr("Failed to set password (error code: 0x%1)")
-                                    .arg(sw, 4, 16, QLatin1Char('0')));
+        return Result<void>::error(i18n("Failed to set password (error code: 0x%1)", toHex(sw)));
     }
 
     // Verify YubiKey's response to our challenge (mutual authentication)
@@ -681,7 +692,7 @@ Result<void> YkOathSession::setPassword(const QString &newPassword, const QStrin
 
     if (!verificationResponse.isEmpty() && verificationResponse != expectedResponse) {
         qCWarning(YubiKeyOathDeviceLog) << "YubiKey response verification failed";
-        return Result<void>::error(tr("YubiKey authentication verification failed"));
+        return Result<void>::error(i18n("YubiKey authentication verification failed"));
     }
 
     qCInfo(YubiKeyOathDeviceLog) << "Password set successfully on device" << m_deviceId;
@@ -704,7 +715,7 @@ Result<void> YkOathSession::removePassword()
 
     if (response.isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "Empty response from REMOVE_CODE command";
-        return Result<void>::error(tr("No response from YubiKey"));
+        return Result<void>::error(i18n("No response from YubiKey"));
     }
 
     // Check status word
@@ -719,12 +730,11 @@ Result<void> YkOathSession::removePassword()
     // Handle errors
     if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCWarning(YubiKeyOathDeviceLog) << "Authentication required";
-        return Result<void>::error(tr("Authentication required - authenticate with current password first"));
+        return Result<void>::error(i18n("Authentication required - authenticate with current password first"));
     }
 
     qCWarning(YubiKeyOathDeviceLog) << "REMOVE_CODE failed with status word:" << QString::number(sw, 16);
-    return Result<void>::error(tr("Failed to remove password (error code: 0x%1)")
-                                .arg(sw, 4, 16, QLatin1Char('0')));
+    return Result<void>::error(i18n("Failed to remove password (error code: 0x%1)", toHex(sw)));
 }
 
 Result<void> YkOathSession::changePassword(const QString &oldPassword,
@@ -738,7 +748,7 @@ Result<void> YkOathSession::changePassword(const QString &oldPassword,
         auto authResult = authenticate(oldPassword, deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication with old password failed:" << authResult.error();
-            return Result<void>::error(tr("Wrong current password: %1").arg(authResult.error()));
+            return Result<void>::error(i18n("Wrong current password: %1", authResult.error()));
         }
         qCDebug(YubiKeyOathDeviceLog) << "Authenticated successfully with old password";
     } else {

@@ -197,7 +197,7 @@ public:
      * @return AddCredentialResult with status and message
      *
      * Returns immediately:
-     * - status="Success": Credential added successfully
+     * - status="Success": Credential added, message is the name that the device stores for it
      * - status="Interactive": Dialog shown asynchronously (non-blocking)
      * - status="Error": Error occurred with message
      */
@@ -227,7 +227,7 @@ public:
      * @brief Copies TOTP code to clipboard
      * @param deviceId Device ID (empty = use first available device)
      * @param credentialName Full credential name (issuer:username)
-     * @return true on success, false on failure
+     * @return true if the action has been started, false on failure
      *
      * Generates code and copies to clipboard with auto-clear support.
      * Shows notification if enabled in configuration.
@@ -238,7 +238,7 @@ public:
      * @brief Types TOTP code via keyboard emulation
      * @param deviceId Device ID (empty = use first available device)
      * @param credentialName Full credential name (issuer:username)
-     * @return true on success, false on failure
+     * @return true if the action has been started, false on failure
      *
      * Generates code and types it using appropriate input method (Portal/Wayland/X11).
      * Handles touch requirements with user notifications.

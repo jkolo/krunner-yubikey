@@ -237,7 +237,7 @@ public:
     /**
      * @brief Connects to device and updates state
      *
-     * Called when device becomes available (after connectToDeviceAsync completes).
+     * Called when device becomes available.
      * Connects to device state signals and updates current state.
      */
     void connectToDevice();
@@ -259,6 +259,9 @@ public:
     QVariantMap getManagedCredentialObjects() const;
 
 private:
+    void setRequiresPassword(bool requiresPassword);
+    void setHasValidPassword(bool hasValidPassword);
+
     /**
      * @brief Emits D-Bus PropertiesChanged signal
      * @param interfaceName D-Bus interface name (e.g., "pl.jkolo.yubikey.oath.Device")

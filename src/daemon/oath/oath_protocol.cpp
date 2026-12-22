@@ -136,6 +136,11 @@ QByteArray OathProtocol::createSendRemainingCommand()
     return command;
 }
 
+QByteArray OathProtocol::storedName(const QString &name)
+{
+    return name.toUtf8().left(64);
+}
+
 QByteArray OathProtocol::createPutCommand(const OathCredentialData &data)
 {
     QByteArray command;
@@ -148,10 +153,7 @@ QByteArray OathProtocol::createPutCommand(const OathCredentialData &data)
     QByteArray tlvData;
 
     // TAG_NAME (0x71): credential name in UTF-8
-    QByteArray nameBytes = data.name.toUtf8();
-    if (nameBytes.length() > 64) {
-        nameBytes = nameBytes.left(64); // Max 64 bytes per spec
-    }
+    const QByteArray nameBytes = storedName(data.name);
     tlvData.append(static_cast<char>(TAG_NAME));
     tlvData.append(static_cast<char>(nameBytes.length()));
     tlvData.append(nameBytes);

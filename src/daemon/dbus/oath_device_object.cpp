@@ -6,9 +6,9 @@
 #include "oath_device_object.h"
 #include "credential_object_manager.h"
 #include "oath_credential_object.h"
+#include "services/credential_service.h"
 #include "services/oath_service.h"
 #include "oath/oath_device.h"
-#include "oath/oath_device_manager.h"          // DeviceLease + acquireDevice (TASK-031/021)
 #include "../infrastructure/pcsc_worker_pool.h" // off-thread PC/SC for password ops (TASK-031)
 #include "types/device_state.h"
 #include "utils/credential_id_encoder.h"
@@ -16,10 +16,12 @@
 #include "deviceadaptor.h"         // Auto-generated D-Bus adaptor for Device interface
 #include "devicesessionadaptor.h"  // Auto-generated D-Bus adaptor for DeviceSession interface
 
+#include <KLocalizedString>
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusMessage>
 #include <QMetaObject>
+#include <QPointer>
 #include <memory>
 #include <utility>
 
@@ -98,18 +100,8 @@ OathDeviceObject::OathDeviceObject(QString deviceId,
                 }
             });
 
-    // Connect to device state signals if device is available
-    auto *device = m_service->getDevice(m_deviceId);
-    if (device) {
-        connect(device, &OathDevice::stateChanged,
-                this, [this](Shared::DeviceState newState) {
-                    auto *dev = m_service->getDevice(m_deviceId);
-                    const QString errorMsg = dev ? dev->lastError() : QString();
-                    setState(static_cast<quint8>(newState), errorMsg);
-                });
-
-        // Set initial state from device
-        setState(static_cast<quint8>(device->state()), device->lastError());
+    if (m_service->getDevice(m_deviceId)) {
+        connectToDevice();
     }
 }
 
@@ -308,14 +300,29 @@ void OathDeviceObject::setState(quint8 state, const QString &message)
     }
 }
 
+void OathDeviceObject::setRequiresPassword(bool requiresPassword)
+{
+    if (m_requiresPassword != requiresPassword) {
+        m_requiresPassword = requiresPassword;
+        Q_EMIT requiresPasswordChanged(m_requiresPassword);
+        emitDevicePropertyChanged(QStringLiteral("RequiresPassword"), m_requiresPassword);
+    }
+}
+
+void OathDeviceObject::setHasValidPassword(bool hasValidPassword)
+{
+    if (m_hasValidPassword != hasValidPassword) {
+        m_hasValidPassword = hasValidPassword;
+        Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
+        emitSessionPropertyChanged(QStringLiteral("HasValidPassword"), m_hasValidPassword);
+    }
+}
+
 bool OathDeviceObject::SavePassword(const QString &password)
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: SavePassword for device:" << m_deviceId;
 
-    // Hold a DeviceLease so the device survives the off-thread PC/SC verification even if it
-    // is hot-unplugged/Forgotten meanwhile (the service method does getDevice) — TASK-021/031.
-    auto lease = std::make_shared<DeviceLease>(m_service->getDeviceManager()->acquireDevice(m_deviceId));
-    if (!*lease) {
+    if (!m_service->getDevice(m_deviceId)) {
         qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: SavePassword - device unavailable:" << m_deviceId;
         return false;  // synchronous reply
     }
@@ -330,15 +337,13 @@ bool OathDeviceObject::SavePassword(const QString &password)
     const QString deviceId = m_deviceId;
 
     PcscWorkerPool::instance().submit(deviceId,
-        [this, lease, conn, replyMsg, password, service, deviceId]() {
+        [self = QPointer(this), conn, replyMsg, password, service, deviceId] {
             const bool success = service->savePassword(deviceId, password);
 
-            // Property update on the object thread (best-effort; dropped if the object is gone).
-            QMetaObject::invokeMethod(this, [this, success]() {
-                if (success && !m_hasValidPassword) {
-                    m_hasValidPassword = true;
-                    Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
-                    emitSessionPropertyChanged(QStringLiteral("HasValidPassword"), m_hasValidPassword);
+            // Property update on the main thread, unless Forget() has deleted the object meanwhile
+            QMetaObject::invokeMethod(service, [self, success] {
+                if (self && success) {
+                    self->setHasValidPassword(true);
                 }
             }, Qt::QueuedConnection);
 
@@ -358,9 +363,7 @@ bool OathDeviceObject::ChangePassword(const QString &oldPassword, const QString 
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: ChangePassword for device:" << m_deviceId;
 
-    // Lease keeps the device alive across the off-thread PC/SC change (TASK-021/031).
-    auto lease = std::make_shared<DeviceLease>(m_service->getDeviceManager()->acquireDevice(m_deviceId));
-    if (!*lease) {
+    if (!m_service->getDevice(m_deviceId)) {
         qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: ChangePassword - device unavailable:" << m_deviceId;
         return false;
     }
@@ -372,25 +375,14 @@ bool OathDeviceObject::ChangePassword(const QString &oldPassword, const QString 
     const QString deviceId = m_deviceId;
 
     PcscWorkerPool::instance().submit(deviceId,
-        [this, lease, conn, replyMsg, oldPassword, newPassword, service, deviceId]() {
+        [self = QPointer(this), conn, replyMsg, oldPassword, newPassword, service, deviceId] {
             const bool success = service->changePassword(deviceId, oldPassword, newPassword);
 
-            // Property updates on the object thread (best-effort; dropped if object gone).
-            QMetaObject::invokeMethod(this, [this, success, newPassword]() {
-                if (!success) {
-                    return;
-                }
-                const bool requiresPassword = !newPassword.isEmpty();
-                const bool hasValidPassword = !newPassword.isEmpty();
-                if (m_requiresPassword != requiresPassword) {
-                    m_requiresPassword = requiresPassword;
-                    Q_EMIT requiresPasswordChanged(m_requiresPassword);
-                    emitDevicePropertyChanged(QStringLiteral("RequiresPassword"), m_requiresPassword);
-                }
-                if (m_hasValidPassword != hasValidPassword) {
-                    m_hasValidPassword = hasValidPassword;
-                    Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
-                    emitSessionPropertyChanged(QStringLiteral("HasValidPassword"), m_hasValidPassword);
+            // Property updates on the main thread, unless Forget() has deleted the object meanwhile
+            QMetaObject::invokeMethod(service, [self, success, hasPassword = !newPassword.isEmpty()] {
+                if (self && success) {
+                    self->setRequiresPassword(hasPassword);
+                    self->setHasValidPassword(hasPassword);
                 }
             }, Qt::QueuedConnection);
 
@@ -425,11 +417,17 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential for device:" << m_deviceId
                               << "name:" << name;
 
-    // Lease keeps the device alive across the off-thread PC/SC PUT (TASK-021/031).
-    auto lease = std::make_shared<DeviceLease>(m_service->getDeviceManager()->acquireDevice(m_deviceId));
-    if (!*lease) {
+    // Without a name or secret the service opens a dialog. Widgets only work on the GUI thread, so
+    // this must not go to the worker pool. It needs no lease either: the dialog itself waits for a
+    // device that is offline.
+    if (CredentialService::needsInteractiveMode(m_deviceId, name, secret)) {
+        return m_service->addCredential(m_deviceId, name, secret, type, algorithm,
+                                        digits, period, counter, requireTouch);
+    }
+
+    if (!m_service->getDevice(m_deviceId)) {
         qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential - device unavailable:" << m_deviceId;
-        return {QLatin1String("Error"), QStringLiteral("Device not found")};
+        return {QLatin1String("Error"), i18n("Device not found")};
     }
 
     const QDBusMessage replyMsg = message().createReply();
@@ -440,11 +438,11 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
     const QString objectPath = m_objectPath;
 
     PcscWorkerPool::instance().submit(deviceId,
-        [lease, conn, replyMsg, name, secret, type, algorithm, digits, period, counter,
-         requireTouch, service, deviceId, objectPath]() {
-            auto result = service->addCredential(deviceId, name, secret, type, algorithm,
-                                                 digits, period, counter, requireTouch);
-            // On success, result.message holds the credential name — build the object path.
+        [conn, replyMsg, name, secret, type, algorithm, digits, period, counter,
+         requireTouch, service, deviceId, objectPath] {
+            const auto result = service->addCredential(deviceId, name, secret, type, algorithm,
+                                                       digits, period, counter, requireTouch);
+            // On success, result.message holds the name of the new credential — build the object path.
             Shared::AddCredentialResult finalResult = result;
             if (result.status == QLatin1String("Success")) {
                 const QString credId = CredentialIdEncoder::encode(result.message);
@@ -505,10 +503,11 @@ void OathDeviceObject::connectToDevice()
 
     // Connect to device state signals
     connect(device, &OathDevice::stateChanged,
-            this, [this](Shared::DeviceState newState) {
-                auto *dev = m_service->getDevice(m_deviceId);
-                const QString errorMsg = dev ? dev->lastError() : QString();
-                setState(static_cast<quint8>(newState), errorMsg);
+            this, [this, device](Shared::DeviceState newState) {
+                // The signal comes from a worker, so the key can be unplugged by now
+                if (m_service->getDevice(m_deviceId) == device) {
+                    setState(static_cast<quint8>(newState), device->lastError());
+                }
             });
 
     // Update current state from device

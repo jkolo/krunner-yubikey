@@ -83,7 +83,9 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
     mainLayout->addWidget(m_scanQrButton);
 
     // Form layout for credential fields
-    auto *formLayout = new QFormLayout();
+    m_form = new QWidget(this);
+    auto *const formLayout = new QFormLayout(m_form);
+    formLayout->setContentsMargins({});
     formLayout->setSpacing(12);
 
     // Issuer field
@@ -176,7 +178,7 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
     }
     formLayout->addRow(i18n("Target Device:"), m_deviceCombo);
 
-    mainLayout->addLayout(formLayout);
+    mainLayout->addWidget(m_form);
 
     // Error label
     m_errorLabel = new QLabel(this);
@@ -186,15 +188,15 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
     mainLayout->addWidget(m_errorLabel);
 
     // Button box
-    auto *buttonBox = new QDialogButtonBox(
+    m_buttonBox = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
         this
     );
-    m_okButton = buttonBox->button(QDialogButtonBox::Ok);
+    m_okButton = m_buttonBox->button(QDialogButtonBox::Ok);
     m_okButton->setText(i18n("Add to YubiKey"));
     m_okButton->setDefault(true);
 
-    mainLayout->addWidget(buttonBox);
+    mainLayout->addWidget(m_buttonBox);
 
     // Connections
     connect(m_scanQrButton, &QPushButton::clicked,
@@ -203,8 +205,8 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
             this, &AddCredentialDialog::onTypeChanged);
     connect(m_revealSecretButton, &QPushButton::clicked,
             this, &AddCredentialDialog::onRevealSecretClicked);
-    connect(buttonBox, &QDialogButtonBox::accepted, this, &AddCredentialDialog::onOkClicked);
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(m_buttonBox, &QDialogButtonBox::accepted, this, &AddCredentialDialog::onOkClicked);
+    connect(m_buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     // Initial field visibility
     updateFieldsForType();
@@ -269,16 +271,10 @@ void AddCredentialDialog::updateFieldsForType()
 {
     bool const isTotp = m_typeCombo->currentData().value<OathType>() == OathType::TOTP;
 
-    // Show/hide fields based on type
-    m_periodSpinBox->setVisible(isTotp);
-    m_counterSpinBox->setVisible(!isTotp);
-
-    // Update form labels visibility
-    auto *formLayout = qobject_cast<QFormLayout*>(m_periodSpinBox->parent());
-    if (formLayout) {
-        formLayout->labelForField(m_periodSpinBox)->setVisible(isTotp);
-        formLayout->labelForField(m_counterSpinBox)->setVisible(!isTotp);
-    }
+    // Show/hide fields and their labels based on type
+    auto *const formLayout = qobject_cast<QFormLayout *>(m_form->layout());
+    formLayout->setRowVisible(m_periodSpinBox, isTotp);
+    formLayout->setRowVisible(m_counterSpinBox, !isTotp);
 }
 
 void AddCredentialDialog::onRevealSecretClicked()
@@ -293,7 +289,7 @@ void AddCredentialDialog::onOkClicked()
 {
     if (validateAndBuildData()) {
         // Always emit signal - service layer handles connection waiting
-        showProcessingOverlay(i18n("Saving credential..."));
+        showProcessingOverlay(i18n("Saving credential"));
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Emitting credentialReadyToSave signal";
         Q_EMIT credentialReadyToSave(getCredentialData(), getSelectedDeviceId());
     }
@@ -363,10 +359,7 @@ OathCredentialData AddCredentialDialog::getCredentialData() const
 
 QString AddCredentialDialog::getSelectedDeviceId() const
 {
-    if (m_deviceCombo->count() == 0 || !m_deviceCombo->isEnabled()) {
-        return {};
-    }
-    return m_deviceCombo->currentData().toString();
+    return m_deviceCombo->currentData().toString();  // the "No devices available" item has no data
 }
 
 void AddCredentialDialog::onScanQrClicked()
@@ -421,6 +414,15 @@ void AddCredentialDialog::showProcessingOverlay(const QString &message)
 {
     qCDebug(OathDaemonLog) << "AddCredentialDialog: Showing processing overlay:" << message;
     m_processingOverlay->show(message);
+
+    // The overlay only keeps the mouse away. Without this, the keyboard could submit a second time
+    // or change fields that have been read already. Cancel has to stay within reach, so the buttons
+    // go on top.
+    m_processingOverlay->setFocus();
+    m_scanQrButton->setEnabled(false);
+    m_form->setEnabled(false);
+    m_okButton->setEnabled(false);
+    m_buttonBox->raise();
 }
 
 void AddCredentialDialog::onCaptured(const QImage &image)
@@ -520,6 +522,10 @@ void AddCredentialDialog::hideProcessingOverlay()
 {
     qCDebug(OathDaemonLog) << "AddCredentialDialog: Hiding processing overlay";
     m_processingOverlay->hide();
+    m_scanQrButton->setEnabled(true);
+    m_form->setEnabled(true);
+    m_okButton->setEnabled(true);
+    m_issuerField->setFocus();
 }
 
 void AddCredentialDialog::updateOverlayStatus(const QString &message)

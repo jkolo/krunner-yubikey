@@ -59,7 +59,7 @@ public:
      * @param protocol PC/SC protocol
      * @param challenge Challenge from YubiKey SELECT
      * @param requiresPassword Whether device requires password (from TAG_CHALLENGE presence in SELECT)
-     * @param context PC/SC context (not owned, must outlive this object)
+     * @param context PC/SC context of the card handle (ownership transferred)
      * @param parent Parent QObject
      */
     explicit YubiKeyOathDevice(const QString &deviceId,
@@ -70,11 +70,6 @@ public:
                                bool requiresPassword,
                                SCARDCONTEXT context,
                                QObject *parent = nullptr);
-
-    /**
-     * @brief Destructor - disconnects from device
-     */
-    ~YubiKeyOathDevice();
 
     // IOathDevice interface implementation - Device information getters
     /**
@@ -124,7 +119,7 @@ public:
      * @return List of OATH credentials
      */
     QList<OathCredential> credentials() const override {
-        QMutexLocker locker(&m_cardMutex);  // guard the cache read (TASK-023)
+        const QMutexLocker locker(&m_credentialsMutex);
         return m_credentials;
     }
 
@@ -132,7 +127,6 @@ public:
      * @brief Checks if credential cache update is in progress
      * @return true if async update running
      */
-    bool isUpdateInProgress() const override { return m_updateInProgress.load(); }
 
     // NOTE: All OATH operations (generateCode, authenticateWithPassword, addCredential,
     // deleteCredential, changePassword, setPassword, hasPassword,

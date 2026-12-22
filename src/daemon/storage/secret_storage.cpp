@@ -7,6 +7,7 @@
 #include "../logging_categories.h"
 
 #include <kwallet.h>
+#include <QCoreApplication>
 #include <QDebug>
 #include <QDateTime>
 
@@ -38,6 +39,7 @@ SecureMemory::SecureString SecretStorage::loadPasswordSync(const QString &device
     }
 
     // Ensure wallet is open and folder is set
+    const QMutexLocker locker(&m_walletMutex);
     if (!ensureWalletOpen()) {
         qCWarning(SecretStorageLog) << "Could not open KWallet";
         return {};
@@ -67,6 +69,7 @@ bool SecretStorage::savePassword(const QString &password, const QString &deviceI
     }
 
     // Ensure wallet is open and folder is set
+    const QMutexLocker locker(&m_walletMutex);
     if (!ensureWalletOpen()) {
         qCWarning(SecretStorageLog) << "Could not open wallet for saving";
         return false;
@@ -86,36 +89,34 @@ bool SecretStorage::savePassword(const QString &password, const QString &deviceI
 
 bool SecretStorage::ensureWalletOpen()
 {
-    if (m_wallet && m_wallet->isOpen()) {
-        return true;
-    }
+    // createFolder() only does something if the folder is missing. The user can remove it at any time.
+    const auto selectFolder = [this] {
+        return m_wallet->createFolder(walletFolder()) && m_wallet->setFolder(walletFolder());
+    };
 
-    // Handle a non-null but closed/locked handle (e.g. KWallet idle/lock timeout):
-    // drop the stale handle and reopen, instead of getting stuck returning false
-    // forever and leaking the closed wallet until daemon exit (TASK-033).
-    if (m_wallet && !m_wallet->isOpen()) {
-        qCDebug(SecretStorageLog) << "Wallet handle closed/locked - dropping and reopening";
+    if (m_wallet) {
+        QCoreApplication::removePostedEvents(m_wallet, QEvent::MetaCall);  // Signals that it never gets, see below
+        if (selectFolder()) {
+            return true;
+        }
+        // KWallet can close the wallet at any time (TASK-033). isOpen() cannot tell, because the
+        // KWallet library learns about it from an event.
+        qCDebug(SecretStorageLog) << "Wallet was closed - opening it again";
         delete m_wallet;
-        m_wallet = nullptr;
     }
 
-    if (!m_wallet) {
-        using namespace KWallet;
-        m_wallet = Wallet::openWallet(Wallet::LocalWallet(), 0, Wallet::Synchronous);
-    }
-
+    using namespace KWallet;
+    m_wallet = Wallet::openWallet(Wallet::LocalWallet(), 0, Wallet::Synchronous);
     if (!m_wallet || !m_wallet->isOpen()) {
         qCWarning(SecretStorageLog) << "Could not open wallet";
         return false;
     }
 
-    // Create folder if it doesn't exist
-    if (!m_wallet->hasFolder(walletFolder())) {
-        m_wallet->createFolder(walletFolder());
-    }
+    // Events of the KWallet library would change the object in the thread that has opened the wallet,
+    // while another thread uses it. An object without a thread does not get its events.
+    m_wallet->moveToThread(nullptr);
 
-    // Switch to our folder
-    if (!m_wallet->setFolder(walletFolder())) {
+    if (!selectFolder()) {
         qCWarning(SecretStorageLog) << "Failed to set wallet folder";
         return false;
     }
@@ -127,6 +128,7 @@ bool SecretStorage::removePassword(const QString &deviceId)
 {
     qCDebug(SecretStorageLog) << "Removing password for device:" << deviceId;
 
+    const QMutexLocker locker(&m_walletMutex);
     if (!ensureWalletOpen()) {
         return false;
     }

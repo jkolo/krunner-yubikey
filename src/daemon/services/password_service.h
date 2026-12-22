@@ -71,6 +71,13 @@ public:
                        const QString &newPassword);
 
 private:
+    /**
+     * @brief Stores whether the device has a password, or forgets that password if the device was forgotten
+     *
+     * The methods above run in workers, but only the thread that opened the database may use it.
+     */
+    void setRequiresPassword(const QString &deviceId, bool requiresPassword);
+
     OathDeviceManager *m_deviceManager;  // Not owned
     OathDatabase *m_database;            // Not owned
     SecretStorage *m_secretStorage;         // Not owned

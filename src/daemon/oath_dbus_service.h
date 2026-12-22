@@ -65,7 +65,7 @@ private:
     static void registerDBusTypes();
 
     std::unique_ptr<OathService> m_service;
-    OathManagerObject *m_manager;  // Owned by QObject hierarchy (parent = this)
+    std::unique_ptr<OathManagerObject> m_manager;  // Declared last: its destructor uses the service
 };
 
 } // namespace Daemon

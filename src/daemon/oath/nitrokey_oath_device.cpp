@@ -10,7 +10,6 @@
 #include "../logging_categories.h"
 
 #include <QDebug>
-#include <QThread>
 
 // PC/SC includes
 #ifdef __APPLE__
@@ -52,10 +51,6 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
              << "reader:" << m_readerName;
 
     // Forward signals from session
-    connect(m_session.get(), &NitrokeyOathSession::touchRequired,
-            this, &NitrokeyOathDevice::touchRequired);
-    connect(m_session.get(), &NitrokeyOathSession::errorOccurred,
-            this, &NitrokeyOathDevice::errorOccurred);
     connect(m_session.get(), &NitrokeyOathSession::cardResetDetected,
             this, &NitrokeyOathDevice::onCardResetDetected);
 
@@ -117,39 +112,6 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
     */
 }
 
-NitrokeyOathDevice::~NitrokeyOathDevice()
-{
-    qCDebug(YubiKeyOathDeviceLog) << "Destroying device" << m_deviceId;
-
-    // IMPORTANT: Wait for background threads to finish
-    // QtConcurrent::run() threads may still be accessing this object
-    if (m_updateInProgress) {
-        qCDebug(YubiKeyOathDeviceLog) << "Waiting for background operation to complete...";
-
-        // Wait up to 5 seconds for background operation to finish
-        int waitCount = 0;
-        const int maxWait = 50; // 50 * 100ms = 5 seconds
-        while (m_updateInProgress && waitCount < maxWait) {
-            QThread::msleep(100);
-            waitCount++;
-        }
-
-        if (m_updateInProgress) {
-            qCWarning(YubiKeyOathDeviceLog) << "Background operation did not finish in time!";
-            // Continue anyway, but this may cause issues
-        } else {
-            qCDebug(YubiKeyOathDeviceLog) << "Background operation completed";
-        }
-    }
-
-    // Disconnect from card
-    if (m_cardHandle != 0) {
-        qCDebug(YubiKeyOathDeviceLog) << "Disconnecting card handle for device" << m_deviceId;
-        SCardDisconnect(m_cardHandle, SCARD_LEAVE_CARD);
-        m_cardHandle = 0;
-    }
-}
-
 // NOTE: OATH Operations (generateCode, authenticateWithPassword, addCredential,
 // deleteCredential, changePassword, setPassword, updateCredentialCacheAsync,
 // cancelPendingOperation, onReconnectResult, onCardResetDetected,
@@ -163,7 +125,7 @@ std::unique_ptr<YkOathSession> NitrokeyOathDevice::createTempSession(
 {
     qCDebug(YubiKeyOathDeviceLog) << "Creating temporary Nitrokey session for reconnect verification";
     // Cast to base type (YkOathSession) for polymorphism
-    return std::make_unique<NitrokeyOathSession>(handle, protocol, m_deviceId, this);
+    return std::make_unique<NitrokeyOathSession>(handle, protocol, m_deviceId);
 }
 
 } // namespace Daemon

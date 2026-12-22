@@ -125,6 +125,13 @@ public:
     static QByteArray createSendRemainingCommand();
 
     /**
+     * @brief Converts a credential name to the bytes that a device stores
+     * @param name Credential name, including the period prefix if it has one
+     * @return Name in UTF-8, cut off after 64 bytes (maximum per spec)
+     */
+    static QByteArray storedName(const QString &name);
+
+    /**
      * @brief Creates PUT command for adding/updating credential
      * @param data Credential data (name, secret, algorithm, etc.)
      * @return APDU command bytes

@@ -69,7 +69,7 @@ public:
      * @brief Copies TOTP code to clipboard
      * @param deviceId Device ID
      * @param credentialName Credential name
-     * @return true on success, false on failure
+     * @return true if the action has been started, false on failure
      */
     bool copyCodeToClipboard(const QString &deviceId, const QString &credentialName);
 
@@ -77,7 +77,7 @@ public:
      * @brief Types TOTP code via keyboard emulation
      * @param deviceId Device ID
      * @param credentialName Credential name
-     * @return true on success, false on failure
+     * @return true if the action has been started, false on failure
      */
     bool typeCode(const QString &deviceId, const QString &credentialName);
 
@@ -182,13 +182,13 @@ public:
      * @param deviceId Device ID
      * @param credentialName Credential name
      * @param actionType "copy" or "type"
-     * @return true on success, false on failure
+     * @return true if the action has been started, false on failure
      *
      * This method handles the complete action workflow:
      * - Device lookup and validation
      * - Credential lookup
      * - Touch requirement checking
-     * - Touch workflow coordination (async) OR direct code generation
+     * - Touch workflow coordination OR code generation in a worker (both async)
      * - Action execution via ActionExecutor with notifications
      *
      * Used by both direct action execution and reconnect workflow.

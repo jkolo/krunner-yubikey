@@ -31,6 +31,8 @@ using namespace YubiKeyOath::Shared;
  * Database location: ~/.local/share/krunner-yubikey/devices.db
  *
  * Single Responsibility: Handle device metadata persistence in SQLite
+ *
+ * Use it only in the thread that called initialize(): Qt does not allow others to use the connection.
  */
 class OathDatabase : public QObject
 {

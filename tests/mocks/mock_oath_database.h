@@ -11,9 +11,7 @@
 #include <QString>
 #include <QList>
 #include <QMap>
-#include <QDir>
-#include <QFile>
-#include <QDateTime>
+#include <QTemporaryDir>
 #include <optional>
 
 namespace YubiKeyOath {
@@ -32,21 +30,8 @@ class MockOathDatabase : public OathDatabase
 public:
     explicit MockOathDatabase(QObject *parent = nullptr)
         : OathDatabase(parent)
-        , m_testDbPath(QDir::temp().filePath(
-              QStringLiteral("test_yubikey_") +
-              QString::number(QDateTime::currentMSecsSinceEpoch()) +
-              QStringLiteral(".db")))
     {
-        // Use unique database file for each test instance
-        // Database will be cleaned up in destructor
         initialize();
-    }
-
-    ~MockOathDatabase() override
-    {
-        // Clean up test database file
-        // Base class destructor will close the database
-        QFile::remove(m_testDbPath);
     }
 
     /**
@@ -54,7 +39,7 @@ public:
      */
     QString getDatabasePath() const override
     {
-        return m_testDbPath;
+        return m_directory.filePath(QStringLiteral("devices.db"));
     }
 
     // ========== Test Helper Methods ==========
@@ -121,7 +106,7 @@ public:
     }
 
 private:
-    QString m_testDbPath;  ///< Unique database file path for this test instance
+    const QTemporaryDir m_directory;  ///< Own directory for each instance, because tests run at the same time
 };
 
 } // namespace Daemon

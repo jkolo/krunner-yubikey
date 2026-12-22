@@ -490,7 +490,7 @@ bool PortalTextInput::createSession()
 bool PortalTextInput::sendKeycode(uint32_t keycode, bool pressed)
 {
     if (!m_session || !m_sessionReady) {
-        qCWarning(TextInputLog) << "PortalTextInput: Session not ready for keycode" << keycode;
+        qCWarning(TextInputLog) << "PortalTextInput: Session not ready";
         return false;
     }
 
@@ -519,7 +519,7 @@ bool PortalTextInput::sendKeyEvents(const QString &text)
         bool needShift = false;
 
         if (!convertCharToKeycode(ch, keycode, needShift)) {
-            qCWarning(TextInputLog) << "PortalTextInput: Failed to convert character:" << ch;
+            qCWarning(TextInputLog) << "PortalTextInput: Failed to convert a character";
             success = false;
             continue;
         }
@@ -640,7 +640,6 @@ bool PortalTextInput::convertCharToKeycode(QChar ch, uint32_t &keycode, bool &ne
     case '?':  keycode = KEY_SLASH; needShift = true; break;
 
     default:
-        qCWarning(TextInputLog) << "PortalTextInput: Unsupported character:" << ch;
         return false;
     }
 

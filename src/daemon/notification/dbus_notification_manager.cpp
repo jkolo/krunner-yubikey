@@ -74,8 +74,6 @@ uint DBusNotificationManager::showNotification(
     qCDebug(DBusNotificationLog) << "DBusNotificationManager: Showing notification"
              << "replacesId:" << replacesId
              << "summary:" << summary
-             << "body:" << body
-             << "body length:" << body.length()
              << "actions:" << actions
              << "hints:" << hints
              << "timeout:" << expireTimeout;

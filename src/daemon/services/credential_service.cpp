@@ -563,7 +563,6 @@ void CredentialService::showAddCredentialDialogAsync(const QString &deviceId,
                                   << "digits:" << data.digits
                                   << "period:" << data.period
                                   << "requireTouch:" << data.requireTouch
-                                  << "secret length:" << data.secret.length()
                                   << "device:" << selectedDeviceId;
 
         if (selectedDeviceId.isEmpty()) {

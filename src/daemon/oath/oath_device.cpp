@@ -371,12 +371,6 @@ void OathDevice::cancelPendingOperation()
 QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
 {
     qCDebug(YubiKeyOathDeviceLog) << "fetchCredentialsSync() for device" << m_deviceId;
-    if (password.isEmpty()) {
-        qCDebug(YubiKeyOathDeviceLog) << "  - password parameter: EMPTY";
-    } else {
-        qCDebug(YubiKeyOathDeviceLog) << "  - password parameter: PROVIDED (length:" << password.length() << ")";
-    }
-    qCDebug(YubiKeyOathDeviceLog) << "  - m_password member:" << (hasPassword() ? "SET" : "EMPTY");
 
     // Serialize card access to prevent race conditions between threads
     QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
@@ -396,13 +390,10 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
         qCDebug(YubiKeyOathDeviceLog) << "Authenticating within transaction before CALCULATE ALL";
         auto authResult = m_session->authenticate(devicePassword, m_deviceId);
         if (authResult.isSuccess()) {
-            qCDebug(YubiKeyOathDeviceLog) << ">>> AUTHENTICATION SUCCESSFUL <<<";
             // Update stored password
             setPassword(devicePassword);
         } else {
-            qCWarning(YubiKeyOathDeviceLog) << ">>> AUTHENTICATION FAILED <<<";
-            qCWarning(YubiKeyOathDeviceLog) << "Error:" << authResult.error();
-            qCWarning(YubiKeyOathDeviceLog) << "Returning EMPTY credentials list";
+            qCWarning(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "was not unlocked:" << authResult.error();
             return {};
         }
     }
@@ -412,22 +403,14 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
     auto result = m_session->calculateAll();
 
     if (result.isError()) {
-        qCWarning(YubiKeyOathDeviceLog) << "CALCULATE ALL FAILED with error:" << result.error();
-        qCWarning(YubiKeyOathDeviceLog) << "Returning EMPTY credentials list";
+        qCWarning(YubiKeyOathDeviceLog) << "Could not list the credentials of device" << m_deviceId << "-" << result.error();
         return {};
     }
 
     const QList<OathCredential> credentials = result.value();
-    qCDebug(YubiKeyOathDeviceLog) << "Fetched" << credentials.size() << "credentials";
-
-    // Log credential names for debugging
-    if (!credentials.isEmpty()) {
-        qCDebug(YubiKeyOathDeviceLog) << "Credential names:";
-        for (const auto &cred : credentials) {
-            qCDebug(YubiKeyOathDeviceLog) << "  -" << cred.originalName;
-        }
-    } else {
-        qCWarning(YubiKeyOathDeviceLog) << ">>> CREDENTIALS LIST IS EMPTY <<<";
+    qCDebug(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "has" << credentials.size() << "credentials";
+    for (const auto &cred : credentials) {
+        qCDebug(YubiKeyOathDeviceLog) << "  -" << cred.originalName;
     }
 
     return credentials;

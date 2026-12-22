@@ -30,6 +30,7 @@
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
 #include "daemon/utils/credential_id_encoder.h"
+#include "helpers/log_capture.h"
 #include "helpers/private_session.h"
 #include "mocks/virtual_pcsc.h"
 #include "mocks/virtual_yubikey.h"
@@ -47,6 +48,42 @@ const QString DEVICE_SESSION = QStringLiteral("pl.jkolo.yubikey.oath.DeviceSessi
 const QString CREDENTIAL = QStringLiteral("pl.jkolo.yubikey.oath.Credential");
 const QString PROPERTIES = QStringLiteral("org.freedesktop.DBus.Properties");
 const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
+
+/// Shows nothing, but the daemon does not even try to show a notification if nobody could
+class Notifications : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Notifications")
+
+public:
+    Notifications()
+    {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        m_registered = bus.registerObject(QStringLiteral("/org/freedesktop/Notifications"), this, QDBusConnection::ExportAllSlots)
+            && bus.registerService(SERVICE);
+    }
+    ~Notifications() override { QDBusConnection::sessionBus().unregisterService(SERVICE); }
+    Q_DISABLE_COPY_MOVE(Notifications)
+
+    [[nodiscard]] bool isRegistered() const { return m_registered; }
+    [[nodiscard]] const QStringList &texts() const { return m_texts; }
+
+public Q_SLOTS:
+    // NOLINTNEXTLINE(readability-identifier-naming) - the names are those of the specification
+    uint Notify(const QString &, uint, const QString &, const QString &, const QString &body, const QStringList &,
+                const QVariantMap &, int)
+    {
+        m_texts.append(body);
+        return static_cast<uint>(m_texts.size());
+    }
+    void CloseNotification(uint) {}
+
+private:
+    static inline const QString SERVICE = QStringLiteral("org.freedesktop.Notifications");
+
+    QStringList m_texts;
+    bool m_registered = false;
+};
 
 } // namespace
 
@@ -231,6 +268,27 @@ private Q_SLOTS:
             call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
             QTRY_COMPARE(QApplication::clipboard()->text(), code);
         }
+    }
+
+    /// People send logs around when something does not work
+    void testLogsNoSecrets()
+    {
+        m_daemon.reset();
+        const Notifications notifications;
+        QVERIFY(notifications.isRegistered());
+        const LogCapture log;
+        m_daemon = std::make_unique<OathDBusService>();
+        connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
+
+        call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
+        QTRY_VERIFY(!notifications.texts().filter(QStringLiteral("755224")).isEmpty());
+        call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
+        QTRY_VERIFY(hasObject(QStringLiteral("new")));
+
+        QCOMPARE(log.messagesWith(QStringLiteral("755224")), QStringList());
+        QCOMPARE(log.messagesWith(QStringLiteral("JBSWY3DPEHPK3PXP")), QStringList());
+        static const QRegularExpression lengthOfSecret(QStringLiteral("secret.*\\d"), QRegularExpression::CaseInsensitiveOption);
+        QCOMPARE(log.messagesWith(lengthOfSecret), QStringList());
     }
 
     void testCopiesCodesAfterOtherApplicationsUsedKey_data()

@@ -163,7 +163,7 @@ QByteArray OathProtocol::createPutCommand(const OathCredentialData &data)
     // Decode Base32 secret
     QByteArray keyBytes = decodeBase32(data.secret);
     if (keyBytes.isEmpty()) {
-        qWarning() << "Failed to decode Base32 secret";
+        qCWarning(YubiKeyOathDeviceLog) << "The secret is not valid Base32";
         return {}; // Return empty on error
     }
 
@@ -596,9 +596,7 @@ QByteArray OathProtocol::decodeBase32(const QString &base32)
         // Find character position in alphabet
         int const value = static_cast<int>(QString(alphabet).indexOf(ch));
         if (value < 0) {
-            // Invalid character
-            qWarning() << "Invalid Base32 character:" << ch;
-            return {};
+            return {};  // Not to be logged: it is a part of the secret
         }
 
         // Accumulate bits

@@ -446,7 +446,6 @@ void AddCredentialDialog::onCaptured(const QImage &image)
         }
 
         QString const otpauthUri = qrResult.value();
-        qCDebug(OathDaemonLog) << "AddCredentialDialog: QR code parsed, URI length:" << otpauthUri.length();
 
         // Parse otpauth URI (static method - thread-safe)
         auto parseResult = OtpauthUriParser::parse(otpauthUri);

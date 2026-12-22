@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recognized at all. The daemon now opens a new connection, and other programs can still use the key as well.
 - **Wrong code or daemon crash with keys that answer in an unusual way**: the highest bit of the value was not left
   out as RFC 4226 demands, and a damaged key that claimed to use 32 digits or more caused a division by zero.
+- **Codes in the debug log**: with debug messages switched on, the log contained the text of each notification and
+  so the code in it. It also gave away the length of passwords and secrets, and wrong characters of a secret.
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.

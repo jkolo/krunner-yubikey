@@ -7,6 +7,7 @@
 #include <memory>
 #include "daemon/oath/oath_protocol.h"
 #include "daemon/oath/yk_oath_protocol.h"
+#include "helpers/log_capture.h"
 
 using namespace YubiKeyOath::Shared;
 using namespace YubiKeyOath::Daemon;
@@ -37,6 +38,7 @@ private Q_SLOTS:
     void testFormatCode();
     void testFormatCodeOfUnusualKeys_data();
     void testFormatCodeOfUnusualKeys();
+    void testBase32();
     void testFindTlvTag();
     void testCurrentTimeStep();
 
@@ -170,6 +172,16 @@ void TestOathProtocol::testFormatCodeOfUnusualKeys()
     QFETCH(const QString, code);
 
     QCOMPARE(OathProtocol::formatCode(answer, answer.front()), code);
+}
+
+void TestOathProtocol::testBase32()
+{
+    const LogCapture log;
+
+    QCOMPARE(OathProtocol::decodeBase32(QStringLiteral("jbswy3dpehpk3pxp")), QByteArray("Hello!\xde\xad\xbe\xef"));
+    QCOMPARE(OathProtocol::decodeBase32(QStringLiteral("JBSW!3DP")), QByteArray());
+
+    QCOMPARE(log.messagesWith(QStringLiteral("!")), QStringList());
 }
 
 void TestOathProtocol::testFindTlvTag()

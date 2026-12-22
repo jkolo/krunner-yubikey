@@ -19,6 +19,7 @@
 #include "daemon/oath/nitrokey_oath_device.h"
 #include "daemon/oath/yubikey_oath_device.h"
 #include "daemon/pcsc/card_connection.h"
+#include "helpers/log_capture.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 #include "mocks/virtual_yubikey.h"
@@ -294,6 +295,27 @@ private Q_SLOTS:
 
         QCOMPARE(code(), QStringLiteral("755224"));
         QCOMPARE(code(), QStringLiteral("287082"));
+    }
+
+    /// People send logs around when something does not work
+    void testLogsNoSecrets()
+    {
+        QFETCH_GLOBAL(const QString, password);
+        m_key->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
+        const LogCapture log;
+
+        readAccounts();
+        QCOMPARE(code(), QStringLiteral("755224"));
+        const OathCredentialData added = credential(QStringLiteral("new"));
+        QVERIFY(m_device->addCredential(added).isSuccess());
+
+        QVERIFY(!log.messages().isEmpty());
+        QCOMPARE(log.messagesWith(QStringLiteral("755224")), QStringList());
+        QCOMPARE(log.messagesWith(added.secret), QStringList());
+        if (!password.isEmpty()) {
+            QCOMPARE(log.messagesWith(password), QStringList());
+            QCOMPARE(log.messagesWith(QRegularExpression(QStringLiteral("\\b%1\\b").arg(password.size()))), QStringList());
+        }
     }
 
     void testWorksAfterReset_data()

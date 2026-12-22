@@ -211,19 +211,6 @@ bool OathService::typeCode(const QString &deviceId, const QString &credentialNam
 void OathService::onCredentialCacheFetched(const QString &deviceId,
                                              const QList<OathCredential> &credentials)
 {
-    qWarning() << "OathService: >>> onCredentialCacheFetched CALLED for device:" << deviceId
-               << "count:" << credentials.size();
-
-    // Log credential names for debugging
-    if (!credentials.isEmpty()) {
-        qCDebug(OathDaemonLog) << "OathService: Credentials list:";
-        for (const auto &cred : credentials) {
-            qCDebug(OathDaemonLog) << "  - " << cred.originalName;
-        }
-    } else {
-        qCDebug(OathDaemonLog) << "OathService: Credentials list is EMPTY";
-    }
-
     // Get device instance to check authentication state
     auto *device = m_deviceManager->getDevice(deviceId);
     if (!device) {
@@ -234,25 +221,20 @@ void OathService::onCredentialCacheFetched(const QString &deviceId,
     // Check authentication state (helper extracts authentication logic)
     bool authenticationFailed = false;
     QString authError;
-    qCDebug(OathDaemonLog) << "OathService: >>> Calling checkAuthenticationState";
     checkAuthenticationState(deviceId, device, credentials, authenticationFailed, authError);
-    qCDebug(OathDaemonLog) << "OathService: >>> checkAuthenticationState returned: authenticationFailed=" << authenticationFailed;
 
     // Handle authentication result - delegates to appropriate handler
     if (authenticationFailed) {
-        qCDebug(OathDaemonLog) << "OathService: >>> Authentication FAILED, calling handleAuthenticationFailure";
         handleAuthenticationFailure(deviceId, authError);
     } else {
-        qCDebug(OathDaemonLog) << "OathService: >>> Authentication SUCCESS, checking rate limit";
         // If rate-limited, still emit signals but skip database save
         if (!shouldSaveCredentialsToCache(deviceId)) {
-            qCDebug(OathDaemonLog) << "OathService: >>> Rate-limited - emitting signals without saving";
+            qCDebug(OathDaemonLog) << "OathService: Too soon to save the credentials of" << deviceId << "again";
             Q_EMIT credentialsUpdated(deviceId);
             Q_EMIT deviceConnectedAndAuthenticated(deviceId);
             return;
         }
 
-        qCDebug(OathDaemonLog) << "OathService: >>> Not rate-limited, calling handleAuthenticationSuccess";
         handleAuthenticationSuccess(deviceId, device, credentials);
     }
 }
@@ -337,7 +319,6 @@ void OathService::handleAuthenticationFailure(const QString &deviceId,
 {
     qCWarning(OathDaemonLog) << "OathService: Authentication failed for device:" << deviceId
                                  << "error:" << authError;
-    qCWarning(OathDaemonLog) << "OathService: >>> EMITTING deviceConnectedAuthenticationFailed signal";
 
     // DO NOT emit credentialsUpdated for auth failures
     // Emit authentication failure signal instead
@@ -365,7 +346,6 @@ void OathService::handleAuthenticationSuccess(const QString &deviceId,
     }
 
     qCDebug(OathDaemonLog) << "OathService: Authentication successful for device:" << deviceId;
-    qCDebug(OathDaemonLog) << "OathService: >>> EMITTING credentialsUpdated and deviceConnectedAndAuthenticated signals";
 
     // Emit both signals: credentialsUpdated (for backward compat) and deviceConnectedAndAuthenticated (new)
     Q_EMIT credentialsUpdated(deviceId);

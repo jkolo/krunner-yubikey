@@ -10,7 +10,8 @@
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
-#include <QDBusPendingCall>
+#include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
@@ -44,6 +45,7 @@ const QString CREDENTIAL_PATH = DEVICE_PATH + QStringLiteral("/credentials/githu
 const QString DEVICE = QStringLiteral("pl.jkolo.yubikey.oath.Device");
 const QString DEVICE_SESSION = QStringLiteral("pl.jkolo.yubikey.oath.DeviceSession");
 const QString CREDENTIAL = QStringLiteral("pl.jkolo.yubikey.oath.Credential");
+const QString PROPERTIES = QStringLiteral("org.freedesktop.DBus.Properties");
 const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
 
 } // namespace
@@ -70,6 +72,9 @@ private Q_SLOTS:
     {
         VirtualPcsc::reset();
         QApplication::clipboard()->clear();
+        OathDatabase database;
+        QVERIFY(database.initialize());
+        QVERIFY(!database.hasDevice(KEY_ID) || database.removeDevice(KEY_ID));
         m_daemon = std::make_unique<OathDBusService>();
     }
 
@@ -190,6 +195,33 @@ private Q_SLOTS:
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("755224"));
     }
 
+    void testKeyKeepsItsName_data()
+    {
+        QTest::addColumn<QString>("ownName");
+        QTest::newRow("own name") << QStringLiteral("Work");
+        QTest::newRow("name that the daemon has chosen") << QString();
+    }
+
+    void testKeyKeepsItsName()
+    {
+        QFETCH(const QString, ownName);
+        connectKey();
+        if (!ownName.isEmpty()) {
+            call(DEVICE_PATH, PROPERTIES, "Set", {DEVICE, "Name", QVariant::fromValue(QDBusVariant(ownName))});
+            QTRY_COMPARE(nameOfKey(), ownName);
+        }
+        const QString name = nameOfKey();
+        QVERIFY(!name.isEmpty());
+
+        VirtualPcsc::unplug(READER);
+        QTRY_VERIFY(!device());
+        connectKey();
+        m_daemon.reset();
+        m_daemon = std::make_unique<OathDBusService>();
+
+        QTRY_COMPARE(nameOfKey(), name);
+    }
+
     /// The key counts these codes itself, so none of them may get lost or be copied twice
     void testCopiesHotpCodes()
     {
@@ -255,6 +287,14 @@ private:
     static void call(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments)
     {
         QDBusConnection("client").asyncCall(message(path, interface, method, arguments));
+    }
+
+    /// @return What the settings show
+    static QString nameOfKey()
+    {
+        const QDBusPendingReply<QDBusVariant> name =
+            QDBusConnection("client").asyncCall(message(DEVICE_PATH, PROPERTIES, "Get", {DEVICE, "Name"}));
+        return QTest::qWaitFor([&name] { return name.isFinished(); }) ? name.value().variant().toString() : QString();
     }
 
     void connectKey(const QList<VirtualAccount> &accounts = {{.name = "GitHub:user"}})

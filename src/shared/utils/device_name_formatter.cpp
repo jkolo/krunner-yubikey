@@ -7,6 +7,11 @@
 #include "daemon/storage/oath_database.h"
 #include "shared/types/device_model.h"
 #include "shared/types/device_brand.h"
+#include "shared/types/yubikey_model.h"
+
+#include <QRegularExpression>
+
+#include <algorithm>
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -36,19 +41,28 @@ QString generateDefaultName(const QString &deviceId,
         return QStringLiteral("%1 - %2").arg(modelString).arg(serialNumber);
     }
 
-    // Without serial number: check for duplicates and add counter if needed
-    const QString baseName = modelString;
-
-    // Count existing devices with this name prefix
-    int const existingCount = database->countDevicesWithNamePrefix(baseName);
-
-    if (existingCount == 0) {
-        // First device with this model name
-        return baseName; // NOLINT(performance-no-automatic-move)
+    // Without a serial number, keys of the same model need another one to tell them apart
+    const QList<Daemon::OathDatabase::DeviceRecord> devices = database->getAllDevices();
+    const auto isTaken = [&devices, &deviceId](const QString &name) {
+        return std::ranges::any_of(devices, [&](const Daemon::OathDatabase::DeviceRecord &device) {
+            return device.deviceId != deviceId && device.deviceName == name;
+        });
+    };
+    QString name = modelString;
+    for (int number = 2; isTaken(name); ++number) {
+        name = QStringLiteral("%1 %2").arg(modelString).arg(number);
     }
+    return name;
+}
 
-    // Duplicate model name - add counter
-    return QStringLiteral("%1 %2").arg(baseName).arg(existingCount + 1);
+bool isDefaultName(const QString &name, const QString &deviceId, quint32 modelCode, quint32 serialNumber)
+{
+    // Nitrokeys do not tell which of these they are, so the daemon has always guessed it
+    static const QString NITROKEYS = QStringLiteral("Nitrokey 3[AC]?(?: Mini)?(?: NFC)?");
+    const QString models = QRegularExpression::escape(modelToString(modelCode)) + QLatin1Char('|') + NITROKEYS;
+    const QString end = serialNumber != 0 ? QStringLiteral(" - %1").arg(serialNumber) : QStringLiteral("(?: \\d+)?");
+    const QRegularExpression pattern(QRegularExpression::anchoredPattern(QStringLiteral("(?:%1)%2").arg(models, end)));
+    return name == generateDefaultName(deviceId) || pattern.match(name).hasMatch();
 }
 
 QString getDeviceDisplayName(const QString &deviceId,

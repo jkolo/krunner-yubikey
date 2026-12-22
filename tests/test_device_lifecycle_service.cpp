@@ -12,10 +12,24 @@
 #include "mocks/mock_oath_database.h"
 #include "mocks/mock_secret_storage.h"
 #include "fixtures/test_device_fixture.h"
+#include "shared/types/yubikey_model.h"
 #include "shared/utils/version.h"
 
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
+
+namespace {
+
+constexpr quint32 SERIAL_NUMBER = 12345678;
+
+quint32 yubiKey5(YubiKeyPorts ports)
+{
+    return createModel(YubiKeySeries::YubiKey5, YubiKeyVariant::Standard, ports, YubiKeyCapability::OATH_TOTP);
+}
+
+const DeviceModel KEY = toDeviceModel(yubiKey5(YubiKeyPort::USB_C | YubiKeyPort::NFC));
+
+} // namespace
 
 /**
  * @brief Test suite for DeviceLifecycleService
@@ -30,7 +44,7 @@ using namespace YubiKeyOath::Shared;
  * - MockSecretStorage - KWallet mock with password storage
  * - TestDeviceFixture - Factory for creating device records
  *
- * Test cases (11 tests):
+ * Test cases:
  * 1. testListDevicesConnectedOnly() - Only connected devices shown
  * 2. testListDevicesDatabaseOnly() - Only disconnected devices from DB
  * 3. testListDevicesMerged() - Both connected + DB devices merged
@@ -40,7 +54,7 @@ using namespace YubiKeyOath::Shared;
  * 7. testSetDeviceNameDeviceNotFound() - Unknown device rejected
  * 8. testForgetDeviceSuccess() - Full cleanup: KWallet → DB → memory
  * 9. testOnDeviceConnectedNew() - New device added to DB with name generation
- * 10. testOnDeviceConnectedExisting() - Existing device info updated
+ * 10. testNameOfConnectedKey(), testNamesOfKeysWithoutSerialNumber() - Own names stay, others get better
  * 11. testOnDeviceDisconnected() - Last seen timestamp updated
  */
 class TestDeviceLifecycleService : public QObject
@@ -334,34 +348,58 @@ private Q_SLOTS:
         qDebug() << "✓ New device added to database with generated name";
     }
 
-    void testOnDeviceConnectedExisting()
+    void testNameOfConnectedKey_data()
     {
-        qDebug() << "\n--- Test: onDeviceConnected() for existing device ---";
+        QTest::addColumn<QString>("storedName");
+        QTest::addColumn<quint32>("storedModel");
+        QTest::addColumn<quint32>("storedSerialNumber");
+        QTest::addColumn<QString>("name");
+        const quint32 guessed = yubiKey5(YubiKeyPort::USB_A | YubiKeyPort::NFC);
+        const quint32 yubiKey4 = createModel(YubiKeySeries::YubiKey4, YubiKeyVariant::Standard, YubiKeyPort::USB_A,
+                                             YubiKeyCapability::OATH_TOTP);
+        const QString complete = QStringLiteral("YubiKey 5C NFC - 12345678");
 
-        // Setup: Create device already in database
+        // Names that the daemon has chosen when it knew less about the key
+        QTest::newRow("only the ID") << QStringLiteral("YubiKey (...90ABCDEF)") << 0U << 0U << complete;
+        QTest::newRow("guessed model") << QStringLiteral("YubiKey 5 NFC") << guessed << 0U << complete;
+        QTest::newRow("second of the guessed model") << QStringLiteral("YubiKey 5 NFC 2") << guessed << 0U << complete;
+        QTest::newRow("no serial number") << QStringLiteral("YubiKey 5C NFC") << KEY.modelCode << 0U << complete;
+        QTest::newRow("wrong model") << QStringLiteral("YubiKey 4 - 12345678") << yubiKey4 << SERIAL_NUMBER << complete;
+        QTest::newRow("guessed Nitrokey") << QStringLiteral("Nitrokey 3A NFC - 12345678") << 0x0100090FU << SERIAL_NUMBER << complete;
+
+        for (const char *own : {"Work", "YubiKey 5 NFC spare", "YubiKey 5 NFC"}) {
+            QTest::addRow("own name: %s", own) << QString::fromLatin1(own) << guessed << SERIAL_NUMBER << QString::fromLatin1(own);
+        }
+    }
+
+    void testNameOfConnectedKey()
+    {
+        QFETCH(const QString, storedName);
+        QFETCH(const quint32, storedModel);
+        QFETCH(const quint32, storedSerialNumber);
         const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        const QString customName = QStringLiteral("My Custom Name");
+        m_database->addDevice(deviceId, storedName, false);
+        QVERIFY(m_database->updateDeviceInfo(deviceId, Version(5, 4, 3), storedModel, storedSerialNumber, 0));
 
-        // Add to database with custom name
-        m_database->addDevice(deviceId, customName, false);
+        connectKey(deviceId, SERIAL_NUMBER);
 
-        // Create mock device (firmware version already set in constructor)
-        auto *mockDevice = new MockOathDevice(deviceId, this);
-        mockDevice->setRequiresPassword(false);
+        QTEST(m_database->getDevice(deviceId)->deviceName, "name");
+    }
 
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
+    /// Only these need a number to tell them apart
+    void testNamesOfKeysWithoutSerialNumber()
+    {
+        m_database->addDevice(QStringLiteral("0000000000000001"), QStringLiteral("YubiKey 5C NFC - 1"), false);
+        const QStringList ids = {QStringLiteral("AAAAAAAAAAAAAAAA"), QStringLiteral("BBBBBBBBBBBBBBBB")};
 
-        // Act: Trigger device connected
-        m_service->onDeviceConnected(deviceId);
+        QStringList names;
+        for (const QString &deviceId : ids + ids) {
+            connectKey(deviceId, 0);
+            names += m_database->getDevice(deviceId)->deviceName;
+        }
 
-        // Assert: Still in database (not re-added)
-        QVERIFY(m_database->hasDevice(deviceId));
-
-        // Assert: Device info updated (firmware, etc.)
-        // Note: Name may be regenerated by DeviceNameFormatter logic
-
-        qDebug() << "✓ Existing device info updated";
+        const QStringList expected = {QStringLiteral("YubiKey 5C NFC"), QStringLiteral("YubiKey 5C NFC 2")};
+        QCOMPARE(names, expected + expected);
     }
 
     void testOnDeviceDisconnected()
@@ -406,24 +444,20 @@ private Q_SLOTS:
         qDebug() << "✓ Mock infrastructure: MockOathDeviceManager, MockOathDatabase, MockSecretStorage";
         qDebug() << "✓ Test coverage: device listing, naming, cleanup, connection events";
         qDebug() << "";
-        qDebug() << "Test cases executed:";
-        qDebug() << "1. testListDevicesConnectedOnly - Only connected devices shown";
-        qDebug() << "2. testListDevicesDatabaseOnly - Only disconnected devices from DB";
-        qDebug() << "3. testListDevicesMerged - Connected + DB merged";
-        qDebug() << "4. testSetDeviceNameSuccess - Valid name update";
-        qDebug() << "5. testSetDeviceNameEmpty - Empty name rejected";
-        qDebug() << "6. testSetDeviceNameTooLong - >64 chars rejected";
-        qDebug() << "7. testSetDeviceNameDeviceNotFound - Unknown device rejected";
-        qDebug() << "8. testForgetDeviceSuccess - Full cleanup sequence";
-        qDebug() << "9. testOnDeviceConnectedNew - New device added to DB";
-        qDebug() << "10. testOnDeviceConnectedExisting - Existing device info updated";
-        qDebug() << "11. testOnDeviceDisconnected - Last seen timestamp updated";
-        qDebug() << "";
         qDebug() << "Target: 95% coverage for business logic ✓";
         qDebug() << "";
     }
 
 private:
+    /// @param serialNumber 0 if the key does not tell it
+    void connectKey(const QString &deviceId, quint32 serialNumber)
+    {
+        auto *device = new MockOathDevice(deviceId, this);
+        device->setModel(KEY, serialNumber);
+        qobject_cast<MockOathDeviceManager *>(m_deviceManager)->addDevice(device);
+        m_service->onDeviceConnected(deviceId);
+    }
+
     DeviceLifecycleService *m_service = nullptr;
     MockOathDeviceManager *m_deviceManager = nullptr;
     MockOathDatabase *m_database = nullptr;

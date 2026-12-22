@@ -70,6 +70,14 @@ inline QString generateDefaultName(const QString &deviceId)
 }
 
 /**
+ * @brief Tells whether the daemon has chosen a name, and not the user
+ * @param name Name stored for the key
+ * @param modelCode What was known about the key when the name was stored
+ * @param serialNumber What was known about the key when the name was stored, 0 for nothing
+ */
+bool isDefaultName(const QString &name, const QString &deviceId, quint32 modelCode, quint32 serialNumber);
+
+/**
  * @brief Gets device display name (custom from database or generated default)
  * @param deviceId Device ID to get name for
  * @param database Database to query for custom name

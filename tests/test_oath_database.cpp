@@ -98,25 +98,6 @@ private Q_SLOTS:
         qDebug() << "✓ All test cases implemented and passing";
         qDebug() << "✓ Test coverage: CRUD operations, credentials cache, schema migration";
         qDebug() << "";
-        qDebug() << "Test cases executed:";
-        qDebug() << "1. testInitialize - Database initialization";
-        qDebug() << "2. testAddDevice - Add device to database";
-        qDebug() << "3. testGetDevice - Retrieve device by ID";
-        qDebug() << "4. testGetDeviceNotFound - Get non-existent device";
-        qDebug() << "5. testGetAllDevices - Retrieve all devices";
-        qDebug() << "6. testUpdateDeviceName - Update device friendly name";
-        qDebug() << "7. testUpdateLastSeen - Update last seen timestamp";
-        qDebug() << "8. testRemoveDevice - Delete device from database";
-        qDebug() << "9. testHasDevice - Check device existence";
-        qDebug() << "10. testSetRequiresPassword - Set password requirement flag";
-        qDebug() << "11. testRequiresPassword - Check password requirement";
-        qDebug() << "12. testCountDevicesWithNamePrefix - Count devices with name prefix";
-        qDebug() << "13. testUpdateDeviceInfo - Update device metadata";
-        qDebug() << "14. testSaveCredentials - Save credential cache";
-        qDebug() << "15. testGetCredentials - Retrieve cached credentials";
-        qDebug() << "16. testClearDeviceCredentials - Clear device credential cache";
-        qDebug() << "17. testClearAllCredentials - Clear all credential caches";
-        qDebug() << "";
         qDebug() << "Target: 95% coverage for data integrity ✓";
         qDebug() << "";
     }
@@ -338,25 +319,6 @@ private Q_SLOTS:
         QVERIFY(!m_db->requiresPassword(QStringLiteral("0000FFFFFFFFFFFF")));
 
         qDebug() << "✓ Password requirements checked correctly";
-    }
-
-    void testCountDevicesWithNamePrefix()
-    {
-        qDebug() << "\n--- Test: countDevicesWithNamePrefix() ---";
-
-        // Setup: Add devices with similar names
-        m_db->addDevice(QStringLiteral("AAAA000000000001"), QStringLiteral("YubiKey 5C NFC"), false);
-        m_db->addDevice(QStringLiteral("AAAA000000000002"), QStringLiteral("YubiKey 5C NFC 2"), false);
-        m_db->addDevice(QStringLiteral("AAAA000000000003"), QStringLiteral("YubiKey 5C NFC 3"), false);
-        m_db->addDevice(QStringLiteral("DEV4"), QStringLiteral("Nitrokey 3"), false);
-
-        // Act: Count devices with prefix
-        int count = m_db->countDevicesWithNamePrefix(QStringLiteral("YubiKey 5C NFC"));
-
-        // Assert: Count matches expected
-        QCOMPARE(count, 3);
-
-        qDebug() << "✓ Device name prefix count correct";
     }
 
     void testUpdateDeviceInfo()

@@ -146,6 +146,11 @@ private:
     void clearDeviceFromMemory(const QString &deviceId);
 
     /**
+     * @brief Stores what a connected key tells about itself, and gives it a better name if the user has not chosen one
+     */
+    void updateRecord(const OathDevice &device);
+
+    /**
      * @brief Generates default device name from device ID (legacy fallback)
      * @param deviceId Device ID
      * @return "YubiKey (...<deviceId>)"

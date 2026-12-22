@@ -256,54 +256,10 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
     // Set initial state: Connecting
     device->setState(Shared::DeviceState::Connecting);
 
-    // Check if this is a new device
-    bool const isNewDevice = !m_database->hasDevice(deviceId);
-
-    // Add to database if not exists (with temporary device ID as name)
-    if (isNewDevice) {
-        const QString tempName = generateDefaultDeviceName(deviceId); // Temporary name
-        const bool requiresPassword = device->requiresPassword();
-        m_database->addDevice(deviceId, tempName, requiresPassword);
-        qCDebug(OathDaemonLog) << "DeviceLifecycleService: New device added to database with requiresPassword:" << requiresPassword;
+    if (!m_database->hasDevice(deviceId)) {
+        m_database->addDevice(deviceId, generateDefaultDeviceName(deviceId), device->requiresPassword());
     }
-
-    // Update extended device information (firmware, model, serial, form factor)
-    // This syncs hardware data from YubiKey to database
-    const bool updateSuccess = m_database->updateDeviceInfo(
-        deviceId,
-        device->firmwareVersion(),
-        device->deviceModel().modelCode,
-        device->serialNumber(),
-        device->formFactor()
-    );
-
-    if (updateSuccess) {
-        qCDebug(OathDaemonLog) << "DeviceLifecycleService: Updated device info in database:"
-                                   << "firmware=" << device->firmwareVersion().toString()
-                                   << "model=" << device->deviceModel().modelString
-                                   << "serial=" << device->serialNumber()
-                                   << "formFactor=" << device->formFactor();
-
-        // Always regenerate device name to support brand-aware migration (v1.1.0)
-        // This ensures devices added before multi-brand support get correct names
-        // (e.g., Nitrokey previously stored as "YubiKey 4" → "Nitrokey 3C NFC - 562721119")
-        const QString properName = generateDefaultDeviceName(
-            deviceId,
-            device->deviceModel(),
-            device->serialNumber(),
-            m_database
-        );
-
-        // Update name only if it changed (avoid unnecessary DB writes)
-        // This also preserves custom user names if they manually edited them to match the generated format
-        auto dbRecord = m_database->getDevice(deviceId);
-        if (!dbRecord.has_value() || dbRecord->deviceName != properName) {
-            m_database->updateDeviceName(deviceId, properName);
-            qCDebug(OathDaemonLog) << "DeviceLifecycleService: Updated device name to:" << properName;
-        }
-    } else {
-        qCWarning(OathDaemonLog) << "DeviceLifecycleService: Failed to update device info in database for:" << deviceId;
-    }
+    updateRecord(*device);
 
     // Check if device requires password and load it from KWallet
     auto dbRecord = m_database->getDevice(deviceId);
@@ -356,6 +312,25 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
     }
 
     Q_EMIT deviceConnected(deviceId);
+}
+
+void DeviceLifecycleService::updateRecord(const OathDevice &device)
+{
+    const QString deviceId = device.deviceId();
+    const DeviceModel model = device.deviceModel();
+    const quint32 serialNumber = device.serialNumber();
+    const std::optional<OathDatabase::DeviceRecord> old = m_database->getDevice(deviceId);
+    if (!old || !m_database->updateDeviceInfo(deviceId, device.firmwareVersion(), model.modelCode, serialNumber, device.formFactor())) {
+        qCWarning(OathDaemonLog) << "DeviceLifecycleService: Failed to update device info in database for:" << deviceId;
+        return;
+    }
+
+    // Only a name that the user has not changed, and only if there is more to tell now
+    const bool isBetterKnown = model.modelCode != 0
+        && (old->deviceModel != model.modelCode || (old->serialNumber == 0 && serialNumber != 0));
+    if (isBetterKnown && DeviceNameFormatter::isDefaultName(old->deviceName, deviceId, old->deviceModel, old->serialNumber)) {
+        m_database->updateDeviceName(deviceId, generateDefaultDeviceName(deviceId, model, serialNumber, m_database));
+    }
 }
 
 void DeviceLifecycleService::onDeviceDisconnected(const QString &deviceId)

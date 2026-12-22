@@ -605,29 +605,6 @@ bool OathDatabase::hasDevice(const QString &deviceId)
     return exists;
 }
 
-int OathDatabase::countDevicesWithNamePrefix(const QString &prefix)
-{
-    qCDebug(OathDatabaseLog) << "OathDatabase: Counting devices with name prefix:" << prefix;
-
-    QSqlQuery query(m_db);
-    query.prepare(QStringLiteral("SELECT COUNT(*) FROM devices WHERE device_name LIKE :prefix || '%'"));
-    query.bindValue(QStringLiteral(":prefix"), prefix);
-
-    if (!query.exec()) {
-        qCWarning(OathDatabaseLog) << "OathDatabase: Failed to count devices with prefix:"
-                                      << query.lastError().text();
-        return 0;
-    }
-
-    if (!query.next()) {
-        return 0;
-    }
-
-    int const count = query.value(0).toInt();
-    qCDebug(OathDatabaseLog) << "OathDatabase: Devices with prefix count:" << count;
-    return count;
-}
-
 bool OathDatabase::updateDeviceInfo(const QString &deviceId,
                                         const Version &firmwareVersion,
                                         YubiKeyModel deviceModel,

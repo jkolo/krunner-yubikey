@@ -234,6 +234,16 @@ public:
     // ========== Test Helper Methods ==========
 
     /**
+     * @brief Sets what the key tells about itself
+     * @param serialNumber 0 if the key does not tell it
+     */
+    void setModel(const Shared::DeviceModel &model, quint32 serialNumber)
+    {
+        m_mockDeviceModel = model;
+        m_mockSerialNumber = serialNumber;
+    }
+
+    /**
      * @brief Sets mock credentials
      */
     void setCredentials(const QList<Shared::OathCredential> &credentials)

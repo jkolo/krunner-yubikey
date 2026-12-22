@@ -8,7 +8,7 @@ Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na cz
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
 Zakres: 54 usterki w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
-i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A54 znalazły się dopiero w etapie 1, przy pisaniu
+i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A55 znalazły się dopiero w etapie 1, przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego.
 
 ## Decyzje właściciela
@@ -52,7 +52,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A03 | Ważność kodu liczona po odpowiedzi klucza, więc po długim czekaniu na dotknięcie nieważny kod wygląda na świeży | `credential_service.cpp:243,493`, `daemon/oath/yk_oath_protocol.cpp:254` | wysoka | czytanie, yubikit | 1 | naprawione: `test_oath_dbus_service` (`testCodeIsAsOldAsTheQuestion`), `test_notification_orchestrator`, `test_action_executor` (`testTimeInClipboard`) |
 | A04 | LIST: zamienione miejscami typ i algorytm | `oath_protocol.cpp:463-468`; ukrywa to `tests/test_oath_protocol.cpp` (`testParseCredentialList`) | wysoka (starsze Nitrokeye) | czytanie, YKOATH | 1 | naprawione: `test_oath_protocol` (`testParseCredentialList`), `test_oath_device` (wiersz „Nitrokey with firmware 1.4”). Skutek był większy: firmware starszy niż 1.5 nie zna nowszej postaci listy, więc nazwy traciły ostatnią literę, kody się nie liczyły, a dodanie konta mogło po cichu nadpisać istniejące |
 | A05 | Klucz, który nie potrafi udowodnić znajomości hasła, jest przyjmowany | `yk_oath_session.cpp:459-473` | wysoka | czytanie, yubikit | 1 | naprawione: `test_oath_device` (`testKeyMustKnowThePassword`) |
-| A06 | Własna nazwa klucza ginie przy każdym podłączeniu | `daemon/services/device_lifecycle_service.cpp:288-302` | wysoka | odtworzone | 1 | otwarte |
+| A06 | Własna nazwa klucza ginie przy każdym podłączeniu | `daemon/services/device_lifecycle_service.cpp:288-302` | wysoka | odtworzone | 1 | naprawione: `test_oath_dbus_service` (`testKeyKeepsItsName`), `test_device_lifecycle_service` (`testNameOfConnectedKey`, `testNamesOfKeysWithoutSerialNumber`) |
 | A07 | Gdy inna aplikacja zresetuje kartę, operacje nie działają do ponownego włożenia klucza | `daemon/pcsc/card_transaction.cpp:31` | wysoka | wcześniejsze zadanie | 1 | otwarte |
 | A08 | Kod trafia do logu debugowania razem z treścią powiadomienia | `daemon/notification/dbus_notification_manager.cpp:77` | średnia | czytanie | 1 | otwarte |
 | A09 | „Błędne hasło” przy kluczu z hasłem, ale bez wpisów, oraz przy zajętej karcie | `daemon/services/oath_service.cpp:336` | średnia | czytanie | 3 | otwarte |
@@ -101,6 +101,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A52 | SET CODE podaje klucz jako „HOTP z SHA-1” (`01`) zamiast „TOTP z SHA-1” (`21`); klucze czytają tylko algorytm, więc dziś bez skutku | `oath_protocol.cpp` (`createSetCodeCommand()`) | niska | czytanie, yubikit | 3 | otwarte |
 | A53 | Nitrokey z kilkoma lub kilkunastoma kontami (lista dłuższa niż 256 bajtów) nie pokazuje żadnego | `yk_oath_session.cpp` (`sendApdu()`) | wysoka | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsMoreThanOneAnswerHolds`); do sprawdzenia na prawdziwym kluczu |
 | A54 | Zapisane hasła i inne wpisy Nitrokeya bez kodów pokazywane jako konta HOTP | `nitrokey_secrets_oath_protocol.cpp` (`parseCredentialListV1()`) | średnia | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsOnlyAccountsWithCodes`) |
+| A55 | Znany klucz ma w ustawieniach nazwę, model i numer seryjny z chwili startu usługi, także gdy przy podłączeniu okazały się inne | `daemon/dbus/oath_device_object.cpp` (`connectToDevice()`) | niska | czytanie | 3 | otwarte |
 
 ### B. Budowa programu
 

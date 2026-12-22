@@ -145,17 +145,6 @@ public:
     bool hasDevice(const QString &deviceId);
 
     /**
-     * @brief Counts devices with names starting with given prefix
-     * @param prefix Name prefix to search for (case-sensitive)
-     * @return Number of devices with names starting with prefix
-     *
-     * Used for generating unique device names with numeric suffixes.
-     * Example: countDevicesWithNamePrefix("YubiKey 5C NFC") returns count
-     * matching "YubiKey 5C NFC", "YubiKey 5C NFC 2", "YubiKey 5C NFC 3", etc.
-     */
-    int countDevicesWithNamePrefix(const QString &prefix);
-
-    /**
      * @brief Updates device extended information (firmware, model, serial, form factor)
      * @param deviceId Device ID to update
      * @param firmwareVersion Firmware version from YubiKey

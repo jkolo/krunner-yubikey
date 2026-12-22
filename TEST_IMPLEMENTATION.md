@@ -271,7 +271,8 @@ private:
 - [x] `testSetDeviceNameDeviceNotFound()`
 - [x] `testForgetDeviceSuccess()`
 - [x] `testOnDeviceConnectedNew()`
-- [x] `testOnDeviceConnectedExisting()`
+- [x] `testNameOfConnectedKey()` - own names stay, others get better
+- [x] `testNamesOfKeysWithoutSerialNumber()`
 - [x] `testOnDeviceDisconnected()`
 
 **State Machine Coverage:**
@@ -481,7 +482,7 @@ add_service_test(test_password_service
 **Component:** `src/daemon/storage/oath_database.cpp`
 **Priority:** 🟠 HIGH - Data integrity
 **Target Coverage:** 95%+ | **Actual:** ~95%
-**Test Cases:** 18 passing ✅
+**Test Cases:** 17 passing ✅
 
 **Test Cases:**
 - [x] `testInitialize()`
@@ -496,7 +497,6 @@ add_service_test(test_password_service
 - [x] `testHasDevice()`
 - [x] `testSetRequiresPassword()`
 - [x] `testRequiresPassword()`
-- [x] `testCountDevicesWithNamePrefix()`
 - [x] `testUpdateDeviceInfo()`
 - [x] `testSaveCredentials()`
 - [x] `testGetCredentials()` - Credentials for device

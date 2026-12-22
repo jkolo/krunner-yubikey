@@ -8,14 +8,14 @@
 #include "mocks/mock_clipboard_manager.h"
 #include "mocks/mock_notification_orchestrator.h"
 #include "mocks/mock_dbus_notification_manager.h"
-#include "mocks/mock_configuration_provider.h"
+#include "shared/config/live_settings.h"
 #include <QDateTime>
 #include <QTest>
 
 #include <optional>
 
 using namespace YubiKeyOath::Daemon;
-using YubiKeyOath::Shared::MockConfigurationProvider;
+using YubiKeyOath::Shared::LiveSettings;
 
 /**
  * @brief Unit tests for ActionExecutor
@@ -48,7 +48,7 @@ private:
     MockClipboardManager *m_clipboard = nullptr;
     MockDBusNotificationManager *m_dbusNotif = nullptr;
     MockNotificationOrchestrator *m_notificationOrch = nullptr;
-    MockConfigurationProvider *m_config = nullptr;
+    LiveSettings *m_config = nullptr;
     ActionExecutor *m_executor = nullptr;
 };
 
@@ -63,7 +63,7 @@ void TestActionExecutor::init()
     m_textInput = new MockTextInputProvider(this);
     m_clipboard = new MockClipboardManager(this);
     m_dbusNotif = new MockDBusNotificationManager(this);
-    m_config = new MockConfigurationProvider(this);
+    m_config = new LiveSettings(this);
     m_notificationOrch = new MockNotificationOrchestrator(m_dbusNotif, m_config, this);
 
     m_executor = new ActionExecutor(

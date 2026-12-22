@@ -3,9 +3,6 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#include <KConfigGroup>
-#include <KSharedConfig>
-
 #include <QApplication>
 #include <QClipboard>
 #include <QDBusConnection>
@@ -15,7 +12,6 @@
 #include <QDeadlineTimer>
 #include <QRandomGenerator>
 #include <QRegularExpression>
-#include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
@@ -237,15 +233,7 @@ private Q_SLOTS:
     void testCopiesCodeWhenKeyComesBack()
     {
         // Or else a key that is not there has no credentials
-        KConfigGroup settings(KSharedConfig::openConfig("yubikey-oathrc"), "General");
-        settings.writeEntry("EnableCredentialsCache", true);
-        settings.syncNow();
-        const auto restoreSettings = qScopeGuard([&settings] {
-            settings.deleteEntry("EnableCredentialsCache");
-            settings.syncNow();
-        });
-        stopDaemon();
-        startDaemon();
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
         connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
         OathDatabase database;
         QVERIFY(database.initialize());
@@ -258,6 +246,19 @@ private Q_SLOTS:
         plugInKey();
 
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("755224"));
+    }
+
+    void testForgetsAccountsWhenCacheIsSwitchedOff()
+    {
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
+        connectKey();
+        OathDatabase database;
+        QVERIFY(database.initialize());
+        QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
+
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(false); });
+
+        QVERIFY(database.getCredentials(KEY_ID).isEmpty());
     }
 
     void testKeyKeepsItsName_data()

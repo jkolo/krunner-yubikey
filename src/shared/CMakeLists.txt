@@ -3,6 +3,7 @@
 
 # What the daemon, the runner and the settings module have in common
 add_library(yubikey_oath_shared STATIC
+    config/live_settings.cpp
     formatting/credential_formatter.cpp
     types/device_brand.cpp
     types/device_capabilities.cpp
@@ -15,8 +16,31 @@ add_library(yubikey_oath_shared STATIC
     utils/version.cpp
     utils/yubikey_icon_resolver.cpp
 )
+kconfig_target_kcfg_file(yubikey_oath_shared
+    FILE ${CMAKE_CURRENT_SOURCE_DIR}/config/oath_settings.kcfg
+    CLASS_NAME OathSettings
+    NAME_SPACE YubiKeyOath::Shared
+    INHERITS KCoreConfigSkeleton
+    PARENT_IN_CONSTRUCTOR
+    MUTATORS
+    GENERATE_PROPERTIES
+    GENERATE_MOC
+)
 set_target_properties(yubikey_oath_shared PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(yubikey_oath_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(yubikey_oath_shared PUBLIC Qt6::DBus KF6::I18n)
+target_include_directories(yubikey_oath_shared PUBLIC
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/src
+)
+target_link_libraries(yubikey_oath_shared
+    PUBLIC
+        KF6::ConfigCore
+        KF6::I18n
+        Qt6::DBus
+    PRIVATE
+        KF6::CoreAddons
+)
+
+install(FILES config/oath_settings.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR} RENAME yubikey_oath.kcfg)
 
 add_subdirectory(dbus)

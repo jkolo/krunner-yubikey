@@ -15,7 +15,7 @@
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
 #include "types/yubikey_value_types.h"
-#include "../../shared/config/configuration_provider.h"
+#include "oath_settings.h"
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -51,7 +51,7 @@ public:
      */
     explicit CredentialService(OathDeviceManager *deviceManager,
                               OathDatabase *database,
-                              Shared::ConfigurationProvider *config,
+                              const Shared::OathSettings *config,
                               QObject *parent = nullptr);
 
     ~CredentialService() override;
@@ -290,7 +290,7 @@ private:
 
     OathDeviceManager *m_deviceManager;  // Not owned
     OathDatabase *m_database;            // Not owned
-    Shared::ConfigurationProvider *m_config;          // Not owned
+    const Shared::OathSettings *m_config;          // Not owned
     std::unique_ptr<DBusNotificationManager> m_notificationManager;  // Owned
 
     // Active add credential dialogs (kept alive until user closes or save completes)

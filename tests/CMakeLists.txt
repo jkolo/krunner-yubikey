@@ -22,8 +22,6 @@ target_link_libraries(test_environment PUBLIC yubikey_oath_core)
 
 add_library(test_mocks STATIC
     mocks/mock_clipboard_manager.cpp
-    mocks/mock_configuration_provider.cpp
-    mocks/mock_daemon_configuration.cpp
     mocks/mock_dbus_notification_manager.cpp
     mocks/mock_notification_orchestrator.cpp
     mocks/mock_oath_action_coordinator.cpp
@@ -77,6 +75,7 @@ ecm_add_tests(
     test_secret_storage.cpp
     test_secure_logging.cpp
     test_secure_memory.cpp
+    test_settings.cpp
     test_touch_handler.cpp
     test_touch_workflow_coordinator.cpp
     test_virtual_key.cpp
@@ -124,7 +123,7 @@ add_library(fake_reader MODULE
     mocks/virtual_oath_device.cpp
     mocks/virtual_yubikey.cpp
 )
-target_include_directories(fake_reader PRIVATE ${PCSCLITE_INCLUDE_DIRS})
+target_include_directories(fake_reader SYSTEM PRIVATE ${PCSCLITE_INCLUDE_DIRS})
 target_link_libraries(fake_reader PRIVATE yubikey_oath_shared)
 set_target_properties(fake_reader PROPERTIES CXX_VISIBILITY_PRESET default)
 add_executable(check_pcscd helpers/isolation.cpp manual/check_pcscd.cpp)
@@ -171,3 +170,9 @@ target_compile_definitions(test_translations PRIVATE
     SETTINGS="$<TARGET_FILE:kcm_krunner_yubikey>"
 )
 add_dependencies(test_translations krunner_yubikey kcm_krunner_yubikey)
+
+ecm_add_test(test_kcm.cpp
+    LINK_LIBRARIES test_environment KF6::CoreAddons KF6::KCMUtils Qt6::Test Qt6::Widgets
+)
+target_compile_definitions(test_kcm PRIVATE KCM_FILE="$<TARGET_FILE:kcm_krunner_yubikey>")
+add_dependencies(test_kcm kcm_krunner_yubikey)

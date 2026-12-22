@@ -4,7 +4,7 @@
  */
 
 #include "notification_orchestrator.h"
-#include "config/configuration_provider.h"
+#include "oath_settings.h"
 #include "../notification/dbus_notification_manager.h"
 #include "notification_helper.h"
 #include "notification_utils.h"
@@ -21,7 +21,7 @@ namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
 NotificationOrchestrator::NotificationOrchestrator(DBusNotificationManager *notificationManager,
-                                                   const ConfigurationProvider *config,
+                                                   const OathSettings *config,
                                                    QObject *parent)
     : QObject(parent)
     , m_notificationManager(notificationManager)

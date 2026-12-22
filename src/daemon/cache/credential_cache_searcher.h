@@ -9,12 +9,15 @@
 #include <optional>
 
 namespace YubiKeyOath {
+namespace Shared {
+class OathSettings;
+}
+
 namespace Daemon {
 
 // Forward declarations
 class OathDeviceManager;
 class OathDatabase;
-class DaemonConfiguration;
 
 /**
  * @brief Searches for cached credentials in offline devices
@@ -36,11 +39,11 @@ public:
      * @brief Constructs credential cache searcher
      * @param deviceManager Device manager to check connection status
      * @param database Database to search for cached credentials
-     * @param config Configuration provider
+     * @param config Settings
      */
     explicit CredentialCacheSearcher(OathDeviceManager *deviceManager,
                                      OathDatabase *database,
-                                     DaemonConfiguration *config);
+                                     const Shared::OathSettings *config);
 
     /**
      * @brief Finds device ID for cached credential when device is offline
@@ -63,7 +66,7 @@ public:
 private:
     OathDeviceManager *m_deviceManager;
     OathDatabase *m_database;
-    DaemonConfiguration *m_config;
+    const Shared::OathSettings *m_config;
 };
 
 } // namespace Daemon

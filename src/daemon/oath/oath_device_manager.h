@@ -26,7 +26,7 @@
 
 namespace YubiKeyOath {
 namespace Shared {
-    class ConfigurationProvider;       // Forward declaration
+    class OathSettings;
 }
 namespace Daemon {
     class OathDeviceManager;           // Forward declaration (for DeviceLease)
@@ -98,13 +98,13 @@ public:
     ~OathDeviceManager() override;
 
     /**
-     * @brief Sets configuration provider for device settings
-     * @param config Configuration provider (not owned, must outlive manager)
+     * @brief Sets the settings that devices need
+     * @param config Settings (not owned, must outlive manager)
      *
      * Used to configure session rate limiting for newly created devices.
      * Must be called before startMonitoring() for settings to apply.
      */
-    void setConfiguration(Shared::ConfigurationProvider *config);
+    void setConfiguration(const Shared::OathSettings *config);
 
     // Device lifecycle management
     /**
@@ -242,7 +242,7 @@ private:
 
     // Member variables
     CardReaderMonitor *m_readerMonitor;
-    Shared::ConfigurationProvider *m_config = nullptr;  ///< Configuration provider (not owned)
+    const Shared::OathSettings *m_config = nullptr;  ///< Not owned
 
     /// What happened to a card while a worker connects to it
     struct Connecting {

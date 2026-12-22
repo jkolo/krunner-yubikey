@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
+  SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name="yubikey-oathrc"/>
+
+  <!-- The keys are in the files of the users, so they must stay as they are. -->
+  <group name="General">
+    <entry name="showNotifications" key="ShowNotifications" type="Bool">
+      <label>Whether to show notifications</label>
+      <default>true</default>
+    </entry>
+    <entry name="notificationExtraTime" key="NotificationExtraTime" type="Int">
+      <label>Seconds for which a notification stays after its code has expired</label>
+      <default>15</default>
+      <min>0</min>
+      <max>30</max>
+    </entry>
+
+    <entry name="showUsername" key="ShowUsername" type="Bool">
+      <label>Whether results contain the name of the user</label>
+      <default>true</default>
+    </entry>
+    <entry name="showCode" key="ShowCode" type="Bool">
+      <label>Whether results contain the code, if the key does not want to be touched for it</label>
+      <default>false</default>
+    </entry>
+    <entry name="showDeviceName" key="ShowDeviceName" type="Bool">
+      <label>Whether results contain the name of the key</label>
+      <default>false</default>
+    </entry>
+    <entry name="showDeviceNameOnlyWhenMultiple" key="ShowDeviceNameOnlyWhenMultiple" type="Bool">
+      <label>Whether results contain the name of the key only if there are several keys</label>
+      <default>true</default>
+    </entry>
+
+    <entry name="primaryAction" key="PrimaryAction" type="Enum">
+      <label>What Enter does with a code</label>
+      <choices>
+        <choice name="Copy" value="copy"/>
+        <choice name="Type" value="type"/>
+      </choices>
+      <default>Copy</default>
+    </entry>
+    <entry name="touchTimeout" key="TouchTimeout" type="Int">
+      <label>Seconds to wait for a touch, or 0 to wait as long as the key does</label>
+      <default>10</default>
+      <min>0</min>
+      <max>60</max>
+    </entry>
+
+    <entry name="enableCredentialsCache" key="EnableCredentialsCache" type="Bool">
+      <label>Whether to remember the accounts of keys that are not plugged in</label>
+      <default>false</default>
+    </entry>
+    <entry name="deviceReconnectTimeout" key="DeviceReconnectTimeout" type="Int">
+      <label>Seconds to wait for a key to be plugged in</label>
+      <default>30</default>
+      <min>5</min>
+      <max>120</max>
+    </entry>
+
+    <!-- Not in the settings window -->
+    <entry name="credentialSaveRateLimit" key="CredentialSaveRateLimit" type="Int">
+      <label>Milliseconds that have to pass before the remembered accounts of a key are updated again</label>
+      <default>5000</default>
+      <min>0</min>
+    </entry>
+    <entry name="pcscRateLimitMs" key="PcscRateLimitMs" type="Int">
+      <label>Milliseconds between two commands to a key, for readers that need a break</label>
+      <default>0</default>
+      <min>0</min>
+    </entry>
+    <entry name="persistPortalSession" key="PersistPortalSession" type="Bool">
+      <label>Whether to keep the permission to type codes, so that typing begins sooner</label>
+      <default>true</default>
+    </entry>
+  </group>
+</kcfg>

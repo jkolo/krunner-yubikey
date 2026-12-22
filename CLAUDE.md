@@ -280,25 +280,11 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 
 ## Configuration
 
-**Config file:** `~/.config/yubikey-oathrc` (KConfig, group `General`, shared by daemon and KRunner). Keys in `src/shared/config/configuration_keys.h`; defaults in `daemon_configuration.cpp` and `krunner_configuration.cpp`. **The two providers do not always agree** — where they differ, both defaults are listed.
+**Config file:** `~/.config/yubikey-oathrc` (KConfig, group `General`). `src/shared/config/oath_settings.kcfg` describes every setting with its default, limits and meaning. KConfig generates the class `OathSettings` from it (`#include "oath_settings.h"`). The keys are in the files of the users, so never rename them.
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| `ShowNotifications` | bool | true | Show desktop notifications |
-| `ShowUsername` | bool | true | Include username in display |
-| `ShowCode` | bool | false | Show TOTP code in KRunner results |
-| `ShowDeviceName` | bool | false | Show device name in results |
-| `ShowDeviceNameOnlyWhenMultiple` | bool | true | Show device name only with multiple devices |
-| `TouchTimeout` | int | 10 | Seconds to wait for touch (kcfg UI default is 15) |
-| `NotificationExtraTime` | int | 15 | Extra seconds for notification display |
-| `PrimaryAction` | string | "copy" | Default action: "copy" or "type" |
-| `DeviceReconnectTimeout` | int | 30 | Seconds before reconnect attempt |
-| `EnableCredentialsCache` | bool | KRunner true / daemon false | Cache credentials for offline display |
-| `CredentialSaveRateLimit` | int | KRunner 1000 / daemon 5000 | Min ms between credential cache saves |
-| `PcscRateLimitMs` | int | 0 | Min ms between PC/SC APDU operations (0 = no delay) |
-| `PersistPortalSession` | bool | true | Keep the Portal RemoteDesktop session alive across operations |
-
-**Tuning:** `PcscRateLimitMs=0` = max speed; `=50` if a reader throws communication errors.
+- **`LiveSettings`** (`src/shared/config/live_settings.h`) = `OathSettings` that follow the file. The daemon and the KRunner plugin use it. Every setting has a signal, for example `enableCredentialsCacheChanged()`. Values can change whenever the event loop runs, so give copies to workers.
+- **Settings module:** the widget `kcfg_<name>` in `oath_config.ui` shows the setting `<name>`; `KCModule::addConfig()` does the rest.
+- **Only in the file, not in the settings window:** `PersistPortalSession`, `CredentialSaveRateLimit` and `PcscRateLimitMs` (0 = full speed, 50 if a reader reports communication errors).
 
 ## Dependencies
 
@@ -322,4 +308,4 @@ Icons follow the freedesktop.org hicolor theme. `scripts/generate-icon-sizes.sh`
 - **`QStringLiteral()` mandatory** — `QT_NO_CAST_FROM_ASCII` is enabled via `KDECompilerSettings` (`include(KDECompilerSettings)`), so bare ASCII→QString casts won't compile.
 - **clang-tidy must pass with zero errors** (config in `.clang-tidy`): `bugprone-branch-clone` → use fallthrough for identical branches; `misc-const-correctness` → `const` if never modified.
 - **`[[nodiscard]]`** required on `Result<T>` methods and critical getters.
-- **CMake only**, absolute paths (no raw make/ninja invocation). Interface-based config (`ConfigurationProvider`), `Result<T>` error handling, smart pointers.
+- **CMake only**, absolute paths (no raw make/ninja invocation). `Result<T>` error handling, smart pointers.

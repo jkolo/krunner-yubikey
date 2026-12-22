@@ -9,7 +9,7 @@
 #include <QCoreApplication>
 #include "../src/daemon/workflows/notification_orchestrator.h"
 #include "mocks/mock_dbus_notification_manager.h"
-#include "mocks/mock_configuration_provider.h"
+#include "shared/config/live_settings.h"
 
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
@@ -40,7 +40,7 @@ private Q_SLOTS:
     void init()
     {
         m_mockNotificationManager = new MockDBusNotificationManager(nullptr);
-        m_mockConfig = new MockConfigurationProvider(nullptr);
+        m_mockConfig = new LiveSettings(nullptr);
 
         // Default: notifications enabled, manager available
         m_mockConfig->setShowNotifications(true);
@@ -562,7 +562,7 @@ private:
 
     NotificationOrchestrator *m_orchestrator = nullptr;
     MockDBusNotificationManager *m_mockNotificationManager = nullptr;
-    MockConfigurationProvider *m_mockConfig = nullptr;
+    LiveSettings *m_mockConfig = nullptr;
 };
 
 QTEST_MAIN(TestNotificationOrchestrator)

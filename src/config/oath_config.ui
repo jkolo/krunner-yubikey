@@ -65,7 +65,7 @@
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="QCheckBox" name="showNotificationsCheckbox">
+       <widget class="QCheckBox" name="kcfg_showNotifications">
         <property name="text">
          <string>Show system notifications</string>
         </property>
@@ -85,7 +85,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="QCheckBox" name="showUsernameCheckbox">
+       <widget class="QCheckBox" name="kcfg_showUsername">
         <property name="text">
          <string>Display username in credential names</string>
         </property>
@@ -105,7 +105,7 @@
        </widget>
       </item>
       <item row="2" column="1">
-       <widget class="QCheckBox" name="showCodeCheckbox">
+       <widget class="QCheckBox" name="kcfg_showCode">
         <property name="text">
          <string>Display code if no touch required</string>
         </property>
@@ -125,7 +125,7 @@
        </widget>
       </item>
       <item row="3" column="1">
-       <widget class="QCheckBox" name="showDeviceNameCheckbox">
+       <widget class="QCheckBox" name="kcfg_showDeviceName">
         <property name="text">
          <string>Display YubiKey device name</string>
         </property>
@@ -153,12 +153,15 @@
           <number>0</number>
          </property>
          <item>
-          <widget class="QCheckBox" name="showDeviceNameOnlyWhenMultipleCheckbox">
+          <widget class="QCheckBox" name="kcfg_showDeviceNameOnlyWhenMultiple">
            <property name="text">
             <string>Only when multiple devices connected</string>
            </property>
            <property name="toolTip">
             <string>Only show device name when more than one YubiKey is connected</string>
+           </property>
+           <property name="enabled">
+            <bool>false</bool>
            </property>
            <property name="checked">
             <bool>true</bool>
@@ -176,7 +179,7 @@
        </widget>
       </item>
       <item row="5" column="1">
-       <widget class="QSpinBox" name="notificationExtraTimeSpinbox">
+       <widget class="QSpinBox" name="kcfg_notificationExtraTime">
         <property name="toolTip">
          <string>Additional time to keep code notification visible after TOTP code expires</string>
         </property>
@@ -202,7 +205,7 @@
        </widget>
       </item>
       <item row="6" column="1">
-       <widget class="QComboBox" name="primaryActionCombo">
+       <widget class="QComboBox" name="kcfg_primaryAction">
         <property name="toolTip">
          <string>Default action when pressing Enter on a match</string>
         </property>
@@ -210,16 +213,10 @@
          <property name="text">
           <string>Copy to clipboard</string>
          </property>
-         <property name="userData" stdset="0">
-          <string>copy</string>
-         </property>
         </item>
         <item>
          <property name="text">
           <string>Type code</string>
-         </property>
-         <property name="userData" stdset="0">
-          <string>type</string>
          </property>
         </item>
        </widget>
@@ -232,7 +229,7 @@
        </widget>
       </item>
       <item row="7" column="1">
-       <widget class="QSpinBox" name="touchTimeoutSpinbox">
+       <widget class="QSpinBox" name="kcfg_touchTimeout">
         <property name="toolTip">
          <string>Maximum time to wait for YubiKey touch confirmation (0 = no timeout)</string>
         </property>
@@ -261,7 +258,7 @@
        </widget>
       </item>
       <item row="8" column="1">
-       <widget class="QCheckBox" name="enableCredentialsCacheCheckbox">
+       <widget class="QCheckBox" name="kcfg_enableCredentialsCache">
         <property name="text">
          <string>Keep data about available codes for searching</string>
         </property>
@@ -281,7 +278,7 @@
        </widget>
       </item>
       <item row="9" column="1">
-       <widget class="QSpinBox" name="deviceReconnectTimeoutSpinbox">
+       <widget class="QSpinBox" name="kcfg_deviceReconnectTimeout">
         <property name="toolTip">
          <string>Maximum time to wait for YubiKey reconnection when generating code for cached credential</string>
         </property>
@@ -310,15 +307,15 @@
  <resources/>
  <connections>
   <connection>
-   <sender>showDeviceNameCheckbox</sender>
+   <sender>kcfg_showDeviceName</sender>
    <signal>toggled(bool)</signal>
-   <receiver>showDeviceNameOnlyWhenMultipleCheckbox</receiver>
+   <receiver>kcfg_showDeviceNameOnlyWhenMultiple</receiver>
    <slot>setEnabled(bool)</slot>
   </connection>
   <connection>
-   <sender>enableCredentialsCacheCheckbox</sender>
+   <sender>kcfg_enableCredentialsCache</sender>
    <signal>toggled(bool)</signal>
-   <receiver>deviceReconnectTimeoutSpinbox</receiver>
+   <receiver>kcfg_deviceReconnectTimeout</receiver>
    <slot>setEnabled(bool)</slot>
   </connection>
  </connections>

@@ -10,8 +10,12 @@
 #include <QDBusConnection>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QFile>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTest>
+
+#include <algorithm>
 
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath_dbus_service.h"
@@ -19,6 +23,7 @@
 #include "daemon/storage/oath_database.h"
 #include "daemon/utils/credential_id_encoder.h"
 #include "mocks/virtual_pcsc.h"
+#include "shared/config/live_settings.h"
 
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
@@ -46,10 +51,23 @@ void DaemonTest::init()
     m_notifications->clear();
     m_wallet->clear();
     m_kwin->setScreen({});
+    QFile::remove(QStandardPaths::locate(QStandardPaths::GenericConfigLocation, "yubikey-oathrc"));
     OathDatabase database;
     QVERIFY(database.initialize());
     QVERIFY(!database.hasDevice(KEY_ID) || database.removeDevice(KEY_ID));
     startDaemon();
+}
+
+void DaemonTest::changeSettings(const std::function<void(OathSettings &)> &change)
+{
+    const LiveSettings settings;  // gets changes after the daemon, because the daemon has asked for them before
+    OathSettings window;
+    window.load();
+    change(window);
+    QVERIFY(window.save());
+    QTRY_VERIFY(std::ranges::all_of(window.items(), [&settings](const auto *item) {
+        return settings.findItem(item->name())->isEqual(item->property());
+    }));
 }
 
 void DaemonTest::cleanup()

@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before it had saved the new one in KWallet.
 - **No accounts in KRunner for a key that was just plugged in**, until it was plugged in again. If KRunner was busy
   at that moment, for example right after the login, it missed that the accounts had been read.
+- **First change of a setting ignored until the next login**, because the daemon and KRunner only noticed changes of a
+  file that already existed when they started.
 - **Crashes when several things happened at once**: "Forget" while a password was being checked, a password
   that was replaced during a request, KWallet used by two requests, and a password change that was stored
   while the device list was read. "Forget" now also removes a password that is being saved at that moment.
@@ -86,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Qt 6.12 and KDE Frameworks 6.33 are the oldest versions that work now.
+- Values in `yubikey-oathrc` that the settings window does not offer, such as a touch timeout of 100 seconds, count as the
+  nearest possible one.
+- KConfigWidgets, KWayland, Qt Declarative, libxkbcommon and libXtst are no direct dependencies any more.
 
 ## [2.6.0] - 2026-06-23
 

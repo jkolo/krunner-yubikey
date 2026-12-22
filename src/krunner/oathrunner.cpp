@@ -38,8 +38,7 @@ OathRunner::OathRunner(QObject *parent, const KPluginMetaData &metaData)
 
     setObjectName(QStringLiteral("yubikey-oath"));
 
-    // Create configuration provider (uses yubikey-oathrc like daemon and config module)
-    m_config = std::make_unique<KRunnerConfiguration>(this);
+    m_config = std::make_unique<LiveSettings>(this);  // child, so that KRunner moves it to the thread of the runner, too
 
     // Create runner components
     m_actionManager = std::make_unique<ActionManager>();
@@ -67,9 +66,7 @@ OathRunner::OathRunner(QObject *parent, const KPluginMetaData &metaData)
     connect(m_manager, &OathManagerProxy::devicePropertyChanged,
             this, &OathRunner::onDevicePropertyChanged);
 
-    // Connect configuration change signal - setupActions only, no reload
-    // (reload is called automatically by QFileSystemWatcher in config)
-    connect(m_config.get(), &KRunnerConfiguration::configurationChanged,
+    connect(m_config.get(), &OathSettings::primaryActionChanged,
             this, &OathRunner::setupActions);
 
     qCDebug(OathRunnerLog) << "Constructor finished";
@@ -96,14 +93,10 @@ void OathRunner::setupActions()
 {
     m_actions.clear();
 
-    // Get primary action from configuration
-    const QString primary = m_config->primaryAction();
-    qCDebug(OathRunnerLog) << "setupActions() - primary action:" << primary;
-
     // Add only the alternative action as a button
     // Primary action is triggered by Enter (without action ID)
     // Alternative action is triggered by clicking the button
-    if (primary == QStringLiteral("copy")) {
+    if (m_config->primaryAction() == OathSettings::EnumPrimaryAction::Copy) {
         // Copy is primary (Enter without action), Type is the button
         m_actions.append(KRunner::Action(QStringLiteral("type"),
                                           QStringLiteral("input-keyboard"),
@@ -395,7 +388,7 @@ void OathRunner::run(const KRunner::RunnerContext &context, const KRunner::Query
     }
 
     // Determine which action to execute using ActionManager
-    const QString primaryAction = m_config->primaryAction();
+    const QString primaryAction = m_config->primaryAction() == OathSettings::EnumPrimaryAction::Copy ? QStringLiteral("copy") : QStringLiteral("type");
     const QString actionId = m_actionManager->determineAction(match, primaryAction);
 
     qCDebug(OathRunnerLog) << "Action selection - primary from config:" << primaryAction
@@ -486,10 +479,6 @@ void OathRunner::showPasswordDialog(const QString &deviceId, const QString &devi
 void OathRunner::reloadConfiguration()
 {
     qCDebug(OathRunnerLog) << "reloadConfiguration() called";
-
-    // Note: Don't call m_config->reload() here to avoid infinite recursion
-    // QFileSystemWatcher automatically calls reload() which emits configurationChanged()
-    // which is connected to setupActions()
 
     // Initialize translated keywords for "Add OATH" matching
     m_addOathKeywords.clear();

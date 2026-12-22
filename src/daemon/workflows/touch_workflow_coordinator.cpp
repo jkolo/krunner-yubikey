@@ -6,7 +6,7 @@
 #include "touch_workflow_coordinator.h"
 #include "../actions/oath_action_coordinator.h"
 #include "notification_orchestrator.h"
-#include "config/configuration_provider.h"
+#include "oath_settings.h"
 #include "../logging_categories.h"
 #include "../oath/oath_device_manager.h"
 #include "../oath/oath_device.h"
@@ -31,7 +31,7 @@ TouchWorkflowCoordinator::TouchWorkflowCoordinator(OathDeviceManager *deviceMana
                                                    OathActionCoordinator *actionCoordinator,
                                                    TouchHandler *touchHandler,
                                                    NotificationOrchestrator *notificationOrchestrator,
-                                                   const ConfigurationProvider *config,
+                                                   const OathSettings *config,
                                                    QObject *parent)
     : QObject(parent)
     , m_deviceManager(deviceManager)

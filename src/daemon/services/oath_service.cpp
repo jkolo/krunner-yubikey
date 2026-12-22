@@ -11,7 +11,7 @@
 #include "types/oath_credential_data.h"
 #include "../storage/oath_database.h"
 #include "../storage/secret_storage.h"
-#include "../config/daemon_configuration.h"
+#include "config/live_settings.h"
 #include "../actions/oath_action_coordinator.h"
 #include "../workflows/notification_orchestrator.h"
 #include "../logging_categories.h"
@@ -38,7 +38,7 @@ OathService::OathService(QObject *parent)
     , m_deviceManager(std::make_unique<OathDeviceManager>(nullptr))
     , m_database(std::make_unique<OathDatabase>(nullptr))
     , m_secretStorage(std::make_unique<SecretStorage>(nullptr))
-    , m_config(std::make_unique<DaemonConfiguration>(this))
+    , m_config(std::make_unique<LiveSettings>())
     , m_actionCoordinator(std::make_unique<OathActionCoordinator>(this, m_deviceManager.get(), m_database.get(), m_secretStorage.get(), m_config.get(), this))
     , m_passwordService(std::make_unique<PasswordService>(m_deviceManager.get(), m_database.get(), m_secretStorage.get(), this))
     , m_deviceLifecycleService(std::make_unique<DeviceLifecycleService>(m_deviceManager.get(), m_database.get(), m_secretStorage.get(), this))
@@ -73,8 +73,10 @@ OathService::OathService(QObject *parent)
             this, &OathService::credentialsUpdated);
     connect(m_deviceManager.get(), &OathDeviceManager::credentialCacheFetchedForDevice,
             this, &OathService::onCredentialCacheFetched);
-    connect(m_config.get(), &DaemonConfiguration::configurationChanged,
-            this, &OathService::onConfigurationChanged);
+    connect(m_config.get(), &OathSettings::enableCredentialsCacheChanged,
+            this, &OathService::clearCredentialsCacheIfDisabled);
+    connect(m_config.get(), &OathSettings::pcscRateLimitMsChanged,
+            this, &OathService::applyRateLimit);
 
     // Initialize devices from database after signal connections are established
     // This ensures OathManagerObject receives deviceConnected signals for all known devices
@@ -239,11 +241,8 @@ void OathService::onCredentialCacheFetched(const QString &deviceId,
     }
 }
 
-void OathService::onConfigurationChanged()
+void OathService::clearCredentialsCacheIfDisabled()
 {
-    qCDebug(OathDaemonLog) << "OathService: Configuration changed";
-
-    // Check if credentials cache was disabled
     if (!m_config->enableCredentialsCache()) {
         qCDebug(OathDaemonLog) << "OathService: Credentials cache disabled, clearing all cached credentials";
         if (!m_database->clearAllCredentials()) {
@@ -252,8 +251,10 @@ void OathService::onConfigurationChanged()
             qCDebug(OathDaemonLog) << "OathService: All cached credentials cleared successfully";
         }
     }
+}
 
-    // Update PC/SC rate limit for all connected devices
+void OathService::applyRateLimit()
+{
     const int rateLimitMs = m_config->pcscRateLimitMs();
     qCDebug(OathDaemonLog) << "OathService: Updating PC/SC rate limit to" << rateLimitMs << "ms for all devices";
     const QStringList deviceIds = m_deviceManager->getConnectedDeviceIds();

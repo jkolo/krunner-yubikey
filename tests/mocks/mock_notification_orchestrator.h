@@ -24,7 +24,7 @@ class MockNotificationOrchestrator : public NotificationOrchestrator
 
 public:
     explicit MockNotificationOrchestrator(DBusNotificationManager *notificationManager,
-                                         const ConfigurationProvider *config,
+                                         const Shared::OathSettings *config,
                                          QObject *parent = nullptr)
         : NotificationOrchestrator(notificationManager, config, parent)
         , m_nextNotificationId(1)

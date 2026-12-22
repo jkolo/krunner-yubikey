@@ -13,6 +13,7 @@
 #include <QString>
 #include <QVariantList>
 
+#include <functional>
 #include <memory>
 
 #include "fakes/fake_kwin.h"
@@ -20,6 +21,7 @@
 #include "fakes/fake_wallet.h"
 #include "helpers/private_session.h"
 #include "mocks/virtual_yubikey.h"
+#include "oath_settings.h"
 
 namespace YubiKeyOath::Daemon {
 class OathDBusService;
@@ -71,6 +73,9 @@ protected:
     [[nodiscard]] bool isReady() const;
     /// @return How often something was written to the key
     [[nodiscard]] qsizetype writes() const;
+
+    /// Changes settings like the settings window does, and waits until the daemon knows them
+    static void changeSettings(const std::function<void(YubiKeyOath::Shared::OathSettings &)> &change);
 
     static QString credentialPath(const QString &name);
     static bool hasObject(const QString &credentialName);

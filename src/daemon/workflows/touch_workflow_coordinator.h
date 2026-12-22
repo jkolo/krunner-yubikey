@@ -12,11 +12,11 @@
 
 namespace YubiKeyOath {
 namespace Shared {
-class ConfigurationProvider;
+class OathSettings;
 }
 
 namespace Daemon {
-using Shared::ConfigurationProvider;
+using Shared::OathSettings;
 
 // Forward declarations
 class OathDeviceManager;
@@ -87,7 +87,7 @@ public:
      * @param actionCoordinator Action coordinator for unified action execution
      * @param touchHandler Touch handler for timeout management
      * @param notificationOrchestrator Notification orchestrator for UI feedback
-     * @param config Configuration provider for timeout settings
+     * @param config Settings, for timeout settings
      * @param parent Parent QObject for automatic cleanup
      *
      * @note Automatically connects to signals from all dependencies.
@@ -98,7 +98,7 @@ public:
                                       OathActionCoordinator *actionCoordinator,
                                       TouchHandler *touchHandler,
                                       NotificationOrchestrator *notificationOrchestrator,
-                                      const ConfigurationProvider *config,
+                                      const OathSettings *config,
                                       QObject *parent = nullptr);
 
     /**
@@ -174,7 +174,7 @@ private:
     OathActionCoordinator *m_actionCoordinator;
     TouchHandler *m_touchHandler;
     NotificationOrchestrator *m_notificationOrchestrator;
-    const ConfigurationProvider *m_config;
+    const OathSettings *m_config;
 
     OperationType m_pendingOperationType; // Operation type to execute after touch
     QString m_pendingDeviceId; // Device ID for pending touch operation

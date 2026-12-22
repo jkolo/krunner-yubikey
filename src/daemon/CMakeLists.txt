@@ -20,7 +20,6 @@ add_library(yubikey_oath_core STATIC
     actions/oath_action_coordinator.cpp
     cache/credential_cache_searcher.cpp
     clipboard/clipboard_manager.cpp
-    config/daemon_configuration.cpp
     dbus/credential_object_manager.cpp
     dbus/oath_credential_object.cpp
     dbus/oath_device_object.cpp

@@ -15,13 +15,13 @@
 
 namespace YubiKeyOath {
 namespace Shared {
-class ConfigurationProvider;
+class OathSettings;
 struct OathCredential;  // Forward declaration
 template<typename T> class Result;  // Forward declaration
 }
 
 namespace Daemon {
-using Shared::ConfigurationProvider;
+using Shared::OathSettings;
 using Shared::OathCredential;
 using Shared::Result;
 
@@ -78,7 +78,7 @@ public:
      * @param database Database for device information
      * @param actionCoordinator Action coordinator for unified action execution
      * @param notificationOrchestrator Notification orchestrator for UI feedback
-     * @param config Configuration provider for timeout settings
+     * @param config Settings, for timeout settings
      * @param parent Parent QObject for automatic cleanup
      *
      * @note Automatically connects to device authentication signals from service
@@ -87,7 +87,7 @@ public:
                                           OathDatabase *database,
                                           OathActionCoordinator *actionCoordinator,
                                           NotificationOrchestrator *notificationOrchestrator,
-                                          const ConfigurationProvider *config,
+                                          const OathSettings *config,
                                           QObject *parent = nullptr);
 
     /**
@@ -187,7 +187,7 @@ private:
     OathDatabase *m_database;
     OathActionCoordinator *m_actionCoordinator;
     NotificationOrchestrator *m_notificationOrchestrator;
-    const ConfigurationProvider *m_config;
+    const OathSettings *m_config;
 
     // Workflow state
     bool m_waitingForReconnect = false;

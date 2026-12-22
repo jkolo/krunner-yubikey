@@ -6,7 +6,7 @@
 #include "credential_cache_searcher.h"
 #include "../oath/oath_device_manager.h"
 #include "../storage/oath_database.h"
-#include "../config/daemon_configuration.h"
+#include "oath_settings.h"
 #include "../logging_categories.h"
 
 namespace YubiKeyOath {
@@ -14,7 +14,7 @@ namespace Daemon {
 
 CredentialCacheSearcher::CredentialCacheSearcher(OathDeviceManager *deviceManager,
                                                  OathDatabase *database,
-                                                 DaemonConfiguration *config)
+                                                 const Shared::OathSettings *config)
     : m_deviceManager(deviceManager)
     , m_database(database)
     , m_config(config)

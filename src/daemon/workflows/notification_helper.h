@@ -9,11 +9,11 @@
 
 namespace YubiKeyOath {
 namespace Shared {
-class ConfigurationProvider;
+class OathSettings;
 }
 
 namespace Daemon {
-using Shared::ConfigurationProvider;
+using Shared::OathSettings;
 
 /**
  * @brief Helper utilities for notification timing calculations
@@ -28,11 +28,11 @@ namespace NotificationHelper
 
 /**
  * @brief Tells how long a code stays in its notification and in the clipboard
- * @param config Configuration provider for notificationExtraTime
+ * @param config Settings, for notificationExtraTime
  * @param validUntil Unix time when the code expires, 0 if it does not
  * @return Seconds: the rest of the validity and the extra time, but at least 10 and at most 300
  */
-int calculateNotificationDuration(const ConfigurationProvider *config, qint64 validUntil);
+int calculateNotificationDuration(const OathSettings *config, qint64 validUntil);
 
 /**
  * @brief Progress information for countdown timers

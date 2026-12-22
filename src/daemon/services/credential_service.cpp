@@ -9,7 +9,7 @@
 #include "../oath/oath_device.h"
 #include "../oath/oath_protocol.h"
 #include "../storage/oath_database.h"
-#include "../../shared/config/configuration_provider.h"
+#include "oath_settings.h"
 #include "../logging_categories.h"
 #include "../ui/add_credential_dialog.h"
 #include "../notification/dbus_notification_manager.h"
@@ -46,7 +46,7 @@ DeviceLease acquireReadyDevice(OathDeviceManager &manager, const QString &device
 
 CredentialService::CredentialService(OathDeviceManager *deviceManager,
                                    OathDatabase *database,
-                                   Shared::ConfigurationProvider *config,
+                                   const Shared::OathSettings *config,
                                    QObject *parent)
     : QObject(parent)
     , m_deviceManager(deviceManager)

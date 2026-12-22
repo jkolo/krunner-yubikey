@@ -4,7 +4,7 @@
  */
 
 #include "notification_helper.h"
-#include "config/configuration_provider.h"
+#include "oath_settings.h"
 
 #include <algorithm>
 
@@ -14,7 +14,7 @@ using namespace YubiKeyOath::Shared;
 
 namespace NotificationHelper {
 
-int calculateNotificationDuration(const ConfigurationProvider *config, qint64 validUntil)
+int calculateNotificationDuration(const OathSettings *config, qint64 validUntil)
 {
     // Long enough to use the code, short enough to not leave it there.
     // Without a lower limit it could be 0, which means "forever" to the ClipboardManager.

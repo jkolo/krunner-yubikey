@@ -7,7 +7,7 @@
 #include "../actions/oath_action_coordinator.h"
 #include "../services/oath_service.h"
 #include "notification_orchestrator.h"
-#include "config/configuration_provider.h"
+#include "oath_settings.h"
 #include "../logging_categories.h"
 #include "../storage/oath_database.h"
 #include "utils/device_name_formatter.h"
@@ -25,7 +25,7 @@ ReconnectWorkflowCoordinator::ReconnectWorkflowCoordinator(OathService *service,
                                                            OathDatabase *database,
                                                            OathActionCoordinator *actionCoordinator,
                                                            NotificationOrchestrator *notificationOrchestrator,
-                                                           const ConfigurationProvider *config,
+                                                           const OathSettings *config,
                                                            QObject *parent)
     : QObject(parent)
     , m_service(service)

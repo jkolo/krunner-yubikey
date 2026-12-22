@@ -11,13 +11,13 @@
 
 namespace YubiKeyOath {
 namespace Shared {
-class ConfigurationProvider;
+class OathSettings;
 class OathManagerProxy;
 class OathCredentialProxy;
 }
 
 namespace Runner {
-using Shared::ConfigurationProvider;
+using Shared::OathSettings;
 using Shared::OathManagerProxy;
 using Shared::OathCredentialProxy;
 using Shared::CredentialInfo;
@@ -41,7 +41,7 @@ using Shared::DeviceInfo;
  * - Partial match: 0.5-0.6
  *
  * @par Display Format
- * Respects ConfigurationProvider settings for credential display format.
+ * Respects the settings for credential display format.
  *
  * @par Usage Example
  * @code
@@ -73,11 +73,11 @@ public:
      * @brief Constructs match builder
      *
      * @param runner Parent KRunner for match creation (required by KRunner API)
-     * @param config Configuration provider for display format settings
+     * @param config Settings, for display format settings
      * @param actions Available actions (copy/type) to attach to matches
      */
     explicit MatchBuilder(KRunner::AbstractRunner *runner,
-                         const ConfigurationProvider *config,
+                         const OathSettings *config,
                          const KRunner::Actions &actions);
 
     /**
@@ -134,7 +134,7 @@ protected:
 private:
 
     KRunner::AbstractRunner *m_runner;
-    const ConfigurationProvider *m_config;
+    const OathSettings *m_config;
     const KRunner::Actions &m_actions;
 };
 

@@ -82,8 +82,8 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A32 | Blokujące wywołania D-Bus w wątku okien | `shared/dbus/oath_*_proxy.cpp` | średnia | czytanie | 5, 6 | otwarte |
 | A33 | „Zapomnij” działa bez pytania i usuwa z listy także wtedy, gdy się nie uda | `config/oath_config.cpp:53`, `config/oath_device_list_model.cpp:286` | średnia | czytanie | 6 | otwarte |
 | A34 | Lista kluczy w ustawieniach nie działa z klawiatury ani z czytnikiem ekranu | `config/device_delegate.cpp`, `device_card_painter.cpp`, `device_card_layout.cpp` | średnia | czytanie | 6 | otwarte |
-| A35 | Różne wartości domyślne w trzech miejscach | `shared/config/yubikey_oath.kcfg:42`, `daemon/config/daemon_configuration.cpp:77,92,102`, `krunner/config/krunner_configuration.cpp:101,106` | średnia | czytanie | 2 | otwarte |
-| A36 | Zmiana ustawień niezauważona, jeśli plik nie istniał przy starcie | obie klasy konfiguracji (`QFileSystemWatcher`) | średnia | czytanie | 2 | otwarte |
+| A35 | Różne wartości domyślne w trzech miejscach | `shared/config/yubikey_oath.kcfg:42`, `daemon/config/daemon_configuration.cpp:77,92,102`, `krunner/config/krunner_configuration.cpp:101,106` | średnia | czytanie | 2 | naprawione: jeden opis ustawień `shared/config/oath_settings.kcfg` (`test_settings`). Użytkownik różnic nie widział: dotyczyły tylko wartości, z których dany program nie korzystał |
+| A36 | Zmiana ustawień niezauważona, jeśli plik nie istniał przy starcie | obie klasy konfiguracji (`QFileSystemWatcher`) | średnia | czytanie | 2 | naprawione: `test_oath_dbus_service` (`testCopiesCodeWhenKeyComesBack`), `test_settings` (`testFollowsFile`) |
 | A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 4 (token), 7 | otwarte |
 | A38 | Klucz widoczny w dwóch czytnikach rozłącza się po wyjęciu z drugiego | `daemon/oath/oath_device_manager.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
 | A39 | Klucz włożony do 500 ms po „Zapomnij” zostaje niewidoczny; hasło zapomnianego klucza może zostać | `device_lifecycle_service.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
@@ -126,7 +126,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | B07 | Komendy do karty składane bajt po bajcie, 5–6 ręcznych pętli TLV | `oath_protocol.cpp`, `management_protocol.cpp`, `nitrokey_secrets_oath_protocol.cpp` | 3 | otwarte |
 | B08 | Warstwa protokołu zwraca przetłumaczone teksty zamiast rodzajów błędów | `yk_oath_session.cpp`, `nitrokey_oath_session.cpp` | 3 | otwarte |
 | B09 | 885 linii obsługi dwóch tabel, ręczna migracja bez numeru wersji schematu | `daemon/storage/oath_database.cpp` | 7 | otwarte |
-| B10 | Dwie prawie identyczne klasy konfiguracji i nieużywany opis `.kcfg` | `daemon/config/`, `krunner/config/`, `shared/config/` | 2 | otwarte |
+| B10 | Dwie prawie identyczne klasy konfiguracji i nieużywany opis `.kcfg` | `daemon/config/`, `krunner/config/`, `shared/config/` | 2 | zrobione: `LiveSettings` zamiast obu klas i ich interfejsu, także w testach; interfejs `ConfigurationProvider` zniknął od razu, bo klasa z KConfig ma te same metody |
 | B11 | 2,5 tys. linii ręcznych proxy D-Bus zamiast generowanych interfejsów; 15 połączeń przez `SLOT()` | `shared/dbus/` | 6 | otwarte |
 | B12 | Własne okna haseł (ok. 700 linii) zamiast gotowych z KDE | `shared/ui/` | 5, 6 | otwarte |
 | B13 | Część wspólna korzysta z nagłówków daemona | `shared/dbus/oath_manager_proxy.cpp:7`, `shared/utils/device_name_formatter.cpp` | 2, 6 | w części: `device_name_formatter` jest w daemonie (etap 2), `oath_manager_proxy.cpp` zniknie w etapie 6 razem ze swoim nagłówkiem daemona |
@@ -163,7 +163,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | D02 | `KModifierKeyInfo` (stan klawiszy z KWin) | czytanie `/dev/input` i odpytywanie co 30 ms | 4 | otwarte |
 | D03 | Portal z symbolami klawiszy (keysym), asynchronicznie przez QtDBus | tabelę układu amerykańskiego, libportal i zagnieżdżone pętle | 4 | otwarte |
 | D04 | `KNotification` | własnego klienta powiadomień | 4 | otwarte |
-| D05 | KConfigXT; `KConfig::sync()` jest przestarzałe od 6.33 (`config/oath_config.cpp:167`) | dwie klasy konfiguracji | 2 | otwarte |
+| D05 | KConfigXT; `KConfig::sync()` jest przestarzałe od 6.33 (`config/oath_config.cpp:167`) | dwie klasy konfiguracji | 2 | zrobione: `OathSettings` z `oath_settings.kcfg`; okno ustawień przez `KCModule::addConfig()` (`test_kcm`) |
 | D06 | Moduł ustawień na `KQuickManagedConfigModule` | ręczne wczytywanie, zapis i rysowanie listy | 6 | otwarte |
 | D07 | `QT_ENABLE_STRICT_MODE_UP_TO`, wyłączanie przestarzałego API przez ECM | ręczne pilnowanie starego API | 2, zakończenie | otwarte |
 | D08 | `std::expected`, inicjalizatory nazwane, `<=>` | `Result<T>`, `FormatOptionsBuilder`, `Version` | 3, 5 | otwarte |

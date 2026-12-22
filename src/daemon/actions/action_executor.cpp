@@ -10,7 +10,7 @@
 #include "../workflows/notification_helper.h"
 #include "../workflows/notification_orchestrator.h"
 #include "../logging_categories.h"
-#include "config/configuration_provider.h"
+#include "oath_settings.h"
 
 #include <KLocalizedString>
 #include <QDebug>
@@ -22,7 +22,7 @@ using namespace YubiKeyOath::Shared;
 
 ActionExecutor::ActionExecutor(TextInputProvider *textInput,
                                ClipboardManager *clipboardManager,
-                               const ConfigurationProvider *config,
+                               const OathSettings *config,
                                NotificationOrchestrator *notificationOrchestrator,
                                QObject *parent)
     : QObject(parent)

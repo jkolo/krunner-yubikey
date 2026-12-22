@@ -10,7 +10,7 @@
 #include "mocks/mock_oath_device_manager.h"
 #include "mocks/mock_oath_device.h"
 #include "mocks/mock_oath_database.h"
-#include "mocks/mock_daemon_configuration.h"
+#include "shared/config/live_settings.h"
 #include "fixtures/test_credential_fixture.h"
 #include "fixtures/test_device_fixture.h"
 
@@ -27,7 +27,6 @@ using namespace YubiKeyOath::Shared;
  * - MockOathDeviceManager - Device factory with addDevice() injection
  * - MockOathDevice - Mock device with credentials management
  * - MockOathDatabase - In-memory credential/device storage
- * - MockDaemonConfiguration - Configuration provider with cache settings
  * - TestCredentialFixture - Factory for creating credential objects
  * - TestDeviceFixture - Factory for creating device records
  *
@@ -62,7 +61,7 @@ private Q_SLOTS:
     {
         // Create fresh mocks for each test
         m_database = new MockOathDatabase(this);
-        m_config = new MockDaemonConfiguration(this);
+        m_config = new LiveSettings(this);
         m_deviceManager = new MockOathDeviceManager(this);
 
         m_service = new CredentialService(m_deviceManager, m_database, m_config, this);
@@ -483,7 +482,7 @@ private Q_SLOTS:
         qDebug() << "========================================";
         qDebug() << "";
         qDebug() << "✓ All test cases implemented and passing";
-        qDebug() << "✓ Mock infrastructure: MockOathDeviceManager, MockOathDatabase, MockDaemonConfiguration";
+        qDebug() << "✓ Mock infrastructure: MockOathDeviceManager, MockOathDatabase";
         qDebug() << "✓ Test coverage: CRUD operations, caching, validation";
         qDebug() << "";
         qDebug() << "Test cases executed:";
@@ -509,7 +508,7 @@ private:
     CredentialService *m_service = nullptr;
     MockOathDeviceManager *m_deviceManager = nullptr;
     MockOathDatabase *m_database = nullptr;
-    MockDaemonConfiguration *m_config = nullptr;
+    LiveSettings *m_config = nullptr;
 };
 
 QTEST_GUILESS_MAIN(TestCredentialService)

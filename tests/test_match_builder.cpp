@@ -9,7 +9,7 @@
 #include "helpers/log_capture.h"
 #include "helpers/private_session.h"
 #include "krunner/matching/match_builder.h"
-#include "mocks/mock_configuration_provider.h"
+#include "shared/config/live_settings.h"
 #include "shared/dbus/oath_credential_proxy.h"
 #include "shared/dbus/oath_manager_proxy.h"
 #include "shared/types/oath_credential.h"
@@ -109,7 +109,7 @@ private Q_SLOTS:
 private:
     PrivateSession m_session;
     MinimalRunner *m_runner = nullptr;
-    MockConfigurationProvider *m_config = nullptr;
+    LiveSettings *m_config = nullptr;
     TestableMatchBuilder *m_builder = nullptr;
     KRunner::Actions m_actions; // Empty actions for testing
 };
@@ -118,7 +118,7 @@ void TestMatchBuilder::initTestCase()
 {
     QVERIFY(m_session.start());
     m_runner = new MinimalRunner(this);
-    m_config = new MockConfigurationProvider(this);
+    m_config = new LiveSettings(this);
     m_builder = new TestableMatchBuilder(m_runner, m_config, m_actions);
 }
 

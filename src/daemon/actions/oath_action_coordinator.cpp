@@ -16,7 +16,7 @@
 #include "../cache/credential_cache_searcher.h"
 #include "../oath/oath_device_manager.h"
 #include "../storage/oath_database.h"
-#include "../config/daemon_configuration.h"
+#include "oath_settings.h"
 #include "../logging_categories.h"
 #include "formatting/credential_formatter.h"
 #include "utils/credential_finder.h"
@@ -55,7 +55,7 @@ OathActionCoordinator::OathActionCoordinator(OathService *service,
                                          OathDeviceManager *deviceManager,
                                          OathDatabase *database,
                                          SecretStorage *secretStorage,
-                                         DaemonConfiguration *config,
+                                         const Shared::OathSettings *config,
                                          QObject *parent)
     : QObject(parent)
     , m_service(service)

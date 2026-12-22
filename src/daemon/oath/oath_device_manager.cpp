@@ -8,7 +8,7 @@
 #include "../pcsc/card_connection.h"
 #include "../pcsc/card_transaction.h"
 #include "../../shared/types/device_brand.h"
-#include "../../shared/config/configuration_provider.h"
+#include "oath_settings.h"
 
 #include <QDebug>
 #include <QMetaObject>
@@ -89,11 +89,9 @@ OathDeviceManager::~OathDeviceManager()
     cleanup();
 }
 
-void OathDeviceManager::setConfiguration(Shared::ConfigurationProvider *config)
+void OathDeviceManager::setConfiguration(const Shared::OathSettings *config)
 {
     m_config = config;
-    qCDebug(OathDeviceManagerLog) << "Configuration provider set, pcscRateLimitMs:"
-                                     << (m_config ? m_config->pcscRateLimitMs() : -1);
 }
 
 void OathDeviceManager::startMonitoring()

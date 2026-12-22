@@ -18,11 +18,13 @@
 
 // Forward declarations
 namespace YubiKeyOath {
+namespace Shared {
+    class LiveSettings;
+}
 namespace Daemon {
     class OathDeviceManager;
     class OathDatabase;
     class SecretStorage;
-    class DaemonConfiguration;
     class OathActionCoordinator;
     class OathDevice;
     class PasswordService;
@@ -303,9 +305,10 @@ Q_SIGNALS:
 private Q_SLOTS:
     void onCredentialCacheFetched(const QString &deviceId,
                                  const QList<OathCredential> &credentials);
-    void onConfigurationChanged();
 
 private:
+    void clearCredentialsCacheIfDisabled();
+    void applyRateLimit();
 
     /**
      * @brief Checks authentication state based on credentials and password
@@ -370,7 +373,7 @@ private:
     std::unique_ptr<OathDeviceManager> m_deviceManager;
     std::unique_ptr<OathDatabase> m_database;
     std::unique_ptr<SecretStorage> m_secretStorage;
-    std::unique_ptr<DaemonConfiguration> m_config;
+    std::unique_ptr<Shared::LiveSettings> m_config;
     std::unique_ptr<OathActionCoordinator> m_actionCoordinator;
     std::unique_ptr<PasswordService> m_passwordService;
     std::unique_ptr<DeviceLifecycleService> m_deviceLifecycleService;

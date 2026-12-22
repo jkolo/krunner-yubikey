@@ -14,6 +14,10 @@
 #include "../../shared/types/yubikey_model.h"  // Required for YubiKeyModel type
 
 namespace YubiKeyOath {
+namespace Shared {
+class OathSettings;
+}
+
 namespace Daemon {
 
 // Forward declarations
@@ -22,7 +26,6 @@ class ClipboardManager;
 class TextInputProvider;
 class DBusNotificationManager;
 class NotificationOrchestrator;
-class DaemonConfiguration;
 class OathDeviceManager;
 class OathDatabase;
 class SecretStorage;
@@ -60,7 +63,7 @@ public:
                                      OathDeviceManager *deviceManager,
                                      OathDatabase *database,
                                      SecretStorage *secretStorage,
-                                     DaemonConfiguration *config,
+                                     const Shared::OathSettings *config,
                                      QObject *parent = nullptr);
 
     ~OathActionCoordinator() override;
@@ -199,7 +202,7 @@ private:
     OathDeviceManager *m_deviceManager;  // Not owned - passed to TouchWorkflow and CacheSearcher
     OathDatabase *m_database;
     SecretStorage *m_secretStorage;
-    DaemonConfiguration *m_config;
+    const Shared::OathSettings *m_config;
 
     std::unique_ptr<ClipboardManager> m_clipboardManager;
     std::unique_ptr<TextInputProvider> m_textInput;

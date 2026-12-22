@@ -4,7 +4,7 @@
  */
 
 #include "match_builder.h"
-#include "../config/configuration_provider.h"
+#include "oath_settings.h"
 #include "formatting/credential_formatter.h"
 #include "dbus/oath_manager_proxy.h"
 #include "dbus/oath_credential_proxy.h"
@@ -22,7 +22,7 @@ namespace Runner {
 using namespace YubiKeyOath::Shared;
 
 MatchBuilder::MatchBuilder(KRunner::AbstractRunner *runner,
-                          const ConfigurationProvider *config,
+                          const OathSettings *config,
                           const KRunner::Actions &actions)
     : m_runner(runner)
     , m_config(config)

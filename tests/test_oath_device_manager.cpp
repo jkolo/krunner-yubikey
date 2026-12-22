@@ -20,7 +20,7 @@
 #include "daemon/oath/oath_device_manager.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/password_service.h"
-#include "mocks/mock_daemon_configuration.h"
+#include "shared/config/live_settings.h"
 #include "mocks/mock_oath_database.h"
 #include "mocks/mock_secret_storage.h"
 #include "mocks/virtual_nitrokey.h"
@@ -383,7 +383,7 @@ private Q_SLOTS:
         connectKey();
         QCOMPARE(fetchedCredentials(), QStringList(NAME));
         MockOathDatabase database;
-        MockDaemonConfiguration config;
+        LiveSettings config;
         MockSecretStorage storage;
         CredentialService credentials(m_manager.get(), &database, &config);
         PasswordService passwords(m_manager.get(), &database, &storage);

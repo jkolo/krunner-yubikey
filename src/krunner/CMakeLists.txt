@@ -6,7 +6,6 @@ add_library(krunner_yubikey MODULE
     ../shared/ui/password_dialog.cpp
     ../shared/ui/password_dialog_helper.cpp
     actions/action_manager.cpp
-    config/krunner_configuration.cpp
     logging_categories.cpp
     matching/match_builder.cpp
     oathrunner.cpp
@@ -19,5 +18,4 @@ target_link_libraries(krunner_yubikey PRIVATE
 )
 
 install(TARGETS krunner_yubikey DESTINATION ${KDE_INSTALL_QTPLUGINDIR}/kf6/krunner)
-install(FILES ../shared/config/yubikey_oath.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR})
 install(FILES krunner_yubikey.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})

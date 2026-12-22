@@ -11,11 +11,11 @@
 
 namespace YubiKeyOath {
 namespace Shared {
-class ConfigurationProvider;
+class OathSettings;
 }
 
 namespace Daemon {
-using Shared::ConfigurationProvider;
+using Shared::OathSettings;
 
 // Forward declarations
 class TextInputProvider;
@@ -83,13 +83,13 @@ public:
      *
      * @param textInput Text input provider for typing (Portal/Wayland/X11)
      * @param clipboardManager Clipboard manager for copy operations
-     * @param config Configuration provider for notification preferences
+     * @param config Settings, for notification preferences
      * @param notificationOrchestrator Notification orchestrator for modifier key warnings
      * @param parent Parent QObject for automatic cleanup
      */
     explicit ActionExecutor(TextInputProvider *textInput,
                            ClipboardManager *clipboardManager,
-                           const ConfigurationProvider *config,
+                           const OathSettings *config,
                            NotificationOrchestrator *notificationOrchestrator,
                            QObject *parent = nullptr);
 
@@ -158,7 +158,7 @@ private:
 
     TextInputProvider *m_textInput;
     ClipboardManager *m_clipboardManager;
-    const ConfigurationProvider *m_config;
+    const OathSettings *m_config;
     NotificationOrchestrator *m_notificationOrchestrator;
 };
 

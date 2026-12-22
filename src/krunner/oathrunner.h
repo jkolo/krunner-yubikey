@@ -25,7 +25,7 @@ class OathDeviceProxy;
 }
 
 // Local includes - runner components
-#include "config/krunner_configuration.h"
+#include "config/live_settings.h"
 #include "actions/action_manager.h"
 #include "matching/match_builder.h"
 
@@ -42,8 +42,6 @@ class PasswordDialog;
  * - Single Responsibility: Only handles KRunner framework integration
  * - Open/Closed: Easy to extend with new components
  * - Liskov Substitution: All components implement clear interfaces
- * - Interface Segregation: ConfigurationProvider interface
- * - Dependency Inversion: Depends on abstractions (ConfigurationProvider)
  */
 class OathRunner : public KRunner::AbstractRunner
 {
@@ -88,7 +86,7 @@ private:
     Shared::OathManagerProxy *m_manager; // Singleton - not owned
 
     // Runner components - thin client for match building
-    std::unique_ptr<KRunnerConfiguration> m_config;
+    std::unique_ptr<Shared::LiveSettings> m_config;
     std::unique_ptr<ActionManager> m_actionManager;
     std::unique_ptr<MatchBuilder> m_matchBuilder;
 

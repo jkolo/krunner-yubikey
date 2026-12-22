@@ -20,11 +20,11 @@ class KNotification;
 
 namespace YubiKeyOath {
 namespace Shared {
-class ConfigurationProvider;
+class OathSettings;
 }
 
 namespace Daemon {
-using Shared::ConfigurationProvider;
+using Shared::OathSettings;
 
 class DBusNotificationManager;
 
@@ -50,7 +50,6 @@ struct TimedNotificationState {
  * @brief Orchestrates all notification display and updates
  *
  * Single Responsibility: Manage all types of notifications (code, touch, typing, errors)
- * Dependency Inversion: Depends on ConfigurationProvider interface
  *
  * @par Notification Types
  * - Code notifications: Show copied code with countdown timer and progress bar
@@ -92,11 +91,11 @@ public:
      * @brief Constructs notification orchestrator
      *
      * @param notificationManager D-Bus notification manager for direct communication
-     * @param config Configuration provider for notification settings
+     * @param config Settings, for notification settings
      * @param parent Parent QObject for automatic cleanup
      */
     explicit NotificationOrchestrator(DBusNotificationManager *notificationManager,
-                                      const ConfigurationProvider *config,
+                                      const OathSettings *config,
                                       QObject *parent = nullptr);
     ~NotificationOrchestrator() override;
 
@@ -284,7 +283,7 @@ private:
     void closeTimedNotification(TimedNotificationState &state);
 
     DBusNotificationManager *m_notificationManager;
-    const ConfigurationProvider *m_config;
+    const OathSettings *m_config;
 
     // Code notification state
     TimedNotificationState m_code;    ///< urgency=Critical

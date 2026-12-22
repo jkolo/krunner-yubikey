@@ -7,12 +7,12 @@
 #include "mocks/mock_oath_action_coordinator.h"
 #include "mocks/mock_notification_orchestrator.h"
 #include "mocks/mock_dbus_notification_manager.h"
-#include "mocks/mock_configuration_provider.h"
+#include "shared/config/live_settings.h"
 #include <QTest>
 #include <QSignalSpy>
 
 using namespace YubiKeyOath::Daemon;
-using YubiKeyOath::Shared::MockConfigurationProvider;
+using YubiKeyOath::Shared::LiveSettings;
 
 /**
  * @brief Unit tests for Touch Workflow Components
@@ -49,7 +49,7 @@ private:
     MockTouchHandler *m_touchHandler = nullptr;
     MockDBusNotificationManager *m_dbusNotif = nullptr;
     MockNotificationOrchestrator *m_notificationOrch = nullptr;
-    MockConfigurationProvider *m_config = nullptr;
+    LiveSettings *m_config = nullptr;
 };
 
 void TestTouchWorkflowCoordinator::initTestCase()
@@ -63,7 +63,7 @@ void TestTouchWorkflowCoordinator::init()
     m_actionCoordinator = new MockOathActionCoordinator(this);
     m_touchHandler = new MockTouchHandler(this);
     m_dbusNotif = new MockDBusNotificationManager(this);
-    m_config = new MockConfigurationProvider(this);
+    m_config = new LiveSettings(this);
     m_notificationOrch = new MockNotificationOrchestrator(m_dbusNotif, m_config, this);
 
     // Set touch timeout to 15 seconds (default)

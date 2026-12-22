@@ -8,6 +8,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QList>
+#include <optional>
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
 #include "shared/utils/version.h"
@@ -225,6 +226,13 @@ public:
      * additional methods like parseCredentialListV1() for extended formats.
      */
     static QList<OathCredential> parseCredentialList(const QByteArray &response);
+
+    /**
+     * @brief Parses one entry of a LIST response
+     * @param entry Type (upper four bits) and algorithm (lower four bits), followed by the name
+     * @return The credential, or nothing for an entry that gives no codes, such as a password saved on a Nitrokey
+     */
+    static std::optional<OathCredential> parseListEntry(const QByteArray &entry);
 
     /**
      * @brief Parses CALCULATE response to extract TOTP/HOTP code

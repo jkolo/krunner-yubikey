@@ -449,37 +449,8 @@ QList<OathCredential> OathProtocol::parseCredentialList(const QByteArray &respon
 }
 
         if (tag == TAG_NAME_LIST) { // TAG_NAME_LIST = 0x72
-            QByteArray nameData = data.mid(i, length);
-
-            // Parse name data: first byte is algorithm + type
-            if (nameData.length() >= 2) {
-                quint8 const nameAlgo = nameData[0];
-                QByteArray const nameBytes = nameData.mid(1);
-                QString const name = QString::fromUtf8(nameBytes);
-
-                OathCredential cred;
-                cred.originalName = name;
-
-                // Extract type from lower 4 bits of nameAlgo
-                quint8 const oathType = nameAlgo & 0x0F;
-                cred.type = static_cast<OathType>(oathType);
-                cred.isTotp = (cred.type == OathType::TOTP);
-
-                // Extract algorithm from upper 4 bits of nameAlgo
-                quint8 const algorithmBits = (nameAlgo >> 4) & 0x0F;
-                cred.algorithm = static_cast<OathAlgorithm>(algorithmBits);
-
-                // Parse credential ID to extract period, issuer, and account
-                int period = 30;
-                QString issuer;
-                QString account;
-                parseCredentialId(name, cred.isTotp, period, issuer, account);
-
-                cred.period = period;
-                cred.issuer = issuer;
-                cred.account = account;
-
-                credentials.append(cred);
+            if (const std::optional<OathCredential> credential = parseListEntry(data.mid(i, length))) {
+                credentials.append(*credential);
             }
         }
 
@@ -487,6 +458,26 @@ QList<OathCredential> OathProtocol::parseCredentialList(const QByteArray &respon
     }
 
     return credentials;
+}
+
+std::optional<OathCredential> OathProtocol::parseListEntry(const QByteArray &entry)
+{
+    if (entry.size() < 2) {
+        return std::nullopt;
+    }
+    const quint8 typeAndAlgorithm = entry.front();
+    const auto type = static_cast<OathType>(typeAndAlgorithm >> 4);
+    if (type != OathType::HOTP && type != OathType::TOTP) {
+        return std::nullopt;
+    }
+
+    OathCredential credential;
+    credential.originalName = QString::fromUtf8(entry.sliced(1));
+    credential.type = type;
+    credential.isTotp = type == OathType::TOTP;
+    credential.algorithm = static_cast<OathAlgorithm>(typeAndAlgorithm & 0x0F);
+    parseCredentialId(credential.originalName, credential.isTotp, credential.period, credential.issuer, credential.account);
+    return credential;
 }
 
 // parseCode() moved to brand-specific classes (YKOathProtocol, NitrokeySecretsOathProtocol)

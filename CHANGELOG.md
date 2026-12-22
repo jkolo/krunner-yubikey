@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No accounts shown for a Nitrokey that holds about ten or more** — the daemon asked for the second part of
   a long list with a command that only YubiKeys know.
 - **Saved passwords on a Nitrokey shown as accounts**, although they never give a code.
+- **Accounts on a Nitrokey with firmware older than 1.5** lost the last letter of their names. So they gave no
+  codes, and adding an account silently overwrote one that already had the same name.
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.

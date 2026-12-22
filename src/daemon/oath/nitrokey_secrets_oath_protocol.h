@@ -123,6 +123,9 @@ public:
      *
      * Response includes properties byte at end of each credential:
      * 72 [len] [type+algo] [label...] [properties]
+     *
+     * Known since version 4.11.0 of the application, which is part of firmware 1.5. Older ones ignore the data
+     * and answer without properties.
      */
     static QByteArray createListCommandV1();
 

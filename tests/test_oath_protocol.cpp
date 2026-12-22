@@ -348,39 +348,29 @@ void TestOathProtocol::testParseSelectResponse()
 
 void TestOathProtocol::testParseCredentialList()
 {
-    // Create LIST response with two credentials
-    QByteArray response;
+    // Tag 72, length, type (upper four bits) and algorithm (lower four bits), name
+    const QByteArray response = QByteArray::fromHex("7211" "21") + "Google:user@test"  // TOTP, SHA-1
+        + QByteArray::fromHex("7207" "12") + "GitHub"                                  // HOTP, SHA-256
+        + QByteArray::fromHex("7209" "41") + "HMAC key"                                // gives no codes
+        + QByteArray::fromHex("9000");
 
-    // Credential 1: TAG_NAME_LIST (0x72) + length + algo byte + name
-    response.append((char)0x72);
-    response.append((char)0x11); // Length: 1 (algo) + 16 (name)
-    response.append((char)0x22); // Algo: TOTP (0x02 in lower nibble)
-    response.append("Google:user@test", 16); // 16 bytes (not null-terminated)
-
-    // Credential 2
-    response.append((char)0x72);
-    response.append((char)0x07); // Length: 1 + 6
-    response.append((char)0x12); // Algo: HOTP (0x01 in lower nibble = HOTP, 0x02 = TOTP)
-    response.append("GitHub", 6); // 6 bytes (not including colon to avoid parsing issue)
-
-    // Status word
-    response.append((char)0x90);
-    response.append((char)0x00);
-
-    QList<OathCredential> credentials = OathProtocol::parseCredentialList(response);
+    const QList<OathCredential> credentials = OathProtocol::parseCredentialList(response);
 
     QCOMPARE(credentials.size(), 2);
 
-    // Check first credential
     QCOMPARE(credentials[0].originalName, QString("Google:user@test"));
     QCOMPARE(credentials[0].issuer, QString("Google"));
     QCOMPARE(credentials[0].account, QString("user@test"));
-    QVERIFY(credentials[0].isTotp); // Algo 0x22 has TOTP (0x02) in lower nibble
+    QCOMPARE(credentials[0].type, OathType::TOTP);
+    QCOMPARE(credentials[0].algorithm, OathAlgorithm::SHA1);
+    QVERIFY(credentials[0].isTotp);
 
-    // Check second credential (no account - entire name becomes account, issuer empty)
     QCOMPARE(credentials[1].originalName, QString("GitHub"));
     QCOMPARE(credentials[1].issuer, QString("")); // No colon, so no issuer
     QCOMPARE(credentials[1].account, QString("GitHub")); // Entire name is account
+    QCOMPARE(credentials[1].type, OathType::HOTP);
+    QCOMPARE(credentials[1].algorithm, OathAlgorithm::SHA256);
+    QVERIFY(!credentials[1].isTotp);
 }
 
 void TestOathProtocol::testParseCode()

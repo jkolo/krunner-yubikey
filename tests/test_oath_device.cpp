@@ -99,24 +99,29 @@ private Q_SLOTS:
     void initTestCase_data()
     {
         QTest::addColumn<bool>("nitrokey");
+        QTest::addColumn<Version>("version");  // of the OATH application
         QTest::addColumn<QString>("password");
-        QTest::newRow("YubiKey") << false << QString();
-        QTest::newRow("YubiKey with password") << false << QStringLiteral("too long to fit into the string object");
-        QTest::newRow("Nitrokey") << true << QString();  // knows no passwords
+        QTest::newRow("YubiKey") << false << Version(5, 4, 3) << QString();
+        QTest::newRow("YubiKey with password") << false << Version(5, 4, 3)
+                                               << QStringLiteral("too long to fit into the string object");
+        // Nitrokeys know no passwords
+        QTest::newRow("Nitrokey") << true << Version(4, 13, 0) << QString();
+        QTest::newRow("Nitrokey with firmware 1.4") << true << Version(4, 10, 0) << QString();
     }
 
     void init()
     {
         QFETCH_GLOBAL(const bool, nitrokey);
+        QFETCH_GLOBAL(const Version, version);
         QFETCH_GLOBAL(const QString, password);
         afterList = {};
         waitingForCard = false;
         if (nitrokey) {
-            key = std::make_unique<VirtualNitrokey>(DEVICE_ID);
+            key = std::make_unique<VirtualNitrokey>(DEVICE_ID, version);
             m_device = std::make_unique<NitrokeyOathDevice>(DEVICE_ID, QStringLiteral("Virtual reader"), 1,
                                                             SCARD_PROTOCOL_T1, QByteArray(), false, 0);
         } else {
-            auto yubiKey = std::make_unique<VirtualYubiKey>(DEVICE_ID);
+            auto yubiKey = std::make_unique<VirtualYubiKey>(DEVICE_ID, version);
             yubiKey->setPassword(password);
             key = std::move(yubiKey);
             m_device = std::make_unique<YubiKeyOathDevice>(DEVICE_ID, QStringLiteral("Virtual reader"), 1,
@@ -167,9 +172,11 @@ private Q_SLOTS:
     void testOverwritesUnlessToldOtherwise()
     {
         QFETCH_GLOBAL(const bool, nitrokey);
+        QFETCH_GLOBAL(const Version, version);
+        const bool refuses = nitrokey && version >= Version(4, 13, 0);
         putExistingCredentialOnKey();
 
-        QCOMPARE(m_device->addCredential(credential()).isSuccess(), !nitrokey);  // newer Nitrokeys refuse to
+        QCOMPARE(m_device->addCredential(credential()).isSuccess(), !refuses);
 
         QCOMPARE(writes(), 1);
     }

@@ -12,30 +12,14 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 /**
- * @brief Nitrokey-specific OATH session implementation
+ * @brief OATH session with a Nitrokey 3
  *
- * This class extends YkOathSession with Nitrokey-specific protocol variations:
- * - CALCULATE_ALL (0xA4) may not be supported (feature-gated in firmware)
- * - Automatic fallback to LIST + multiple CALCULATE when 0x6d00 returned
- * - Touch required status word: 0x6982 (instead of 0x6985)
- * - Serial number available in SELECT response via TAG_SERIAL_NUMBER (0x8F)
+ * Differences from a YubiKey:
+ * - It has no CALCULATE ALL.
+ * - It answers 0x6982 instead of 0x6985 if nobody touched it in time.
+ * - It tells its serial number in the answer to SELECT, and has no Management application.
  *
- * Protocol differences from YubiKey:
- * 1. CALCULATE_ALL: May return 0x6D00 (INS_NOT_SUPPORTED) on some firmware versions
- *    → Fallback: LIST (0xA1) + multiple CALCULATE (0xA2) commands
- * 2. Touch requirement: Returns 0x6982 (SecurityStatusNotSatisfied) instead of 0x6985
- * 3. LIST command: Works reliably (no spurious touch errors like on YubiKey)
- * 4. Management interface: Not supported (0x6A82)
- *
- * Inherits all other behavior from YkOathSession:
- * - PC/SC I/O operations
- * - PBKDF2 key derivation
- * - HMAC authentication
- * - Session management
- *
- * Thread Safety:
- * - NOT thread-safe - caller must serialize access with mutex
- * - All PC/SC operations are synchronous blocking calls
+ * NOT thread-safe, like YkOathSession.
  */
 class NitrokeyOathSession : public YkOathSession
 {
@@ -62,20 +46,10 @@ public:
      */
     ~NitrokeyOathSession() override;
 
-    // IOathSession interface overrides (Nitrokey-specific behavior)
     /**
-     * @brief Calculates TOTP codes for all credentials (Nitrokey-specific)
-     * @return Result with list of credentials with codes or error
+     * @brief Lists the credentials without calculating any codes
      *
-     * Nitrokey-specific behavior:
-     * 1. Attempts CALCULATE_ALL (0xA4) command first
-     * 2. If 0x6D00 (INS_NOT_SUPPORTED) returned, falls back to:
-     *    - LIST (0xA1) to enumerate credentials
-     *    - Multiple CALCULATE (0xA2) commands for each credential
-     * 3. Returns aggregated results
-     *
-     * This fallback strategy handles Nitrokey 3 firmware versions where
-     * CALCULATE_ALL is feature-gated and may not be available.
+     * Without CALCULATE ALL, every code takes a command of its own, and some of them a touch.
      */
     Result<QList<OathCredential>> calculateAll() override;
 };

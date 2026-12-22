@@ -171,43 +171,12 @@ QList<OathCredential> NitrokeySecretsOathProtocol::parseCredentialListV1(const Q
 }
 
         if (tag == TAG_NAME_LIST) { // TAG_NAME_LIST = 0x72
-            QByteArray nameData = data.mid(i, length);
-
-            // LIST v1 response format: [type+algo] [label...] [properties_byte]
-            // NOTE: properties_byte is at the END (last byte)
-            // Other kinds are saved passwords, HMAC secrets and reverse HOTP, which give no codes
-            quint8 const kind = nameData.isEmpty() ? 0 : static_cast<quint8>(nameData[0]) >> 4;
-            bool const hasCodes = kind == static_cast<quint8>(OathType::HOTP) || kind == static_cast<quint8>(OathType::TOTP);
-            if (hasCodes && nameData.length() >= 3) { // Minimum: type+algo(1) + name(1) + properties(1)
-                quint8 const nameAlgo = nameData[0];
-                quint8 const properties = nameData[nameData.length() - 1]; // LAST BYTE
-                QByteArray const nameBytes = nameData.mid(1, nameData.length() - 2); // Between first and last
-                QString const name = QString::fromUtf8(nameBytes);
-
-                OathCredential cred;
-                cred.originalName = name;
-
-                cred.type = static_cast<OathType>(kind);
-                cred.isTotp = (cred.type == OathType::TOTP);
-
-                // Extract algorithm from LOWER 4 bits of nameAlgo
-                quint8 const algorithmBits = nameAlgo & 0x0F;
-                cred.algorithm = static_cast<OathAlgorithm>(algorithmBits);
-
-                // Extract touch_required from properties byte (Bit 0 = 0x01)
-                cred.requiresTouch = (properties & 0x01) != 0;
-
-                // Parse credential ID to extract period, issuer, and account
-                int period = 30;
-                QString issuer;
-                QString account;
-                parseCredentialId(name, cred.isTotp, period, issuer, account);
-
-                cred.period = period;
-                cred.issuer = issuer;
-                cred.account = account;
-
-                credentials.append(cred);
+            QByteArray entry = data.mid(i, length);
+            const quint8 properties = entry.isEmpty() ? 0 : entry.back();
+            entry.chop(1);
+            if (std::optional<OathCredential> credential = parseListEntry(entry)) {
+                credential->requiresTouch = (properties & 0x01) != 0;
+                credentials.append(*credential);
             }
         }
 

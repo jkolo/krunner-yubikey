@@ -104,6 +104,16 @@ if (sw == 0x6985 || sw == 0x6982) {  // Both YubiKey and Nitrokey
 - YubiKey NEO/4/5 LIST may trigger touch requirement unexpectedly
 - CALCULATE_ALL (0xA4) introduced to work around this limitation
 
+**Entries without codes:**
+- LIST also returns saved passwords (upper 4 bits of the type byte `0xF0`), HMAC secrets (`0x40`) and
+  reverse HOTP (`0x30`). CALCULATE answers `0x6985` for them, so only `0x10` and `0x20` are accounts.
+
+**Long answers:**
+- An answer over 256 bytes ends with `0x61XX`. The rest is fetched with GET RESPONSE of ISO 7816
+  (`00 C0 00 00 00`), which the firmware handles before the application sees it (`apdu-dispatch`).
+- `SEND_REMAINING (0xA5)`, which YubiKeys use here, only exists for the USB HID transport. Over CCID it
+  answers `0x6985`, and the rest of the data is lost, as with any other command.
+
 ### 5. Firmware Version Format
 
 **Nitrokey 3:**
@@ -149,7 +159,6 @@ All core OATH commands work identically:
 - `SET_CODE (0x03)` - Set/change password
 - `RESET (0x04)` - Factory reset (WARNING: Deletes all credentials!)
 - `VALIDATE (0xA3)` - Authenticate with password
-- `SEND_REMAINING (0xA5)` - Get chained response data
 
 ### Tags
 - `TAG_NAME (0x71)` - Credential name
@@ -189,7 +198,7 @@ const quint8 INS_LIST = 0xa1;
 const quint8 INS_CALCULATE = 0xa2;
 const quint8 INS_VALIDATE = 0xa3;
 const quint8 INS_CALCULATE_ALL = 0xa4;  // May not be available!
-const quint8 INS_SEND_REMAINING = 0xa5;
+const quint8 INS_GET_RESPONSE = 0xc0;  // Next part of a long answer (YubiKey: 0xa5)
 
 // Status Words
 const quint16 SW_SUCCESS = 0x9000;

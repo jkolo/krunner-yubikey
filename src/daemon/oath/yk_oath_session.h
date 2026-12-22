@@ -168,9 +168,9 @@ protected:
      * @return Response data including status word, or empty on error
      *
      * Handles chained responses:
-     * - If SW=0x61XX (more data available), sends SEND REMAINING (0xA5)
+     * - If SW=0x61XX (more data available), asks for the next part with the command of the brand
      * - Accumulates all data parts into single response
-     * - Returns full data with final status word
+     * - Returns full data with final status word, or nothing if a part is missing
      *
      * Handles card reset (SCARD_W_RESET_CARD):
      * - Emits cardResetDetected() signal to trigger reconnect workflow

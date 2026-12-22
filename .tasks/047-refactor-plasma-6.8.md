@@ -7,8 +7,9 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 51 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
-i dokumentacji (C), 11 możliwości nowszych wersji (D).
+Zakres: 54 usterki w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A54 znalazły się dopiero w etapie 1, przy pisaniu
+emulatora kluczy według ich specyfikacji i kodu źródłowego.
 
 ## Decyzje właściciela
 
@@ -97,6 +98,9 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A49 | Sekret dłuższy niż blok skrótu nie jest skracany, a jego długość od 128 bajtów zapisywana jest błędnie, więc takiego konta nie da się dodać | `oath_protocol.cpp:163-192` | niska | czytanie, yubikit | 3 | otwarte |
 | A50 | Nitrokey 3 czeka na dotknięcie przy usuwaniu konta i przy dodawaniu konta z dotykiem, a program o tym nie mówi | `daemon/oath/oath_device.cpp` (`deleteCredential()`), `daemon/ui/add_credential_dialog.cpp` | średnia | czytanie, kod Nitrokey | 5 | otwarte |
 | A51 | Zmiana hasła proponowana także Nitrokeyom, które nie znają haseł OATH; błąd nic nie wyjaśnia | `config/device_delegate.cpp:185`, `yk_oath_session.cpp` | niska | czytanie, kod Nitrokey | 3 | otwarte |
+| A52 | SET CODE podaje klucz jako „HOTP z SHA-1” (`01`) zamiast „TOTP z SHA-1” (`21`); klucze czytają tylko algorytm, więc dziś bez skutku | `oath_protocol.cpp` (`createSetCodeCommand()`) | niska | czytanie, yubikit | 3 | otwarte |
+| A53 | Nitrokey z kilkoma lub kilkunastoma kontami (lista dłuższa niż 256 bajtów) nie pokazuje żadnego | `yk_oath_session.cpp` (`sendApdu()`) | wysoka | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsMoreThanOneAnswerHolds`); do sprawdzenia na prawdziwym kluczu |
+| A54 | Zapisane hasła i inne wpisy Nitrokeya bez kodów pokazywane jako konta HOTP | `nitrokey_secrets_oath_protocol.cpp` (`parseCredentialListV1()`) | średnia | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsOnlyAccountsWithCodes`) |
 
 ### B. Budowa programu
 

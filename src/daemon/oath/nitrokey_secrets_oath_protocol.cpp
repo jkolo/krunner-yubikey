@@ -17,6 +17,11 @@ using namespace YubiKeyOath::Shared;
 // Nitrokey-Specific Command Creation
 // =============================================================================
 
+QByteArray NitrokeySecretsOathProtocol::createSendRemainingCommand() const
+{
+    return QByteArray::fromHex("00c0000000");
+}
+
 QByteArray NitrokeySecretsOathProtocol::createCalculateCommand(const QString &name, const QByteArray &challenge)
 {
     QByteArray command;
@@ -193,7 +198,10 @@ QList<OathCredential> NitrokeySecretsOathProtocol::parseCredentialListV1(const Q
 
             // LIST v1 response format: [type+algo] [label...] [properties_byte]
             // NOTE: properties_byte is at the END (last byte)
-            if (nameData.length() >= 3) { // Minimum: type+algo(1) + name(1) + properties(1)
+            // Other kinds are saved passwords, HMAC secrets and reverse HOTP, which give no codes
+            quint8 const kind = nameData.isEmpty() ? 0 : static_cast<quint8>(nameData[0]) >> 4;
+            bool const hasCodes = kind == static_cast<quint8>(OathType::HOTP) || kind == static_cast<quint8>(OathType::TOTP);
+            if (hasCodes && nameData.length() >= 3) { // Minimum: type+algo(1) + name(1) + properties(1)
                 quint8 const nameAlgo = nameData[0];
                 quint8 const properties = nameData[nameData.length() - 1]; // LAST BYTE
                 QByteArray const nameBytes = nameData.mid(1, nameData.length() - 2); // Between first and last
@@ -202,10 +210,7 @@ QList<OathCredential> NitrokeySecretsOathProtocol::parseCredentialListV1(const Q
                 OathCredential cred;
                 cred.originalName = name;
 
-                // Extract type from UPPER 4 bits of nameAlgo
-                // Nitrokey format: upper=Kind (0x10=HOTP, 0x20=TOTP), lower=Algorithm (0x01=SHA1)
-                quint8 const kindBits = nameAlgo & 0xF0;
-                cred.type = (kindBits == 0x20) ? OathType::TOTP : OathType::HOTP;
+                cred.type = static_cast<OathType>(kind);
                 cred.isTotp = (cred.type == OathType::TOTP);
 
                 // Extract algorithm from LOWER 4 bits of nameAlgo

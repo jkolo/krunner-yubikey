@@ -319,7 +319,7 @@ void TestOathProtocol::testCreateValidateCommand()
 
 void TestOathProtocol::testCreateSendRemainingCommand()
 {
-    QByteArray cmd = OathProtocol::createSendRemainingCommand();
+    QByteArray cmd = m_protocol->createSendRemainingCommand();
 
     // SEND REMAINING: CLA INS P1 P2 Le
     QCOMPARE(cmd.length(), 5);

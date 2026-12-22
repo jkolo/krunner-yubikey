@@ -188,8 +188,7 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
             qCDebug(YubiKeyOathDeviceLog) << "More data available (0x61" << QString::number(sw2, 16)
                      << "), sending SEND REMAINING";
 
-            // Use OATH-specific SEND REMAINING (0xA5)
-            const QByteArray sendRemCmd = OathProtocol::createSendRemainingCommand();
+            const QByteArray sendRemCmd = m_oathProtocol->createSendRemainingCommand();
 
             qCDebug(YubiKeyOathDeviceLog) << "Sending SEND REMAINING command";
 
@@ -200,20 +199,20 @@ QByteArray YkOathSession::sendApdu(const QByteArray &command, int retryCount)
 
             if (result != SCARD_S_SUCCESS) {
                 qCDebug(YubiKeyOathDeviceLog) << "SEND REMAINING failed:" << QString::number(result, 16);
-                break;
+                return {};
             }
 
             qCDebug(YubiKeyOathDeviceLog) << "SEND REMAINING received" << responseLen << "bytes";
         } else {
-            // No more data, append final status word and break
+            // No more data, append final status word
             fullData.append(static_cast<char>(sw1));
             fullData.append(static_cast<char>(sw2));
-            break;
+            qCDebug(YubiKeyOathDeviceLog) << "Final response length:" << fullData.length() << "bytes";
+            return fullData;
         }
     }
 
-    qCDebug(YubiKeyOathDeviceLog) << "Final response length:" << fullData.length() << "bytes";
-    return fullData;
+    return {};  // without a status word, the response is incomplete
 }
 
 // =============================================================================

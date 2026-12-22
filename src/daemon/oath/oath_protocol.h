@@ -119,10 +119,14 @@ public:
     static QByteArray createValidateCommand(const QByteArray &response, const QByteArray &challenge);
 
     /**
-     * @brief Creates SEND REMAINING command for chained responses
+     * @brief Creates the command that fetches the next part of a long response
      * @return APDU command bytes
+     *
+     * Brand-specific:
+     * - YubiKey: SEND REMAINING (0xA5), which only the OATH application has
+     * - Nitrokey: GET RESPONSE (0xC0) of ISO 7816. Any other command makes it drop the rest.
      */
-    static QByteArray createSendRemainingCommand();
+    virtual QByteArray createSendRemainingCommand() const;
 
     /**
      * @brief Converts a credential name to the bytes that a device stores

@@ -258,6 +258,34 @@ private Q_SLOTS:
         QCOMPARE(failed, 0);
     }
 
+    /// An answer holds 256 bytes at most, and the key keeps the rest until it is asked for it
+    void testListsMoreThanOneAnswerHolds()
+    {
+        QStringList names;
+        for (int i = 0; i < 10; ++i) {
+            names.append(QStringLiteral("Issuer %1:").arg(i) + QString(50, QLatin1Char('x')));
+            key->addAccount({.name = names.last().toUtf8()});
+        }
+
+        QCOMPARE(listedNames(), names);
+    }
+
+    /// Nitrokeys also list saved passwords and other entries that give no codes
+    void testListsOnlyAccountsWithCodes()
+    {
+        QFETCH_GLOBAL(const bool, nitrokey);
+        if (!nitrokey) {
+            QSKIP("YubiKeys have no other entries");
+        }
+        key->addAccount({.name = "TOTP"});
+        key->addAccount({.name = "HOTP", .type = OathType::HOTP});
+        for (const int kind : {0x3, 0x4, 0xF}) {
+            key->addAccount({.name = "kind " + QByteArray::number(kind), .type = static_cast<OathType>(kind)});
+        }
+
+        QCOMPARE(listedNames(), QStringList({QStringLiteral("TOTP"), QStringLiteral("HOTP")}));
+    }
+
     /// The daemon answers every D-Bus call on one thread, so listing must not wait for the key
     void testListsCredentialsWhileCardIsInUse()
     {
@@ -285,6 +313,15 @@ private:
         data.name = name;
         data.secret = QStringLiteral("JBSWY3DPEHPK3PXP");
         return data;
+    }
+
+    QStringList listedNames()
+    {
+        QStringList names;
+        for (const OathCredential &listed : m_device->fetchCredentialsSync()) {
+            names.append(listed.originalName);
+        }
+        return names;
     }
 
     static void putExistingCredentialOnKey()

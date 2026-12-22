@@ -54,6 +54,14 @@ public:
 
     // Brand-specific overrides
     /**
+     * @brief Creates GET RESPONSE command
+     *
+     * Format: 00 C0 00 00 00. The firmware handles it before the application gets to see it
+     * (apdu-dispatch). SEND REMAINING (0xA5) is for the USB HID transport only, here it answers 0x6985.
+     */
+    QByteArray createSendRemainingCommand() const override;
+
+    /**
      * @brief Creates CALCULATE command with Le byte for CCID compatibility
      * @param name Credential name
      * @param challenge TOTP challenge (8 bytes)

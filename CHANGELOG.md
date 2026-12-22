@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while the device list was read. "Forget" now also removes a password that is being saved at that moment.
 - **Stored device password not found** after KWallet had closed the wallet, until the daemon was restarted.
 - **`AddCredential` returned a path that did not exist** for the new credential's D-Bus object.
+- **No accounts shown for a Nitrokey that holds about ten or more** — the daemon asked for the second part of
+  a long list with a command that only YubiKeys know.
+- **Saved passwords on a Nitrokey shown as accounts**, although they never give a code.
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.

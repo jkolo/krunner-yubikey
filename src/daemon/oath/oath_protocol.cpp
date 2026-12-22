@@ -124,7 +124,7 @@ QByteArray OathProtocol::createValidateCommand(const QByteArray &response, const
     return command;
 }
 
-QByteArray OathProtocol::createSendRemainingCommand()
+QByteArray OathProtocol::createSendRemainingCommand() const
 {
     QByteArray command;
     command.append(static_cast<char>(CLA));                  // CLA

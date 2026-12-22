@@ -441,30 +441,13 @@ Result<void> YkOathSession::authenticate(const QString &password, const QString 
     qCDebug(YubiKeyOathDeviceLog) << "VALIDATE status word:" << QString::number(sw, 16);
 
     if (sw == OathProtocol::SW_OK) {
-        qCDebug(YubiKeyOathDeviceLog) << "Authentication successful";
-
-        // STEP 6: Verify YubiKey's response (optional but recommended)
-        const QByteArray responseTag = OathProtocol::findTlvTag(
-            response.left(response.length() - 2),
-            OathProtocol::TAG_RESPONSE
-        );
-
-        if (!responseTag.isEmpty()) {
-            qCDebug(YubiKeyOathDeviceLog) << "Verifying YubiKey mutual authentication response";
-
-            const QByteArray expectedResponse = QMessageAuthenticationCode::hash(
-                ourChallenge,
-                key,
-                QCryptographicHash::Sha1
-            );
-
-            if (responseTag == expectedResponse) {
-                qCDebug(YubiKeyOathDeviceLog) << "YubiKey response verified successfully";
-            } else {
-                qCWarning(YubiKeyOathDeviceLog) << "YubiKey mutual authentication verification failed";
-            }
+        // STEP 6: The key has to know the password, too. Otherwise it could be another one that accepts any password.
+        const QByteArray proof = OathProtocol::findTlvTag(response.chopped(2), OathProtocol::TAG_RESPONSE);
+        if (proof != QMessageAuthenticationCode::hash(ourChallenge, key, QCryptographicHash::Sha1)) {
+            qCWarning(YubiKeyOathDeviceLog) << "The key did not prove that it knows the password";
+            return Result<void>::error(i18n("Authentication failed"));
         }
-
+        qCDebug(YubiKeyOathDeviceLog) << "Authentication successful";
         return Result<void>::success();
     } else if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCDebug(YubiKeyOathDeviceLog) << "Wrong password";

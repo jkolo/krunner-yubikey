@@ -43,6 +43,25 @@ qsizetype writes()
     return key->commands(0x01).size();
 }
 
+/// Accepts every password, but cannot prove that it knows it
+class ImpostorKey : public VirtualYubiKey
+{
+public:
+    explicit ImpostorKey(const QByteArray &proof) : VirtualYubiKey(DEVICE_ID), m_proof(proof)
+    {
+        setPassword(QStringLiteral("unknown"));
+    }
+
+protected:
+    QByteArray execute(const Command &command) override
+    {
+        return command.instruction == 0xA3 ? m_proof + QByteArray::fromHex("9000") : VirtualYubiKey::execute(command);
+    }
+
+private:
+    const QByteArray m_proof;
+};
+
 } // namespace
 
 // ============================================================================
@@ -233,6 +252,28 @@ private Q_SLOTS:
 
         QVERIFY(future.result().isError());
         QCOMPARE(writes(), 0);
+    }
+
+    void testKeyMustKnowThePassword_data()
+    {
+        QTest::addColumn<QByteArray>("proof");
+        QTest::newRow("wrong proof") << QByteArray::fromHex("7514") + QByteArray(20, 'x');
+        QTest::newRow("no proof") << QByteArray();
+    }
+
+    /// Otherwise somebody could swap the key for one that accepts every password
+    void testKeyMustKnowThePassword()
+    {
+        QFETCH_GLOBAL(const QString, password);
+        if (password.isEmpty()) {
+            QSKIP("only for keys with a password");
+        }
+        QFETCH(const QByteArray, proof);
+        key = std::make_unique<ImpostorKey>(proof);
+        m_device->setPassword(QString());
+
+        QVERIFY(m_device->authenticateWithPassword(password).isError());
+        QVERIFY(!m_device->hasPassword());
     }
 
     /// D-Bus requests set the password in one thread while others use it

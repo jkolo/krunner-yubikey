@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Saved passwords on a Nitrokey shown as accounts**, although they never give a code.
 - **Accounts on a Nitrokey with firmware older than 1.5** lost the last letter of their names. So they gave no
   codes, and adding an account silently overwrote one that already had the same name.
+- **A key that accepts every password was trusted**, because the daemon did not check whether it knows the
+  password, too. Now it is refused, and the password is not saved.
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.

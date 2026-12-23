@@ -6,6 +6,7 @@
 #include <KMessageWidget>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDBusPendingReply>
 #include <QDialogButtonBox>
@@ -17,12 +18,14 @@
 #include <QThreadPool>
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 
 #include "daemon/oath/oath_device_manager.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/ui/add_credential_dialog.h"
 #include "helpers/daemon_test.h"
+#include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 #include "shared/types/yubikey_value_types.h"
 
@@ -42,6 +45,7 @@ const QByteArray PUT = QByteArray::fromHex("0001");
 const QByteArray CALCULATE_ALL = QByteArray::fromHex("00a40001");  ///< reads the accounts of a key that was plugged in
 
 using UserAction = void (*)(AddCredentialDialog *);
+using Key = std::shared_ptr<VirtualOathDevice>;
 
 } // namespace
 
@@ -325,6 +329,7 @@ private Q_SLOTS:
         add({}, {});
         const AddCredentialDialog *const dialog = openDialog();
         QVERIFY(dialog);
+        dialog->findChild<QCheckBox *>()->setChecked(true);
 
         scanButton(dialog)->click();
 
@@ -336,6 +341,102 @@ private Q_SLOTS:
         QCOMPARE(account->type, OathType::HOTP);
         QCOMPARE(account->digits, 8);
         QCOMPARE(account->counter, 5U);
+        QVERIFY(account->touch);  // The user has chosen that, and no QR code says anything about it
+    }
+
+    void testTellsWhatIsMissing()
+    {
+        connectKey({});
+        add({}, {});
+        const AddCredentialDialog *const dialog = openDialog();
+        QVERIFY(dialog);
+
+        buttonBox(dialog)->button(QDialogButtonBox::Ok)->click();
+
+        QCOMPARE(messageText(dialog), QStringLiteral("Issuer is required"));
+    }
+
+    void testOffersOnlyWhatKeyCanDo_data()
+    {
+        QTest::addColumn<Key>("key");
+        QTest::addColumn<QString>("reader");
+        QTest::addColumn<bool>("touch");
+        QTest::addColumn<bool>("sha512");
+        const auto yubiKey = [](const Version &firmware) -> Key { return std::make_shared<VirtualYubiKey>(KEY_ID, firmware); };
+        const auto neo = std::make_shared<VirtualYubiKey>(KEY_ID, Version(0, 2, 1));
+        neo->setOtp(Version(3, 4, 0), 0);
+        QTest::newRow("YubiKey NEO") << Key(neo) << READER << false << false;
+        QTest::newRow("YubiKey 4.2.5") << yubiKey(Version(4, 2, 5)) << READER << false << false;
+        QTest::newRow("YubiKey 4.2.6") << yubiKey(Version(4, 2, 6)) << READER << true << false;
+        QTest::newRow("YubiKey 4.3.1") << yubiKey(Version(4, 3, 1)) << READER << true << true;
+        QTest::newRow("YubiKey 4 FIPS") << yubiKey(Version(4, 4, 5)) << READER << true << false;
+        QTest::newRow("YubiKey 5") << yubiKey(Version(5, 4, 3)) << READER << true << true;
+        QTest::newRow("Nitrokey 3") << nitrokey() << NITROKEY_READER << true << false;
+    }
+
+    void testOffersOnlyWhatKeyCanDo()
+    {
+        QFETCH(const Key, key);
+        QFETCH(const QString, reader);
+        VirtualPcsc::plugIn(reader, key);
+        QTRY_VERIFY(isReady());
+
+        add({}, {});
+
+        const AddCredentialDialog *const dialog = openDialog();
+        QVERIFY(dialog);
+        QTEST(dialog->findChild<QCheckBox *>()->isEnabled(), "touch");
+        const auto [list, sha512] = entry(dialog, "SHA512");
+        QTEST(list->model()->flags(list->model()->index(sha512, 0)).testFlag(Qt::ItemIsEnabled), "sha512");
+    }
+
+    /// A scanned code can ask for more than the dialog offers. With another algorithm its codes would be wrong.
+    void testRefusesScannedAccountThatKeyCannotUse()
+    {
+        const Key key = nitrokey();
+        VirtualPcsc::plugIn(NITROKEY_READER, key);
+        QTRY_VERIFY(isReady());
+        m_kwin->setScreen(FakeKWin::screenWithQrCode("otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP&algorithm=SHA512"));
+        add({}, {});
+        const AddCredentialDialog *const dialog = openDialog();
+        QVERIFY(dialog);
+        scanButton(dialog)->click();
+        QTRY_VERIFY2(messageText(dialog).contains(QStringLiteral("scanned successfully")), qPrintable(messageText(dialog)));
+
+        pressEnter(dialog);
+
+        QCOMPARE(messageText(dialog), QStringLiteral("The device cannot calculate codes with SHA512"));
+        QCOMPARE(key->commands(0x01).size(), 0);
+    }
+
+    /// A Nitrokey stores such an account without a word and then never gives a code for it
+    void testRefusesAccountThatKeyCannotUse_data()
+    {
+        QTest::addColumn<Key>("key");
+        QTest::addColumn<QString>("reader");
+        QTest::addColumn<QString>("algorithm");
+        QTest::addColumn<bool>("touch");
+        QTest::newRow("SHA512 on a Nitrokey") << nitrokey() << NITROKEY_READER << "SHA512" << false;
+        QTest::newRow("touch on an old YubiKey")
+            << Key(std::make_shared<VirtualYubiKey>(KEY_ID, Version(4, 2, 5))) << READER << "SHA1" << true;
+    }
+
+    void testRefusesAccountThatKeyCannotUse()
+    {
+        QFETCH(const Key, key);
+        QFETCH(const QString, reader);
+        QFETCH(const QString, algorithm);
+        QFETCH(const bool, touch);
+        VirtualPcsc::plugIn(reader, key);
+        QTRY_VERIFY(isReady());
+
+        const QDBusPendingReply<AddCredentialResult> reply =
+            call(DEVICE_PATH, DEVICE, "AddCredential", {NAME, SECRET, QString("TOTP"), algorithm, 0, 0, 0, touch});
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(reply.value().message, QStringLiteral("The device does not support this"));
+        QCOMPARE(reply.value().status, QStringLiteral("Error"));
+        QCOMPARE(key->commands(0x01).size(), 0);
     }
 
     void testExplainsWhyThereIsNoQrCode_data()
@@ -390,12 +491,8 @@ private Q_SLOTS:
         QVERIFY(dialog);
         QCOMPARE(visibleLabels(dialog, {"Period:", "Initial Counter:"}), QStringList("Period:"));
 
-        const QList<QComboBox *> lists = dialog->findChildren<QComboBox *>();
-        for (QComboBox *const list : lists) {
-            if (const int hotp = list->findText("HOTP", Qt::MatchStartsWith); hotp >= 0) {
-                list->setCurrentIndex(hotp);
-            }
-        }
+        const auto [list, hotp] = entry(dialog, "HOTP");
+        list->setCurrentIndex(hotp);
 
         QCOMPARE(visibleLabels(dialog, {"Period:", "Initial Counter:"}), QStringList("Initial Counter:"));
     }
@@ -458,6 +555,12 @@ private Q_SLOTS:
     }
 
 private:
+    /// An older one that has the same ID as the other keys here, because it does not tell its serial number
+    static Key nitrokey()
+    {
+        return std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 10, 0));
+    }
+
     /// Calls AddCredential the way KRunner does: parameters left out here have their default values
     static AddCredentialResult add(const QString &name, const QString &secret, int period = 0)
     {
@@ -527,6 +630,18 @@ private:
         return *std::ranges::find_if(buttons, [](const QPushButton *button) {
             return button->text().contains(QStringLiteral("QR"));
         });
+    }
+
+    /// @return The list with this entry, and its place in there
+    static std::pair<QComboBox *, int> entry(const AddCredentialDialog *dialog, const QString &start)
+    {
+        const QList<QComboBox *> lists = dialog->findChildren<QComboBox *>();
+        for (QComboBox *const list : lists) {
+            if (const int index = list->findText(start, Qt::MatchStartsWith); index >= 0) {
+                return {list, index};
+            }
+        }
+        qFatal("The dialog offers no %s", qPrintable(start));
     }
 
     static QString messageText(const AddCredentialDialog *dialog)

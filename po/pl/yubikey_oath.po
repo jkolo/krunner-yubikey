@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 11:55+0100\n"
+"POT-Creation-Date: 2026-12-23 12:57+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -365,14 +365,10 @@ msgstr "Urządzenie docelowe:"
 msgid "Add to YubiKey"
 msgstr "Dodaj do YubiKey"
 
-#: src/daemon/ui/add_credential_dialog.cpp
+#: src/daemon/ui/add_credential_dialog.cpp src/daemon/ui/error_text.cpp
 #, kde-format
-msgid ""
-"Require Touch feature requires firmware version 4.2.4 or later.\n"
-"Current version on %1: %2"
-msgstr ""
-"Funkcja 'Wymagaj dotyku' wymaga firmware w wersji 4.2.4 lub nowszej.\n"
-"Aktualna wersja na %1: %2"
+msgid "The device does not support this"
+msgstr "Urządzenie tego nie obsługuje"
 
 #: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
@@ -394,6 +390,11 @@ msgstr "Konto jest wymagane"
 #, kde-format
 msgid "Secret is required"
 msgstr "Sekret jest wymagany"
+
+#: src/daemon/ui/add_credential_dialog.cpp
+#, kde-format
+msgid "The device cannot calculate codes with %1"
+msgstr "Urządzenie nie potrafi obliczać kodów z algorytmem %1"
 
 #: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
@@ -474,11 +475,6 @@ msgstr "Dane o tej nazwie już istnieją na urządzeniu"
 #, kde-format
 msgid "No space left on the device"
 msgstr "Brak miejsca na urządzeniu"
-
-#: src/daemon/ui/error_text.cpp
-#, kde-format
-msgid "The device does not support this"
-msgstr "Urządzenie tego nie obsługuje"
 
 #: src/daemon/ui/error_text.cpp
 #, kde-format
@@ -733,24 +729,6 @@ msgid ""
 msgstr ""
 "Zmiana hasła nie powiodła się. Obecne hasło może być niepoprawne lub YubiKey "
 "może być niedostępny."
-
-#: src/shared/types/device_brand.cpp
-#, kde-format
-msgctxt "@label Device brand name"
-msgid "YubiKey"
-msgstr "YubiKey"
-
-#: src/shared/types/device_brand.cpp
-#, kde-format
-msgctxt "@label Device brand name"
-msgid "Nitrokey"
-msgstr "Nitrokey"
-
-#: src/shared/types/device_brand.cpp
-#, kde-format
-msgctxt "@label Unknown device brand"
-msgid "Unknown"
-msgstr "Nieznana"
 
 #: src/shared/types/oath_credential_data.h
 #, kde-format

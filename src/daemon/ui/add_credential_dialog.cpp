@@ -12,10 +12,10 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
-#include <QLabel>
 #include <QLineEdit>
 #include <QComboBox>
 #include <QSpinBox>
+#include <QStandardItemModel>
 #include <QCheckBox>
 #include <QPushButton>
 #include <QDialogButtonBox>
@@ -41,13 +41,7 @@ AddCredentialDialog::AddCredentialDialog(const OathCredentialData &initialData,
 {
     setWindowTitle(i18n("Add OATH Credential to YubiKey"));
 
-    // Try to load icon from resources, fallback to theme icon
-    QIcon windowIcon(QStringLiteral(":/icons/yubikey.svg"));
-    if (windowIcon.isNull()) {
-        windowIcon = QIcon::fromTheme(QStringLiteral("security-medium"));
-    }
-    setWindowIcon(windowIcon);
-
+    setWindowIcon(QIcon::fromTheme(QStringLiteral("yubikey-oath")));
     setMinimumWidth(500);
 
     setupUi(initialData, availableDevices);
@@ -168,23 +162,12 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
             m_deviceCombo->addItem(displayName, deviceInfo._internalDeviceId);
         }
 
-        // Connect device change signal for firmware validation
-        connect(m_deviceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                this, &AddCredentialDialog::onDeviceChanged);
-
-        // Trigger initial validation
+        connect(m_deviceCombo, &QComboBox::currentIndexChanged, this, &AddCredentialDialog::onDeviceChanged);
         onDeviceChanged(0);
     }
     formLayout->addRow(i18n("Target Device:"), m_deviceCombo);
 
     mainLayout->addWidget(m_form);
-
-    // Error label
-    m_errorLabel = new QLabel(this);
-    m_errorLabel->setStyleSheet(QStringLiteral("QLabel { color: red; font-weight: bold; }"));
-    m_errorLabel->setWordWrap(true);
-    m_errorLabel->hide();
-    mainLayout->addWidget(m_errorLabel);
 
     // Button box
     m_buttonBox = new QDialogButtonBox(
@@ -219,50 +202,27 @@ void AddCredentialDialog::onTypeChanged(int index)
 
 void AddCredentialDialog::onDeviceChanged(int index)
 {
-    // Validate firmware version for "Require Touch" feature
-    if (index < 0 || index >= m_availableDevices.size()) {
-        qCWarning(OathDaemonLog) << "AddCredentialDialog: Invalid device index:" << index;
-        return;
-    }
+    const Shared::DeviceInfo &device = m_availableDevices.at(index);
+    const auto explain = [](bool isSupported) {
+        return isSupported ? QString() : i18n("The device does not support this");
+    };
 
-    const auto &deviceInfo = m_availableDevices.at(index);
-    constexpr int requiredMajor = 4;
-    constexpr int requiredMinor = 2;
-    constexpr int requiredPatch = 4;
-
-    // Check firmware version: TAG_PROPERTY requires firmware >= 4.2.4
-    bool const firmwareSupportsTouch = deviceInfo.firmwareVersion.isValid()
-        && (deviceInfo.firmwareVersion.major() > requiredMajor
-            || (deviceInfo.firmwareVersion.major() == requiredMajor
-                && deviceInfo.firmwareVersion.minor() > requiredMinor)
-            || (deviceInfo.firmwareVersion.major() == requiredMajor
-                && deviceInfo.firmwareVersion.minor() == requiredMinor
-                && deviceInfo.firmwareVersion.patch() >= requiredPatch));
-
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Device firmware:"
-                              << deviceInfo.firmwareVersion.toString()
-                              << "- Touch support:" << firmwareSupportsTouch;
-
-    // Enable/disable touch checkbox based on firmware
-    m_touchCheckBox->setEnabled(firmwareSupportsTouch);
-
-    if (!firmwareSupportsTouch) {
-        // Disable checkbox and uncheck it
+    const bool canWaitForTouch = device.model.supportsTouch(device.firmwareVersion);
+    m_touchCheckBox->setEnabled(canWaitForTouch);
+    m_touchCheckBox->setToolTip(explain(canWaitForTouch));
+    if (!canWaitForTouch) {
         m_touchCheckBox->setChecked(false);
-
-        const QString modelName = deviceInfo.model.name();
-
-        // Set tooltip explaining why it's disabled
-        m_touchCheckBox->setToolTip(
-            i18n("Require Touch feature requires firmware version 4.2.4 or later.\n"
-                 "Current version on %1: %2",
-                 modelName,
-                 deviceInfo.firmwareVersion.toString())
-        );
-    } else {
-        // Clear tooltip when enabled
-        m_touchCheckBox->setToolTip(QString());
     }
+
+    const bool canUseSha512 = device.model.supportsSha512(device.firmwareVersion);
+    QStandardItem *const sha512 = algorithmItem(algorithmToComboIndex(OathAlgorithm::SHA512));
+    sha512->setEnabled(canUseSha512);
+    sha512->setToolTip(explain(canUseSha512));
+}
+
+QStandardItem *AddCredentialDialog::algorithmItem(int index) const
+{
+    return qobject_cast<QStandardItemModel *>(m_algorithmCombo->model())->item(index);
 }
 
 void AddCredentialDialog::updateFieldsForType()
@@ -285,7 +245,7 @@ void AddCredentialDialog::onRevealSecretClicked()
 
 void AddCredentialDialog::onOkClicked()
 {
-    if (validateAndBuildData()) {
+    if (validate()) {
         // Always emit signal - service layer handles connection waiting
         showProcessingOverlay(i18n("Saving credential"));
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Emitting credentialReadyToSave signal";
@@ -293,47 +253,32 @@ void AddCredentialDialog::onOkClicked()
     }
 }
 
-bool AddCredentialDialog::validateAndBuildData()
+bool AddCredentialDialog::validate()
 {
-    // Clear previous error
-    m_errorLabel->hide();
-
-    // Validate issuer
-    QString const issuer = m_issuerField->text().trimmed();
-    if (issuer.isEmpty()) {
-        m_errorLabel->setText(i18n("Issuer is required"));
-        m_errorLabel->show();
-        m_issuerField->setFocus();
+    const auto complain = [this](const QString &problem, QWidget *field = nullptr) {
+        showMessage(problem, KMessageWidget::Error);
+        if (field) {
+            field->setFocus();
+        }
         return false;
-    }
+    };
 
-    // Validate account
-    QString const account = m_accountField->text().trimmed();
-    if (account.isEmpty()) {
-        m_errorLabel->setText(i18n("Account is required"));
-        m_errorLabel->show();
-        m_accountField->setFocus();
-        return false;
+    if (m_issuerField->text().trimmed().isEmpty()) {
+        return complain(i18n("Issuer is required"), m_issuerField);
     }
-
-    // Validate secret
-    QString const secret = m_secretField->text().trimmed();
-    if (secret.isEmpty()) {
-        m_errorLabel->setText(i18n("Secret is required"));
-        m_errorLabel->show();
-        m_secretField->setFocus();
-        return false;
+    if (m_accountField->text().trimmed().isEmpty()) {
+        return complain(i18n("Account is required"), m_accountField);
     }
-
-    // Build and validate credential data
-    OathCredentialData const data = getCredentialData();
-    QString const validationError = data.validate();
-    if (!validationError.isEmpty()) {
-        m_errorLabel->setText(validationError);
-        m_errorLabel->show();
-        return false;
+    if (m_secretField->text().trimmed().isEmpty()) {
+        return complain(i18n("Secret is required"), m_secretField);
     }
-
+    // Nobody can choose such an algorithm, but a QR code can. With another one, the codes would be wrong.
+    if (!algorithmItem(m_algorithmCombo->currentIndex())->isEnabled()) {
+        return complain(i18n("The device cannot calculate codes with %1", m_algorithmCombo->currentText()));
+    }
+    if (const QString problem = getCredentialData().validate(); !problem.isEmpty()) {
+        return complain(problem);
+    }
     return true;
 }
 
@@ -402,7 +347,6 @@ void AddCredentialDialog::fillFieldsFromQrData(const OathCredentialData &data)
     m_digitsSpinBox->setValue(data.digits);
     m_periodSpinBox->setValue(data.period);
     m_counterSpinBox->setValue(static_cast<int>(data.counter));
-    m_touchCheckBox->setChecked(data.requireTouch);
 
     // Update field visibility based on type
     updateFieldsForType();
@@ -411,6 +355,7 @@ void AddCredentialDialog::fillFieldsFromQrData(const OathCredentialData &data)
 void AddCredentialDialog::showProcessingOverlay(const QString &message)
 {
     qCDebug(OathDaemonLog) << "AddCredentialDialog: Showing processing overlay:" << message;
+    m_messageWidget->hide();  // It is about something that the user has done before
     m_processingOverlay->show(message);
 
     // The overlay only keeps the mouse away. Without this, the keyboard could submit a second time

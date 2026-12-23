@@ -220,6 +220,13 @@ OathResult<void> OathDevice::authenticateWithPassword(const QString &password)
 
 OathResult<void> OathDevice::addCredential(const OathCredentialData &data, IfExists ifExists, const std::stop_token &cancelled)
 {
+    // A Nitrokey would store an account with SHA-512 without a word and then never calculate a code for it
+    const DeviceModel model = deviceModel();
+    if ((data.algorithm == OathAlgorithm::SHA512 && !model.supportsSha512(firmwareVersion()))
+        || (data.requireTouch && !model.supportsTouch(firmwareVersion()))) {
+        return std::unexpected(OathError{.kind = OathError::Kind::NotSupported});
+    }
+
     const OathResult<void> added = withCard(std::nullopt, [&] -> OathResult<void> {
         if (ifExists == IfExists::Refuse) {
             // Not credentials(), because another program can have changed them

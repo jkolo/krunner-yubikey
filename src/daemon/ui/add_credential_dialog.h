@@ -15,9 +15,9 @@ class QLineEdit;
 class QComboBox;
 class QSpinBox;
 class QCheckBox;
-class QLabel;
 class QDialogButtonBox;
 class QPushButton;
+class QStandardItem;
 class KMessageWidget;
 
 namespace YubiKeyOath {
@@ -105,7 +105,9 @@ private Q_SLOTS:
 private:
     void setupUi(const OathCredentialData &initialData, const QList<Shared::DeviceInfo> &devices);
     void updateFieldsForType();
-    bool validateAndBuildData();
+    /// Shows what is wrong with the input, if anything is
+    bool validate();
+    QStandardItem *algorithmItem(int index) const;
     void fillFieldsFromQrData(const OathCredentialData &data);
     void showMessage(const QString &text, int messageType);
     void showProcessingOverlay(const QString &message);
@@ -127,7 +129,6 @@ private:
     QComboBox *m_deviceCombo = nullptr;
     QPushButton *m_revealSecretButton = nullptr;
     QPushButton *m_scanQrButton = nullptr;
-    QLabel *m_errorLabel = nullptr;
     QDialogButtonBox *m_buttonBox = nullptr;
     QPushButton *m_okButton = nullptr;
     KMessageWidget *m_messageWidget = nullptr;
@@ -140,7 +141,7 @@ private:
 
     bool m_secretRevealed = false;
 
-    // Device list for firmware validation
+    // The entries of m_deviceCombo
     QList<Shared::DeviceInfo> m_availableDevices;
 };
 

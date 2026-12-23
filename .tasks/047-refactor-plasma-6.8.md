@@ -148,7 +148,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | C06 | Brak pliku licencji; pliki i README podają GPL 2.0+, paczka, kontener i znaczek w README 3.0; obcy nagłówek w `version.h.in` | nagłówki SPDX, `README.md:7,346`, `yubikeyrunner.json`, `Containerfile:192`, PKGBUILD | 2 | otwarte |
 | C07 | README opisuje inne wersje, klasy, skróty i adres repozytorium | `README.md` | zakończenie | otwarte |
 | C08 | Metadane wtyczki z adresami zastępczymi; dwa nieinstalowane pliki `.desktop` | `krunner/yubikeyrunner.json`, `krunner/plasma-runner-yubikey.desktop`, `config/kcm_krunner_yubikey.desktop` | 2, 5 | otwarte |
-| C09 | Ikony powstają z ImageMagickiem przy każdym budowaniu | `scripts/generate-icon-sizes.sh` | 2 | otwarte |
+| C09 | Ikony powstają z ImageMagickiem przy każdym budowaniu | `scripts/generate-icon-sizes.sh` | 2 | zrobione: gotowe ikony w `icons/hicolor`, zdjęcia w `icons/source`; te same 94 pliki co w 2.6.0, obrazy co do piksela |
 | C10 | Emulator kluczy odbiega od specyfikacji (format CALCULATE, licznik, hasło); brak testów HOTP i okresów ≠ 30 s | `tests/mocks/virtual_*.cpp` | 1 | otwarte |
 | C11 | Środowisko testów całego daemona (symulowany czytnik, KWin, portfel) istnieje tylko w katalogu tymczasowym | `/tmp/claude-1000/s/998029688188/scratchpad` | 0 (kopia), 2 | zrobione: `tests/fakes/`, `DaemonProcess` (`test_daemon_process`, `test_yubikey_proxy`) i `tests/manual/` z prawdziwym `pcscd` i KWalletem (`check_pcscd`, `check_kwallet`); zwykłe `ctest` nie dotyka już sesji ani klucza |
 | C12 | Moduł ustawień leży poza zwyczajowym `kf6/krunner/kcms` (działa, ale nietypowo) | `src/config/CMakeLists.txt` | 6 | otwarte |

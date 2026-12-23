@@ -62,24 +62,8 @@ if(ENABLE_COVERAGE)
     add_link_options(--coverage)
 endif()
 
-# Icons in all sizes, made from the pictures in src/shared/resources
-option(CI_BUILD "Do not generate the icons" OFF)
-if(NOT CI_BUILD)
-    add_custom_target(generate-icons ALL
-        COMMAND ${CMAKE_COMMAND} -E env CMAKE_BINARY_DIR=${CMAKE_BINARY_DIR}
-                ${CMAKE_SOURCE_DIR}/scripts/generate-icon-sizes.sh
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        COMMENT "Generating hicolor theme icons from source files"
-        VERBATIM
-    )
-endif()
-foreach(SIZE 16 22 32 48 64 128 256)
-    install(DIRECTORY ${CMAKE_BINARY_DIR}/generated-icons/hicolor/${SIZE}x${SIZE}/
-            DESTINATION ${KDE_INSTALL_FULL_ICONDIR}/hicolor/${SIZE}x${SIZE}
-            FILES_MATCHING PATTERN "*.png")
-endforeach()
-install(FILES ${CMAKE_BINARY_DIR}/generated-icons/hicolor/scalable/devices/yubikey-oath.svg
-        DESTINATION ${KDE_INSTALL_FULL_ICONDIR}/hicolor/scalable/devices)
+# scripts/generate-icon-sizes.sh makes them from the pictures in icons/source
+install(DIRECTORY icons/hicolor DESTINATION ${KDE_INSTALL_ICONDIR})
 
 add_subdirectory(src)
 if(BUILD_TESTING)

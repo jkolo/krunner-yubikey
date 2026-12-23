@@ -26,7 +26,7 @@ A58–A60 przy recenzji, A61–A64 w etapie 2 przy nowych testach, A65 przy rece
 |---|---|---|
 | 0 | Zapis gotowych poprawek, środowisko testów, rejestr | zrobiony 2026-12-22 |
 | 1 | Najgroźniejsze błędy | zrobiony 2026-12-22 |
-| 2 | Budowanie, testy, jedna konfiguracja | W TOKU |
+| 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzenie z kluczem w toku |
 | 3 | Protokół, błędy, modele | otwarty |
 | 4 | Akcje, powiadomienia, wpisywanie | otwarty |
 | 5 | Wyniki w KRunnerze | otwarty |

@@ -253,7 +253,7 @@ std::optional<SelectResponse> parseSelectResponse(const QByteArray &data)
     } else {
         response.deviceId = QString::fromLatin1(response.salt.toHex());
     }
-    return response.deviceId.isEmpty() ? std::nullopt : std::optional(response);
+    return response;
 }
 
 std::optional<QList<OathCredential>> parseListResponse(const QByteArray &data, bool withProperties)

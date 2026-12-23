@@ -97,6 +97,7 @@ public:
     enum class IfExists : uint8_t { Overwrite, Refuse };
 
     // OATH operations
+    /// Works as soon as the credentials were read, because only they tell what this one needs
     [[nodiscard]] virtual OathResult<GenerateCodeResult> generateCode(const QString &name);
     /// Tries a password, and uses it from now on if the key accepts it. A key without a password accepts everything.
     [[nodiscard]] virtual OathResult<void> authenticateWithPassword(const QString &password);
@@ -140,7 +141,7 @@ public:
 
 Q_SIGNALS:
     void touchRequired();
-    /// Another key is in the reader now, or this one has got another ID, because its OATH application was reset.
+    /// Another card is in the reader now, or the key has got another ID, because its OATH application was reset.
     /// Either way, nothing works any more with this object. PC/SC does not always tell when a card is replaced.
     void cardReplaced();
     /// @param credentials If they could not be read, credentials() are still the old ones.

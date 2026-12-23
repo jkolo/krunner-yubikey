@@ -87,7 +87,7 @@ struct TimeStep {
 
 struct SelectResponse {
     QString deviceId;          ///< in hex: the serial number if it is in here, otherwise the salt
-    QByteArray salt;           ///< goes into the key that is made from the password
+    QByteArray salt;           ///< goes into the key that is made from the password. A Nitrokey with a PIN sends none.
     QByteArray challenge;      ///< for VALIDATE. If the key has no password, there is none.
     Version version;           ///< of the OATH application. For a YubiKey, it is the one of the firmware.
     quint32 serialNumber = 0;  ///< 0 for a YubiKey, which does not tell it in here

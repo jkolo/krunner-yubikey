@@ -224,8 +224,9 @@ void TestOathProtocol::testSelectResponse_data()
                               << QByteArray("0102030405060708") << QByteArray() << QStringLiteral("4.13.0") << serialNumber;
     QTest::newRow("Nitrokey with PIN") << QByteArray("7903040d008201088f04218a715f") << QStringLiteral("00000000218a715f")
                                        << QByteArray() << QByteArray() << QStringLiteral("4.13.0") << serialNumber;
-    // Nothing tells the keys apart
-    QTest::newRow("without ID") << QByteArray("7903050403") << QString() << QByteArray() << QByteArray() << QString() << 0U;
+    // The session decides what this means
+    QTest::newRow("old Nitrokey with PIN") << QByteArray("7903040a00820108") << QString()
+                                           << QByteArray() << QByteArray() << QStringLiteral("4.10.0") << 0U;
 }
 
 void TestOathProtocol::testSelectResponse()
@@ -239,14 +240,12 @@ void TestOathProtocol::testSelectResponse()
 
     const std::optional<OathProtocol::SelectResponse> response = OathProtocol::parseSelectResponse(QByteArray::fromHex(data));
 
-    QCOMPARE(response.has_value(), !deviceId.isEmpty());
-    if (response) {
-        QCOMPARE(response->deviceId, deviceId);
-        QCOMPARE(response->salt.toHex(), salt);
-        QCOMPARE(response->challenge.toHex(), challenge);
-        QCOMPARE(response->version.toString(), version);
-        QCOMPARE(response->serialNumber, serialNumber);
-    }
+    QVERIFY(response);
+    QCOMPARE(response->deviceId, deviceId);
+    QCOMPARE(response->salt.toHex(), salt);
+    QCOMPARE(response->challenge.toHex(), challenge);
+    QCOMPARE(response->version.toString(), version);
+    QCOMPARE(response->serialNumber, serialNumber);
 }
 
 void TestOathProtocol::testListResponse()
@@ -441,7 +440,8 @@ void TestOathProtocol::testAnswersCutOff()
     const QByteArray selected = QByteArray::fromHex("790305040371080102030405060708" "7408a0a1a2a3a4a5a6a7");
     for (qsizetype size = 0; size < selected.size(); ++size) {
         const auto response = OathProtocol::parseSelectResponse(selected.first(size));
-        QVERIFY(!response || (response->deviceId == QStringLiteral("0102030405060708") && response->challenge.isEmpty()));
+        const bool isWithoutId = response && response->deviceId.isEmpty();
+        QVERIFY(!response || isWithoutId || (response->deviceId == QStringLiteral("0102030405060708") && response->challenge.isEmpty()));
     }
 }
 

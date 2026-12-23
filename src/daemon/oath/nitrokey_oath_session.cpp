@@ -30,11 +30,15 @@ OathResult<QStringList> NitrokeyOathSession::storedNames()
     });
 }
 
+bool NitrokeyOathSession::canBeOld(const OathProtocol::SelectResponse &answer)
+{
+    return answer.serialNumber == 0 && answer.version.major() == 4;  // 4.8 to 4.10 is the version of its OATH application
+}
+
 QString NitrokeyOathSession::idOf(const OathProtocol::SelectResponse &answer) const
 {
-    // The version is that of the OATH application, 4.8 to 4.10. On an NFC reader, another key can take its place.
-    const bool isOldNitrokey = answer.serialNumber == 0 && answer.version.major() == 4;
-    return isOldNitrokey ? QStringLiteral("4e6974726f6b6579") : answer.deviceId;  // "Nitrokey" in ASCII
+    // On an NFC reader, another key can take the place of the Nitrokey
+    return canBeOld(answer) ? QStringLiteral("4e6974726f6b6579") : answer.deviceId;  // "Nitrokey" in ASCII
 }
 
 OathResult<DeviceDetails> NitrokeyOathSession::readDetails()

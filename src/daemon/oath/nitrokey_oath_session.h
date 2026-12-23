@@ -19,6 +19,7 @@ namespace Daemon {
  * - It also waits for a touch to delete a credential, or to add one that needs a touch.
  * - It has no Management application, but tells its serial number when the OATH application is selected.
  *   Before firmware 1.5, it did not do that either, and its salt was another one in every answer.
+ * - If it has a PIN, it tells no salt at all.
  *
  * NOT thread-safe, like YkOathSession.
  */
@@ -27,6 +28,9 @@ class NitrokeyOathSession : public YkOathSession
 public:
     /// @param card has to outlive the session
     explicit NitrokeyOathSession(CardConnection &card);
+
+    /// @return Whether a Nitrokey with firmware before 1.5 can have answered so. A YubiKey 4 answers in the same way.
+    [[nodiscard]] static bool canBeOld(const OathProtocol::SelectResponse &answer);
 
     /**
      * @brief Lists the credentials without calculating any codes

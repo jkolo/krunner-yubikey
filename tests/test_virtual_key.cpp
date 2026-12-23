@@ -130,6 +130,11 @@ private Q_SLOTS:
         VirtualNitrokey oldNitrokey(ID, Version(4, 10, 0));
         QCOMPARE(select(oldNitrokey), hex("7903 040a00 7108 1234567890abcdef 9000"));
         QCOMPARE(select(oldNitrokey), hex("7903 040a00 7108 1234567890abcdf0 9000"));
+
+        nitrokey.setPin();
+        QCOMPARE(select(nitrokey), hex("7903 040d00 8201 08 8f04 01020304 9000"));
+        oldNitrokey.setPin();
+        QCOMPARE(select(oldNitrokey), hex("7903 040a00 8201 08 9000"));
     }
 
     void testNeedsSelect()

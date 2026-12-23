@@ -17,6 +17,8 @@
 #include <optional>
 #include <stop_token>
 
+#include <winscard.h>
+
 #include "daemon/oath/oath_device.h"
 #include "helpers/log_capture.h"
 #include "helpers/outcome.h"
@@ -627,6 +629,26 @@ private Q_SLOTS:
 
         QCOMPARE(request.result(), "CardGone");
         QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
+    }
+
+    /// A request can come before the first reading of the accounts, or after that has failed
+    void testTellsWhyAccountsAreUnknown()
+    {
+        putExistingCredentialOnKey();
+        QCOMPARE(code(), "NotReady");
+
+        VirtualPcsc::setErrorHook([](const QByteArray &command) {
+            const bool isListed = command.startsWith(QByteArray::fromHex("00a40001")) || command.startsWith(QByteArray::fromHex("00a1"));
+            return isListed ? SCARD_E_NOT_TRANSACTED : SCARD_S_SUCCESS;
+        });
+        m_device->updateCredentialCacheAsync();
+        QTRY_COMPARE(m_device->state(), DeviceState::Error);
+        QCOMPARE(code(), "Pcsc (0x80100016)");
+
+        VirtualPcsc::setErrorHook({});
+        readAccounts();
+        QCOMPARE(code().size(), 6);
+        QCOMPARE(code(QStringLiteral("GitHub:other")), "NoSuchCredential");
     }
 
     void testTriesAgainIfKeyDoesNotStart()

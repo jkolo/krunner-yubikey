@@ -28,6 +28,12 @@ VirtualNitrokey::VirtualNitrokey(const QString &salt, const Version &application
 {
 }
 
+void VirtualNitrokey::setPin()
+{
+    const QMutexLocker locker(&m_mutex);
+    m_hasPin = true;
+}
+
 QByteArray VirtualNitrokey::execute(const Command &command)
 {
     Locker locker(&m_mutex);
@@ -73,7 +79,8 @@ VirtualNitrokey::Answer VirtualNitrokey::answerTo(const Command &command, Locker
 
 VirtualNitrokey::Answer VirtualNitrokey::select()
 {
-    const QByteArray answer = versionField(m_application) + field(0x71, m_salt);
+    const QByteArray answer = versionField(m_application)
+        + (m_hasPin ? field(0x82, QByteArray::fromHex("08")) : field(0x71, m_salt));
     ++m_salt.back();
     if (m_application < Version(4, 11, 0)) {
         return answer;

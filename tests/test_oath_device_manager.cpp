@@ -11,11 +11,15 @@
 #include <QThreadPool>
 #include <QtConcurrent>
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <thread>
 #include <tuple>
+
+#include <winscard.h>
 
 #include "daemon/infrastructure/pcsc_worker_pool.h"
 #include "daemon/oath/oath_device.h"
@@ -40,6 +44,9 @@ const QString KEY_ID = QStringLiteral("1234567890abcdef");
 const QString OTHER_KEY_ID = QStringLiteral("fedcba0987654321");
 const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
 const QString OTHER_READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 01 00");
+const QString NFC_READER = QStringLiteral("Some NFC reader 00 00");
+/// Of all Nitrokeys with firmware before 1.5, which do not tell which one they are
+const QString OLD_NITROKEY_ID = QStringLiteral("4e6974726f6b6579");
 const QString NAME = QStringLiteral("GitHub:user");
 const QString SECRET = QStringLiteral("JBSWY3DPEHPK3PXP");
 
@@ -49,6 +56,12 @@ using Request = std::function<void(CredentialService &, PasswordService &)>;
 class OtherCard : public VirtualOathDevice
 {
     QByteArray execute(const Command &) override { return statusWord(0x6A82); }
+};
+
+/// Tells nothing but the version of its OATH application, 5.4.3
+class NamelessKey : public VirtualOathDevice
+{
+    QByteArray execute(const Command &) override { return QByteArray::fromHex("79030504039000"); }
 };
 
 std::shared_ptr<VirtualOathDevice> makeKey(const QString &id)
@@ -150,7 +163,7 @@ private Q_SLOTS:
         QTest::addColumn<Version>("application");
         QTest::newRow("by the name of the reader")
             << QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00") << Version(4, 10, 0);
-        QTest::newRow("by the serial number in its answer") << QStringLiteral("Some NFC reader 00 00") << Version(4, 11, 0);
+        QTest::newRow("by the serial number in its answer") << NFC_READER << Version(4, 11, 0);
     }
 
     void testRecognizesNitrokeys()
@@ -178,6 +191,18 @@ private Q_SLOTS:
         QCOMPARE(log.warnings(), QStringList());
     }
 
+    void testIgnoresKeyWithoutId()
+    {
+        const LogCapture log;
+        VirtualPcsc::placeCard(NFC_READER, std::make_shared<NamelessKey>());
+
+        m_manager->startMonitoring();
+
+        QTRY_COMPARE(log.warnings().size(), 1);
+        QVERIFY2(log.warnings().first().contains("Could not connect to the card in"), qPrintable(log.warnings().first()));
+        QCOMPARE(m_connected->count(), 0);
+    }
+
     void testPausesBetweenCommands_data()
     {
         QTest::addColumn<int>("pause");
@@ -201,7 +226,7 @@ private Q_SLOTS:
             times.append(timer.elapsed());
         });
         // Recognized as a Nitrokey only by its answers, for which it gets another kind of session
-        VirtualPcsc::plugIn(QStringLiteral("Some NFC reader 00 00"), std::make_shared<VirtualNitrokey>(KEY_ID));
+        VirtualPcsc::plugIn(NFC_READER, std::make_shared<VirtualNitrokey>(KEY_ID));
 
         m_manager->startMonitoring();
         QTRY_COMPARE(m_connected->count(), 1);
@@ -210,12 +235,12 @@ private Q_SLOTS:
 
         const QMutexLocker locker(&mutex);
         QCOMPARE_GE(times.size(), 4);
+        qint64 shortest = std::numeric_limits<qint64>::max();  // a busy machine makes others longer
         for (qsizetype i = 1; i < times.size(); ++i) {
-            QCOMPARE_GE(times.at(i) - times.at(i - 1), pause);
+            shortest = std::min(shortest, times.at(i) - times.at(i - 1));
         }
-        if (pause == 0) {
-            QCOMPARE_LT(times.last() - times.first(), 30 * times.size());
-        }
+        QCOMPARE_GE(shortest, pause);
+        QCOMPARE_LT(shortest, pause + 30);
     }
 
     void testConnectsEachKeyOnce()
@@ -315,22 +340,33 @@ private Q_SLOTS:
         QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
     }
 
+    void testNoticesReplacementDuringRequest_data()
+    {
+        QTest::addColumn<std::shared_ptr<VirtualOathDevice>>("newCard");
+        QTest::addColumn<QStringList>("connected");
+        QTest::newRow("key") << makeKey(OTHER_KEY_ID) << QStringList(OTHER_KEY_ID);
+        QTest::newRow("card without the application")
+            << std::shared_ptr<VirtualOathDevice>(std::make_shared<OtherCard>()) << QStringList();
+    }
+
     /// If another program resets the new card at once, the old connection does not tell any more that its card is gone
     void testNoticesReplacementDuringRequest()
     {
+        QFETCH(const std::shared_ptr<VirtualOathDevice>, newCard);
+        QFETCH(const QStringList, connected);
         VirtualPcsc::placeCard(READER, m_key);
         m_manager->startMonitoring();
         QTRY_COMPARE(m_connected->count(), 1);
         const DeviceLease lease = m_manager->acquireDevice(KEY_ID);
 
-        VirtualPcsc::placeCard(READER, makeKey(OTHER_KEY_ID));
+        VirtualPcsc::placeCard(READER, newCard);
         VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::Warm);
         const QFuture<QString> request = QtConcurrent::run([&lease] { return outcome(lease->fetchCredentials()); });
 
         QCOMPARE(request.result(), "CardGone");
-        QTRY_COMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
+        QTRY_COMPARE(m_manager->getConnectedDeviceIds(), connected);
         finishWork();
-        QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
+        QCOMPARE(m_manager->getConnectedDeviceIds(), connected);
     }
 
     /// After "ykman oath reset". PC/SC only tells that somebody has reset the card, as after every use of ykman.
@@ -353,20 +389,29 @@ private Q_SLOTS:
     void testKnowsOldNitrokeyAgain_data()
     {
         QTest::addColumn<QString>("reader");
-        QTest::newRow("in a USB port") << QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00");
-        QTest::newRow("on an NFC reader") << QStringLiteral("Some NFC reader 00 00");
+        QTest::addColumn<bool>("getsPin");
+        for (const bool getsPin : {false, true}) {
+            const char *const pin = getsPin ? ", gets a PIN" : "";
+            QTest::addRow("in a USB port%s", pin) << QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00") << getsPin;
+            QTest::addRow("on an NFC reader%s", pin) << NFC_READER << getsPin;
+        }
     }
 
     /// Before firmware 1.5, a Nitrokey has no ID: it makes up another one every time that somebody asks
     void testKnowsOldNitrokeyAgain()
     {
         QFETCH(const QString, reader);
-        m_key = std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 10, 0));
+        QFETCH(const bool, getsPin);
+        const auto key = std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 10, 0));
+        m_key = key;
         m_key->addAccount({.name = NAME.toUtf8()});
         VirtualPcsc::plugIn(reader, m_key);
         m_manager->startMonitoring();
         QTRY_COMPARE(m_connected->count(), 1);
         const QString deviceId = m_connected->first().first().toString();
+        if (getsPin) {
+            key->setPin();
+        }
 
         for (int i = 0; i < 2; ++i) {
             m_manager->getDevice(deviceId)->updateCredentialCacheAsync();
@@ -381,6 +426,37 @@ private Q_SLOTS:
         VirtualPcsc::plugIn(reader, m_key);
         QTRY_COMPARE(m_connected->count(), 2);
         QCOMPARE(m_connected->last().first().toString(), deviceId);
+    }
+
+    /// Somebody lifts the key off the reader too early, so that its answer to one of the first commands gets lost
+    void testNeverMistakesOldNitrokey_data()
+    {
+        QTest::addColumn<int>("lostCommand");
+        for (const int command : {1, 2, 3}) {
+            QTest::addRow("command %d", command) << command;
+        }
+    }
+
+    void testNeverMistakesOldNitrokey()
+    {
+        QFETCH(const int, lostCommand);
+        const auto commands = std::make_shared<std::atomic<int>>(0);
+        VirtualPcsc::setErrorHook([commands, lostCommand](const QByteArray &) {
+            return ++*commands == lostCommand ? SCARD_E_NOT_TRANSACTED : SCARD_S_SUCCESS;
+        });
+        const auto key = std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 10, 0));
+        VirtualPcsc::placeCard(NFC_READER, key);
+        m_manager->startMonitoring();
+        QTRY_COMPARE_GE(commands->load(), lostCommand);
+        finishWork();
+
+        VirtualPcsc::takeCard(NFC_READER);
+        VirtualPcsc::placeCard(NFC_READER, key);
+
+        QTRY_COMPARE(m_manager->getConnectedDeviceIds(), QStringList(OLD_NITROKEY_ID));
+        for (const QList<QVariant> &connected : std::as_const(*m_connected)) {
+            QCOMPARE(connected.first().toString(), OLD_NITROKEY_ID);
+        }
     }
 
     void testWaitsForKeyThatStartsUp()

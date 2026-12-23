@@ -22,24 +22,42 @@ namespace Daemon {
 
 namespace {
 
-std::unique_ptr<YkOathSession> createSession(bool isNitrokey, CardConnection &card)
-{
-    if (isNitrokey) {
-        return std::make_unique<NitrokeyOathSession>(card);
-    }
-    return std::make_unique<YkOathSession>(card);
-}
-
 /// Recognizes a Nitrokey on an NFC reader. Otherwise, the name of its reader tells what it is.
 /// @param selected The first answer of the key in this session
-bool isNitrokey(const OathProtocol::SelectResponse &selected, YkOathSession &session)
+OathResult<bool> isNitrokey(const OathProtocol::SelectResponse &selected, YkOathSession &session)
 {
     if (selected.serialNumber != 0) {
         return true;  // YubiKeys do not tell it here
     }
-    // Before firmware 1.5, Nitrokeys did not tell it either, but made up another ID for every answer
-    const OathResult<OathProtocol::SelectResponse> selectedAgain = session.select();
-    return selectedAgain && selectedAgain->deviceId != selected.deviceId;
+    if (!NitrokeyOathSession::canBeOld(selected)) {
+        return false;
+    }
+    // Unlike a YubiKey 4, it makes up another salt for every answer, or tells none if it has a PIN
+    return session.select().transform([&selected](const OathProtocol::SelectResponse &selectedAgain) {
+        return selectedAgain.salt.isEmpty() || selectedAgain.salt != selected.salt;
+    });
+}
+
+/// Selects the OATH application of a key
+/// @return The kind of session that fits the key
+OathResult<std::unique_ptr<YkOathSession>> startSession(CardConnection &card)
+{
+    if (!card.readerName().contains(QStringLiteral("nitrokey"), Qt::CaseInsensitive)) {
+        auto session = std::make_unique<YkOathSession>(card);
+        const OathResult<bool> needsOther = session->select().and_then(
+            [&session](const OathProtocol::SelectResponse &selected) { return isNitrokey(selected, *session); });
+        if (!needsOther) {
+            return std::unexpected(needsOther.error());
+        }
+        if (!*needsOther) {
+            return session;
+        }
+    }
+    auto session = std::make_unique<NitrokeyOathSession>(card);
+    if (const OathResult<OathProtocol::SelectResponse> selected = session->select(); !selected) {
+        return std::unexpected(selected.error());
+    }
+    return session;
 }
 
 } // namespace
@@ -57,25 +75,23 @@ OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerNa
         return std::unexpected(transaction.begun().error());
     }
 
-    const bool hasNitrokeyName = readerName.contains(QStringLiteral("nitrokey"), Qt::CaseInsensitive);
-    std::unique_ptr<YkOathSession> session = createSession(hasNitrokeyName, **card);
-    OathResult<OathProtocol::SelectResponse> selected = session->select();
-    if (selected && !hasNitrokeyName && isNitrokey(*selected, *session)) {
-        session = createSession(true, **card);
-        selected = session->select();
+    OathResult<std::unique_ptr<YkOathSession>> session = startSession(**card);
+    if (!session) {
+        return std::unexpected(session.error());
     }
-    if (!selected) {
-        return std::unexpected(selected.error());
+    const QString deviceId = (*session)->selected().deviceId;
+    if (deviceId.isEmpty()) {  // Nothing would tell this key apart from others
+        return std::unexpected(OathError{.kind = OathError::Kind::Protocol, .code = ResponseApdu::SUCCESS});
     }
-    const PasswordState passwordState = session->requiresPassword() ? PasswordState::Known : PasswordState::NotNeeded;
+    const PasswordState passwordState = (*session)->requiresPassword() ? PasswordState::Known : PasswordState::NotNeeded;
 
-    const OathResult<DeviceDetails> details = session->readDetails();
+    const OathResult<DeviceDetails> details = (*session)->readDetails();
     if (!details) {
         return std::unexpected(details.error());
     }
     // Everything that can fail comes before, because the device takes the connection that the transaction still uses
     return std::unique_ptr<OathDevice>(
-        new OathDevice(selected->deviceId, *details, passwordState, *std::move(card), std::move(session)));
+        new OathDevice(deviceId, *details, passwordState, *std::move(card), *std::move(session)));
 }
 
 OathDevice::OathDevice(QObject *parent)
@@ -202,13 +218,14 @@ std::invoke_result_t<Operation> OathDevice::withCard(const std::optional<QString
     }
 
     const OathResult<OathProtocol::SelectResponse> selected = m_session->select();
-    if (!selected) {
-        return std::unexpected(selected.error());
-    }
-    if (selected->deviceId != m_deviceId) {
-        qCWarning(YubiKeyOathDeviceLog) << "Device" << selected->deviceId << "is now in the reader of device" << m_deviceId;
+    const bool isReplaced = selected ? selected->deviceId != m_deviceId : selected.error().kind == OathError::Kind::NotSupported;
+    if (isReplaced) {
+        qCWarning(YubiKeyOathDeviceLog) << "Another card is now in the reader of device" << m_deviceId;
         Q_EMIT cardReplaced();
         return std::unexpected(OathError{.kind = OathError::Kind::CardGone});
+    }
+    if (!selected) {
+        return std::unexpected(selected.error());
     }
 
     const SecureMemory::SecureString password = enteredPassword ? SecureMemory::SecureString(*enteredPassword) : this->password();
@@ -231,6 +248,9 @@ std::invoke_result_t<Operation> OathDevice::withCard(const std::optional<QString
 OathResult<GenerateCodeResult> OathDevice::generateCode(const QString &name)
 {
     return withCard(std::nullopt, [this, &name] -> OathResult<GenerateCodeResult> {
+        if (!hasReadCredentials()) {
+            return std::unexpected(lastError().value_or(OathError{.kind = OathError::Kind::NotReady}));
+        }
         const QList<OathCredential> knownCredentials = credentials();
         const auto credential = std::ranges::find(knownCredentials, name, &OathCredential::originalName);
         if (credential == knownCredentials.end()) {

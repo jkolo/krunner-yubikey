@@ -46,6 +46,8 @@ public:
     /// Selects the OATH application, which locks a key that has a password
     /// @return What the key tells about itself. Another ID means that it is another key.
     OathResult<OathProtocol::SelectResponse> select();
+    /// @return What the key has answered when the application was selected
+    [[nodiscard]] const OathProtocol::SelectResponse &selected() const { return m_selected; }
     /// Does nothing if the key has no password
     OathResult<void> unlock(const QString &password);
     /// @return Whether the key had a password when the application was selected
@@ -84,8 +86,6 @@ protected:
 
     /// @return The ID of the key that has answered so
     [[nodiscard]] virtual QString idOf(const OathProtocol::SelectResponse &answer) const { return answer.deviceId; }
-    /// @return What the key has answered when the application was selected
-    [[nodiscard]] const OathProtocol::SelectResponse &selected() const { return m_selected; }
 
 private:
     [[nodiscard]] QByteArray deriveKey(const QString &password) const;

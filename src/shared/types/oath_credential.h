@@ -95,7 +95,7 @@ struct OathCredential {
 
 // QDebug operator for debug output
 inline QDebug operator<<(QDebug debug, const OathCredential &cred) {
-    QDebugStateSaver saver(debug);
+    const QDebugStateSaver saver(debug);
     debug.nospace() << "OathCredential(" << cred.originalName << ")";
     return debug;
 }

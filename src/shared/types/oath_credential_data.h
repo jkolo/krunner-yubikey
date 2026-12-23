@@ -18,7 +18,7 @@ namespace Shared {
 enum class OathAlgorithm {
     SHA1 = 0x01,
     SHA256 = 0x02,
-    SHA512 = 0x03
+    SHA512 = 0x03,
 };
 
 /**
@@ -26,7 +26,7 @@ enum class OathAlgorithm {
  */
 enum class OathType {
     HOTP = 0x01,
-    TOTP = 0x02
+    TOTP = 0x02,
 };
 
 /**
@@ -72,13 +72,11 @@ struct OathCredentialData {
             return i18n("Digits must be 6, 7, or 8");
         }
 
-        if (type == OathType::TOTP) {
-            if (period <= 0) {
-                return i18n("Period must be positive");
-            }
+        if (type == OathType::TOTP && period <= 0) {
+            return i18n("Period must be positive");
         }
 
-        return QString(); // Valid
+        return {}; // Valid
     }
 
     /**
@@ -95,7 +93,7 @@ struct OathCredentialData {
 
 // QDebug operator for debug output
 inline QDebug operator<<(QDebug debug, const OathCredentialData &data) {
-    QDebugStateSaver saver(debug);
+    const QDebugStateSaver saver(debug);
     debug.nospace() << "OathCredentialData("
                     << "name=" << data.name
                     << ", issuer=" << data.issuer
@@ -121,9 +119,13 @@ inline QString algorithmToString(OathAlgorithm algo) {
 }
 
 inline OathAlgorithm algorithmFromString(const QString &str) {
-    QString upper = str.toUpper();
-    if (upper == QStringLiteral("SHA256")) return OathAlgorithm::SHA256;
-    if (upper == QStringLiteral("SHA512")) return OathAlgorithm::SHA512;
+    const QString upper = str.toUpper();
+    if (upper == QStringLiteral("SHA256")) {
+        return OathAlgorithm::SHA256;
+    }
+    if (upper == QStringLiteral("SHA512")) {
+        return OathAlgorithm::SHA512;
+    }
     return OathAlgorithm::SHA1; // Default
 }
 

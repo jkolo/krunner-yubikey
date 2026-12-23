@@ -35,6 +35,8 @@ using Shared::OathCredentialData;
 class OtpauthUriParser
 {
 public:
+    OtpauthUriParser() = delete;
+
     /**
      * @brief Parses otpauth:// URI into OathCredentialData
      * @param uri otpauth:// URI string
@@ -45,9 +47,6 @@ public:
      * - otpauth://hotp/ACME:john@example.com?secret=HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ&issuer=ACME&counter=0
      */
     static Result<OathCredentialData> parse(const QString &uri);
-
-private:
-    OtpauthUriParser() = delete; // Utility class - no instances
 };
 
 } // namespace Daemon

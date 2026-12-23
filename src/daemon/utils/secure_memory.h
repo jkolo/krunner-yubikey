@@ -20,12 +20,13 @@ namespace Daemon {
 class SecureMemory
 {
 public:
+    SecureMemory() = delete;
+
     /**
      * @brief Securely wipes QString contents from memory
      * @param str QString to wipe
      *
      * Overwrites string data with zeros before deallocation.
-     * Uses explicit_bzero if available, fallback to volatile memset.
      */
     static void wipeString(QString &str);
 
@@ -93,14 +94,6 @@ public:
         const QString &data() const { return m_data; }
 
         /**
-         * @brief Implicit conversion to QString for API compatibility
-         * @return const reference to QString
-         *
-         * Allows passing SecureString to functions expecting const QString&
-         */
-        operator const QString&() const { return m_data; }
-
-        /**
          * @brief Check if string is empty
          */
         bool isEmpty() const { return m_data.isEmpty(); }
@@ -108,9 +101,6 @@ public:
     private:
         QString m_data;
     };
-
-private:
-    SecureMemory() = delete;  // Static utility class
 };
 
 } // namespace Daemon

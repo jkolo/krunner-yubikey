@@ -36,21 +36,6 @@ inline QString safeByteInfo(const QByteArray &data)
 /**
  * @brief Returns masked serial number (shows only last 4 digits).
  */
-inline QString maskSerial(quint32 serial)
-{
-    if (serial == 0) {
-        return QStringLiteral("(none)");
-    }
-    const QString serialStr = QString::number(serial);
-    if (serialStr.length() <= 4) {
-        return serialStr;
-    }
-    return QStringLiteral("****%1").arg(serialStr.right(4));
-}
-
-/**
- * @brief Returns masked serial number from string.
- */
 inline QString maskSerial(const QString &serial)
 {
     if (serial.isEmpty()) {
@@ -60,6 +45,11 @@ inline QString maskSerial(const QString &serial)
         return serial;
     }
     return QStringLiteral("****%1").arg(serial.right(4));
+}
+
+inline QString maskSerial(quint32 serial)
+{
+    return maskSerial(serial == 0 ? QString() : QString::number(serial));
 }
 
 /**

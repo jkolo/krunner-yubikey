@@ -56,7 +56,7 @@ public:
     [[nodiscard]] std::expected<QByteArray, LONG> transmit(const QByteArray &command);
 
 private:
-    CardConnection(SCARDCONTEXT context, SCARDHANDLE card, const QString &readerName);
+    CardConnection(SCARDCONTEXT context, SCARDHANDLE card, QString readerName);
 
     /// @return SCARD_W_RESET_CARD if the connection has to be replaced first
     LONG tryToBeginTransaction();

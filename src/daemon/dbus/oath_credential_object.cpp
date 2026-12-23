@@ -34,7 +34,6 @@ OathCredentialObject::OathCredentialObject(Shared::OathCredential credential,
     , m_deviceId(std::move(deviceId))
     , m_service(service)
     , m_connection(std::move(connection))
-    , m_registered(false)
 {
     // Object path will be set by parent (YubiKeyDeviceObject)
     // For now, construct it here for logging
@@ -182,7 +181,7 @@ void OathCredentialObject::executeWithCodeGeneration(bool handleTouch, const Cod
     disconnectPending();
 
     if (showTouch) {
-        auto *device = m_service->getDevice(m_deviceId);
+        const auto *device = m_service->getDevice(m_deviceId);
         if (device) {
             // Capture values now - device may be destroyed later
             const Shared::DeviceModel deviceModel = device->deviceModel();
@@ -192,7 +191,7 @@ void OathCredentialObject::executeWithCodeGeneration(bool handleTouch, const Cod
             // Show notification when device emits preemptive touchRequired() signal
             // (fired from worker thread just before CALCULATE APDU - LED blinks immediately after)
             m_touchSignalConnection = connect(device, &OathDevice::touchRequired,
-                this, [this, credentialName, timeout, deviceModel]() {
+                this, [this, credentialName, timeout, deviceModel] {
                     if (m_touchSignalConnection) {
                         disconnect(m_touchSignalConnection);
                         m_touchSignalConnection = {};
@@ -287,10 +286,10 @@ void OathCredentialObject::CopyToClipboard()
         QElapsedTimer actionTimer;
         actionTimer.start();
 
-        auto *device = m_service->getDevice(m_deviceId);
+        const auto *device = m_service->getDevice(m_deviceId);
         const Shared::DeviceModel deviceModel = device ? device->deviceModel() : Shared::DeviceModel{};
 
-        auto result = m_service->getActionCoordinator()->executeActionWithNotification(
+        const auto result = m_service->getActionCoordinator()->executeActionWithNotification(
             code, m_credential.originalName, QStringLiteral("copy"), deviceModel);
         const bool success = (result == ActionExecutor::ActionResult::Success);
 
@@ -332,7 +331,7 @@ void OathCredentialObject::TypeCode(bool fallbackToCopy)
         QElapsedTimer actionTimer;
         actionTimer.start();
 
-        auto result = m_service->getActionCoordinator()->executeTypeOnly(code, m_credential.originalName);
+        const auto result = m_service->getActionCoordinator()->executeTypeOnly(code, m_credential.originalName);
         bool success = (result == ActionExecutor::ActionResult::Success);
 
         qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] executeTypeOnly took"
@@ -340,9 +339,9 @@ void OathCredentialObject::TypeCode(bool fallbackToCopy)
 
         if (!success && fallbackToCopy) {
             qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: TypeCode failed, falling back to clipboard";
-            auto *device = m_service->getDevice(m_deviceId);
+            const auto *device = m_service->getDevice(m_deviceId);
             const Shared::DeviceModel deviceModel = device ? device->deviceModel() : Shared::DeviceModel{};
-            auto copyResult = m_service->getActionCoordinator()->executeActionWithNotification(
+            const auto copyResult = m_service->getActionCoordinator()->executeActionWithNotification(
                 code, m_credential.originalName, QStringLiteral("copy"), deviceModel);
             success = (copyResult == ActionExecutor::ActionResult::Success);
         }

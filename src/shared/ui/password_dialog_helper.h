@@ -36,7 +36,7 @@ namespace PasswordDialogHelper {
 void showDialog(
     const QString &deviceId,
     const QString &deviceName,
-    OathManagerProxy *manager,
+    const OathManagerProxy *manager,
     QObject *parent,
     const std::function<void()> &onPasswordSuccess
 );

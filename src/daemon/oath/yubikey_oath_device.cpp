@@ -37,7 +37,7 @@ YubiKeyOathDevice::YubiKeyOathDevice(const QString &deviceId,
     // This ensures the session is active and ready for CALCULATE ALL without
     // executing SELECT before every request (major performance optimization)
     QByteArray sessionChallenge;
-    auto selectResult = m_session->selectOathApplication(sessionChallenge, m_firmwareVersion);
+    const auto selectResult = m_session->selectOathApplication(sessionChallenge, m_firmwareVersion);
     if (selectResult.isError()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to initialize OATH session:" << selectResult.error();
         // Continue anyway - session will retry on first operation if needed
@@ -47,7 +47,7 @@ YubiKeyOathDevice::YubiKeyOathDevice(const QString &deviceId,
 
     // Get extended device information (model, serial number, form factor)
     // This uses Management interface for YubiKey 4/5 or OTP GET_SERIAL + reader name for NEO
-    auto extResult = m_session->getExtendedDeviceInfo(readerName());
+    const auto extResult = m_session->getExtendedDeviceInfo(readerName());
     if (extResult.isError()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to get extended device info:" << extResult.error();
         // Fallback to firmware-based model detection

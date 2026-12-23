@@ -243,11 +243,14 @@ qreal MatchBuilder::calculateRelevance(const CredentialInfo &credential, const Q
 
     if (name.startsWith(lowerQuery)) {
         return 1.0;
-    } else if (issuer.startsWith(lowerQuery)) {
+    }
+    if (issuer.startsWith(lowerQuery)) {
         return 0.9;
-    } else if (account.startsWith(lowerQuery)) {
+    }
+    if (account.startsWith(lowerQuery)) {
         return 0.8;
-    } else if (name.contains(lowerQuery)) {
+    }
+    if (name.contains(lowerQuery)) {
         return 0.7;
     }
 

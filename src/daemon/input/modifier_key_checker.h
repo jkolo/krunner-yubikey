@@ -47,6 +47,8 @@ namespace Daemon {
 class ModifierKeyChecker
 {
 public:
+    ModifierKeyChecker() = delete;
+
     /**
      * @brief Checks if any monitored modifier keys are currently pressed
      *
@@ -92,13 +94,6 @@ public:
      * Must be called from main/UI thread.
      */
     static QStringList getPressedModifiers();
-
-private:
-    // Static utility class - no instances
-    ModifierKeyChecker() = delete;
-    ~ModifierKeyChecker() = delete;
-    ModifierKeyChecker(const ModifierKeyChecker&) = delete;
-    ModifierKeyChecker& operator=(const ModifierKeyChecker&) = delete;
 };
 
 } // namespace Daemon

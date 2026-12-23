@@ -19,20 +19,19 @@
 
 int main(int argc, char *argv[])
 {
-    // NOLINTNEXTLINE(misc-const-correctness) - QApplication is modified internally by Qt
-    QApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("yubikey-oath-daemon"));
-    app.setOrganizationName(QStringLiteral("jkolo"));
-    app.setOrganizationDomain(QStringLiteral("jkolo.pl"));
+    const QApplication app(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("yubikey-oath-daemon"));
+    QApplication::setOrganizationName(QStringLiteral("jkolo"));
+    QApplication::setOrganizationDomain(QStringLiteral("jkolo.pl"));
 
     // Daemon should continue running even when dialogs are closed
-    app.setQuitOnLastWindowClosed(false);
+    QApplication::setQuitOnLastWindowClosed(false);
 
     // Set translation domain for i18n
     KLocalizedString::setApplicationDomain("yubikey_oath");
 
     // Set desktop file name for XDG Portal app ID
-    app.setDesktopFileName(QStringLiteral("pl.jkolo.yubikey.oath.daemon"));
+    QApplication::setDesktopFileName(QStringLiteral("pl.jkolo.yubikey.oath.daemon"));
 
     // Create service
     const YubiKeyOath::Daemon::OathDBusService service;
@@ -50,7 +49,7 @@ int main(int argc, char *argv[])
     KSignalHandler::self()->watchSignal(SIGTERM);
     QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QCoreApplication::quit);
 
-    const int exitCode = app.exec();
+    const int exitCode = QApplication::exec();
 
     // ~OathDBusService() waits for the requests that still use it, but another application can hold a
     // device for any length of time

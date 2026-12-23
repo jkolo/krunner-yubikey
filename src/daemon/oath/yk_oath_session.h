@@ -68,7 +68,7 @@ public:
      * @param card Connection to the card. It must outlive the session.
      * @param deviceId Device ID (hex string) for logging/debugging
      */
-    YkOathSession(CardConnection &card, const QString &deviceId);
+    YkOathSession(CardConnection &card, QString deviceId);
     ~YkOathSession() override;
 
     // OATH protocol operations (virtual methods can be overridden in subclasses)

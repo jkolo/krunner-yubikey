@@ -36,7 +36,7 @@ std::optional<QString> CredentialCacheSearcher::findCachedCredentialDevice(
     if (!deviceIdHint.isEmpty()) {
         // Skip if device is currently connected
         if (!m_deviceManager->getDevice(deviceIdHint)) {
-            auto cachedCreds = m_database->getCredentials(deviceIdHint);
+            const auto cachedCreds = m_database->getCredentials(deviceIdHint);
             qCDebug(OathDaemonLog) << "CredentialCacheSearcher: Found" << cachedCreds.size()
                                       << "cached credentials for device:" << deviceIdHint;
 
@@ -53,14 +53,14 @@ std::optional<QString> CredentialCacheSearcher::findCachedCredentialDevice(
     }
 
     // No hint - search all offline devices
-    auto allDevices = m_database->getAllDevices();
+    const auto allDevices = m_database->getAllDevices();
     for (const auto &deviceRecord : allDevices) {
         // Skip connected devices
         if (m_deviceManager->getDevice(deviceRecord.deviceId)) {
             continue;
         }
 
-        auto cachedCreds = m_database->getCredentials(deviceRecord.deviceId);
+        const auto cachedCreds = m_database->getCredentials(deviceRecord.deviceId);
         for (const auto &cred : cachedCreds) {
             if (cred.originalName == credentialName) {
                 qCDebug(OathDaemonLog)

@@ -66,7 +66,7 @@ QList<DeviceInfo> DeviceLifecycleService::listDevices()
         const bool isConnected = connectedDeviceIds.contains(deviceId);
         if (isConnected) {
             // Get state from live device object
-            if (auto *device = m_deviceManager->getDevice(deviceId)) {
+            if (const auto *device = m_deviceManager->getDevice(deviceId)) {
                 info.state = device->state();
             } else {
                 // Device in connected list but no object available - treat as disconnected
@@ -79,7 +79,7 @@ QList<DeviceInfo> DeviceLifecycleService::listDevices()
 
         // Get firmware version, device model, serial number, and form factor from connected device
         if (isConnected) {
-            if (auto *device = m_deviceManager->getDevice(deviceId)) {
+            if (const auto *device = m_deviceManager->getDevice(deviceId)) {
                 info.firmwareVersion = device->firmwareVersion();
                 // Use DeviceModel struct fields directly
                 const DeviceModel& deviceModel = device->deviceModel();
@@ -131,7 +131,7 @@ QList<DeviceInfo> DeviceLifecycleService::listDevices()
 
         // Check if we have valid password in KWallet
         if (info.requiresPassword) {
-            const QString storedPassword = m_secretStorage->loadPasswordSync(deviceId);
+            const QString storedPassword = m_secretStorage->loadPasswordSync(deviceId).data();
             info.hasValidPassword = !storedPassword.isEmpty();
         } else {
             info.hasValidPassword = true;
@@ -273,19 +273,19 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
         // lease so the device can't be freed while the (slow) KWallet load worker and
         // its main-thread result handler run — a hot-unplug/Forget meanwhile would
         // otherwise leave a dangling device pointer (TASK-021).
-        auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
+        const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
         if (!*lease) {
             qCWarning(OathDaemonLog) << "DeviceLifecycleService: Device gone before async password load:" << deviceId;
             return;
         }
         OathDevice *dev = lease->get();
-        [[maybe_unused]] auto future = QtConcurrent::run([this, deviceId, lease, dev]() {
+        [[maybe_unused]] const auto future = QtConcurrent::run([this, deviceId, lease, dev] {
             qCDebug(OathDaemonLog) << "[Worker] Loading password from KWallet for device:" << deviceId;
 
-            const QString password = m_secretStorage->loadPasswordSync(deviceId);
+            const QString password = m_secretStorage->loadPasswordSync(deviceId).data();
 
             // Process result on main thread (lease keeps the device alive until then)
-            QMetaObject::invokeMethod(this, [deviceId, lease, dev, password]() {
+            QMetaObject::invokeMethod(this, [deviceId, lease, dev, password] {
                 if (!password.isEmpty()) {
                     qCDebug(OathDaemonLog) << "DeviceLifecycleService: Password loaded successfully from KWallet";
 

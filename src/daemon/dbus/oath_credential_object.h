@@ -242,7 +242,7 @@ private:
     OathService *m_service;               ///< Business logic service (not owned)
     QDBusConnection m_connection;            ///< D-Bus connection
     QString m_objectPath;                    ///< Our object path
-    bool m_registered;                       ///< Registration state
+    bool m_registered = false;                       ///< Registration state
     QMetaObject::Connection m_pendingConnection;       ///< Current one-shot signal connection
     QMetaObject::Connection m_touchSignalConnection;   ///< Connection to OathDevice::touchRequired()
 };

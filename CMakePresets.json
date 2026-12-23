@@ -29,20 +29,34 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
+    },
+    {
+      "name": "clang-tidy",
+      "displayName": "clang-tidy",
+      "description": "Checks src/ with clang-tidy while it is compiled",
+      "inherits": "clang-release",
+      "binaryDir": "${sourceDir}/build-clang-tidy",
+      "cacheVariables": {
+        "BUILD_TESTING": "OFF",
+        "ENABLE_CLANG_TIDY": "ON"
+      }
     }
   ],
   "buildPresets": [
     {
       "name": "clang-debug",
       "displayName": "Clang Debug Build",
-      "configurePreset": "clang-debug",
-      "jobs": 0
+      "configurePreset": "clang-debug"
     },
     {
       "name": "clang-release",
       "displayName": "Clang Release Build",
-      "configurePreset": "clang-release",
-      "jobs": 0
+      "configurePreset": "clang-release"
+    },
+    {
+      "name": "clang-tidy",
+      "displayName": "clang-tidy",
+      "configurePreset": "clang-tidy"
     }
   ],
   "testPresets": [

@@ -16,7 +16,6 @@ namespace Daemon {
 
 SecretStorage::SecretStorage(QObject *parent)
     : QObject(parent)
-    , m_wallet(nullptr)
 {
     qCDebug(SecretStorageLog) << "Initialized";
 }
@@ -135,13 +134,13 @@ bool SecretStorage::removePassword(const QString &deviceId)
     QString const key = passwordKey(deviceId);
     int const result = m_wallet->removeEntry(key);
 
-    if (result == 0) {
-        qCDebug(SecretStorageLog) << "Password removed successfully for:" << deviceId;
-        return true;
-    } else {
+    if (result != 0) {
         qCWarning(SecretStorageLog) << "Failed to remove password for:" << deviceId;
         return false;
     }
+
+    qCDebug(SecretStorageLog) << "Password removed successfully for:" << deviceId;
+    return true;
 }
 
 SecureMemory::SecureString SecretStorage::loadRestoreToken()

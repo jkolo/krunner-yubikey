@@ -434,11 +434,11 @@ void AddCredentialDialog::onCaptured(const QImage &image)
     updateOverlayStatus(i18n("Processing QR code"));
 
     // Run QR parsing + URI parsing in background thread (CPU-heavy)
-    QFuture<Result<OathCredentialData>> const future = QtConcurrent::run([image]() -> Result<OathCredentialData> {
+    QFuture<Result<OathCredentialData>> const future = QtConcurrent::run([image] -> Result<OathCredentialData> {
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Background QR parsing started";
 
         // Parse QR code from in-memory image (static method - thread-safe)
-        auto qrResult = QrCodeParser::parse(image);
+        const auto qrResult = QrCodeParser::parse(image);
 
         if (qrResult.isError()) {
             qCWarning(OathDaemonLog) << "AddCredentialDialog: QR parsing failed:" << qrResult.error();
@@ -462,10 +462,10 @@ void AddCredentialDialog::onCaptured(const QImage &image)
     // Use QFutureWatcher to get notified when QR parsing is done (in UI thread)
     auto *watcher = new QFutureWatcher<Result<OathCredentialData>>(this);
     connect(watcher, &QFutureWatcher<Result<OathCredentialData>>::finished,
-            this, [this, watcher]() {
+            this, [this, watcher] {
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Background QR parsing finished";
 
-        auto result = watcher->result();
+        const auto result = watcher->result();
 
         // Hide overlay (UI thread)
         hideProcessingOverlay();
@@ -520,7 +520,7 @@ void AddCredentialDialog::onCancelled()
 void AddCredentialDialog::hideProcessingOverlay()
 {
     qCDebug(OathDaemonLog) << "AddCredentialDialog: Hiding processing overlay";
-    m_processingOverlay->hide();
+    m_processingOverlay->finish();
     m_scanQrButton->setEnabled(true);
     m_form->setEnabled(true);
     m_okButton->setEnabled(true);

@@ -20,7 +20,7 @@ namespace Shared {
 enum class DeviceBrand : uint8_t {
     Unknown = 0x00,  ///< Unknown or undetected brand
     YubiKey = 0x01,  ///< Yubico YubiKey (NEO, 4, 5, Bio, Security Key)
-    Nitrokey = 0x02  ///< Nitrokey 3 series (3A, 3C, Mini)
+    Nitrokey = 0x02, ///< Nitrokey 3 series (3A, 3C, Mini)
     // Future: SoloKey = 0x03, OnlyKey = 0x04, etc.
 };
 

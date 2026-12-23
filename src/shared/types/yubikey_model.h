@@ -30,7 +30,7 @@ enum class YubiKeySeries : uint8_t {
     SecurityKey = 0x04,  ///< Security Key Series (FIDO-only, budget line)
     YubiKeyNEO = 0x10,   ///< YubiKey NEO (legacy, first NFC-enabled)
     YubiKey4 = 0x11,     ///< YubiKey 4 Series (legacy, pre-FIDO2)
-    YubiKey4FIPS = 0x12  ///< YubiKey 4 FIPS Series (legacy, FIPS certified)
+    YubiKey4FIPS = 0x12, ///< YubiKey 4 FIPS Series (legacy, FIPS certified)
 };
 
 /**
@@ -42,7 +42,7 @@ enum class YubiKeyVariant : uint8_t {
     Standard = 0x00,      ///< Standard keychain size
     Nano = 0x01,          ///< Ultra-compact, stay-in-port (1/3 size)
     DualConnector = 0x02, ///< Dual connector (5Ci only - USB-C + Lightning)
-    EnhancedPIN = 0x10    ///< Enhanced PIN firmware variant (subscription only)
+    EnhancedPIN = 0x10,   ///< Enhanced PIN firmware variant (subscription only)
 };
 
 /**
@@ -50,12 +50,12 @@ enum class YubiKeyVariant : uint8_t {
  *
  * Encoding: Byte 2 (PP) of 0xSSVVPPFF (bitfield - can have multiple)
  */
-enum YubiKeyPort : uint8_t {
+enum class YubiKeyPort : uint8_t {
     NoPort = 0x00,   ///< No port (invalid)
     USB_A = 0x01,    ///< USB-A (traditional rectangular USB)
     USB_C = 0x02,    ///< USB-C (modern reversible USB)
     Lightning = 0x04, ///< Lightning (Apple iOS connector)
-    NFC = 0x08       ///< NFC (Near-Field Communication wireless)
+    NFC = 0x08,      ///< NFC (Near-Field Communication wireless)
 };
 Q_DECLARE_FLAGS(YubiKeyPorts, YubiKeyPort)
 Q_DECLARE_OPERATORS_FOR_FLAGS(YubiKeyPorts)
@@ -65,7 +65,7 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(YubiKeyPorts)
  *
  * Encoding: Byte 3 (FF) of 0xSSVVPPFF (bitfield - can have multiple)
  */
-enum YubiKeyCapability : uint8_t {
+enum class YubiKeyCapability : uint8_t {
     NoCapability = 0x00, ///< No capability (invalid)
     FIDO2 = 0x01,        ///< FIDO2/WebAuthn (modern passwordless)
     FIDO_U2F = 0x02,     ///< FIDO U2F (legacy 2FA)
@@ -74,7 +74,7 @@ enum YubiKeyCapability : uint8_t {
     OATH_TOTP = 0x10,    ///< OATH-TOTP (time-based OTP, RFC 6238)
     PIV = 0x20,          ///< PIV (Smart Card, NIST SP 800-73-4)
     OpenPGP = 0x40,      ///< OpenPGP (email encryption/signing)
-    HMAC_SHA1 = 0x80     ///< HMAC-SHA1 Challenge-Response
+    HMAC_SHA1 = 0x80,    ///< HMAC-SHA1 Challenge-Response
 };
 Q_DECLARE_FLAGS(YubiKeyCapabilities, YubiKeyCapability)
 Q_DECLARE_OPERATORS_FOR_FLAGS(YubiKeyCapabilities)

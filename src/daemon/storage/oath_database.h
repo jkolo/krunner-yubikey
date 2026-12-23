@@ -45,13 +45,13 @@ public:
     struct DeviceRecord {
         QString deviceId;           ///< Unique device identifier (hex string)
         QString deviceName;         ///< Friendly name
-        bool requiresPassword;      ///< Device requires password for OATH access
+        bool requiresPassword = false; ///< Device requires password for OATH access
         QDateTime lastSeen;         ///< Last time device was connected
         QDateTime createdAt;        ///< When device was first added to database
         Version firmwareVersion;    ///< Firmware version (from Management or OATH SELECT)
-        YubiKeyModel deviceModel;   ///< Device model (series, variant, ports, capabilities)
-        quint32 serialNumber;       ///< Device serial number (0 if unavailable)
-        quint8 formFactor;          ///< Form factor (1=Keychain, 2=Nano, etc., 0 if unavailable)
+        YubiKeyModel deviceModel = 0; ///< Device model (series, variant, ports, capabilities)
+        quint32 serialNumber = 0;   ///< Device serial number (0 if unavailable)
+        quint8 formFactor = 0;      ///< Form factor (1=Keychain, 2=Nano, etc., 0 if unavailable)
     };
 
     /**

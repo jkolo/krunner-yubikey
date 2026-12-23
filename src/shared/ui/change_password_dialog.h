@@ -81,15 +81,15 @@ Q_SIGNALS:
 private:
     QString m_deviceId;
     bool m_requiresPassword;
-    QLabel *m_deviceNameLabel;
-    QLineEdit *m_oldPasswordField;
-    QLineEdit *m_newPasswordField;
-    QLineEdit *m_confirmPasswordField;
-    QCheckBox *m_removePasswordCheckbox;
-    QLabel *m_errorLabel;
-    KMessageWidget *m_messageWidget;
-    QPushButton *m_okButton;
-    QProgressBar *m_progressBar;
+    QLabel *m_deviceNameLabel = nullptr;
+    QLineEdit *m_oldPasswordField = nullptr;
+    QLineEdit *m_newPasswordField = nullptr;
+    QLineEdit *m_confirmPasswordField = nullptr;
+    QCheckBox *m_removePasswordCheckbox = nullptr;
+    QLabel *m_errorLabel = nullptr;
+    KMessageWidget *m_messageWidget = nullptr;
+    QPushButton *m_okButton = nullptr;
+    QProgressBar *m_progressBar = nullptr;
 
     void setupUi(const QString &deviceName);
     void onOkClicked();

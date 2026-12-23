@@ -32,9 +32,9 @@ QString toHex(quint16 statusWord)
 
 } // namespace
 
-YkOathSession::YkOathSession(CardConnection &card, const QString &deviceId) // NOLINT(modernize-pass-by-value) - const ref for consistency
+YkOathSession::YkOathSession(CardConnection &card, QString deviceId)
     : m_card(card)
-    , m_deviceId(deviceId)
+    , m_deviceId(std::move(deviceId))
     , m_oathProtocol(std::make_unique<YKOathProtocol>())
 {
     qCDebug(YubiKeyOathDeviceLog) << "YkOathSession created for device" << m_deviceId;
@@ -306,7 +306,8 @@ Result<void> YkOathSession::authenticate(const QString &password, const QString 
         }
         qCDebug(YubiKeyOathDeviceLog) << "Authentication successful";
         return Result<void>::success();
-    } else if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
+    }
+    if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
         qCDebug(YubiKeyOathDeviceLog) << "Wrong password";
         return Result<void>::error(i18n("Wrong password"));
     }
@@ -570,7 +571,7 @@ Result<void> YkOathSession::changePassword(const QString &oldPassword,
 
     // If old password provided, authenticate first
     if (!oldPassword.isEmpty()) {
-        auto authResult = authenticate(oldPassword, deviceId);
+        const auto authResult = authenticate(oldPassword, deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication with old password failed:" << authResult.error();
             return Result<void>::error(i18n("Wrong current password: %1", authResult.error()));
@@ -595,7 +596,7 @@ Result<ExtendedDeviceInfo> YkOathSession::getExtendedDeviceInfo(const QString &r
     qCDebug(YubiKeyOathDeviceLog) << "getExtendedDeviceInfo() for device" << m_deviceId;
 
     // Create parser lambda that captures m_oathProtocol
-    auto parseSelectResponse = [this](const QByteArray &response,
+    const auto parseSelectResponse = [this](const QByteArray &response,
                                        QString &deviceId,
                                        QByteArray &challenge,
                                        Version &firmware,

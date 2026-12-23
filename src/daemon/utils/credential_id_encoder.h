@@ -32,6 +32,8 @@ namespace Daemon {
 class CredentialIdEncoder
 {
 public:
+    CredentialIdEncoder() = delete;
+
     /**
      * @brief Encodes credential name for use in D-Bus object path
      * @param credentialName Full credential name (issuer:account or just account)
@@ -43,9 +45,6 @@ public:
      * - Maximum 200 characters (longer names are hashed)
      */
     [[nodiscard]] static QString encode(const QString &credentialName);
-
-private:
-    CredentialIdEncoder() = delete;  // Pure utility class
 };
 
 } // namespace Daemon

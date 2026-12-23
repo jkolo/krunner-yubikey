@@ -57,7 +57,7 @@ public:
     DeviceLease acquireDevice(const QString &deviceId) override
     {
         OathDevice *const device = getDevice(deviceId);
-        return device ? DeviceLease(this, device) : DeviceLease();
+        return {nullptr, device};  // the test owns the device, so nobody has to know when the lease ends
     }
 
     /**

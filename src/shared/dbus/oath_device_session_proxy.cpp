@@ -20,7 +20,6 @@ OathDeviceSessionProxy::OathDeviceSessionProxy(const QString &objectPath,
                                                  QObject *parent)
     : QObject(parent)
     , m_objectPath(objectPath)
-    , m_interface(nullptr)
 {
     // Create D-Bus interface for method calls
     m_interface = new QDBusInterface(QLatin1String(SERVICE_NAME),

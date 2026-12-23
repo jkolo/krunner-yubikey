@@ -80,7 +80,7 @@ OathService::OathService(QObject *parent)
 
     // Initialize devices from database after signal connections are established
     // This ensures OathManagerObject receives deviceConnected signals for all known devices
-    QTimer::singleShot(0, this, [this]() {
+    QTimer::singleShot(0, this, [this] {
         qCDebug(OathDaemonLog) << "OathService: Emitting deviceConnected signals for known devices from database";
         const QList<DeviceInfo> devices = listDevices();
         for (const auto &devInfo : devices) {

@@ -27,7 +27,7 @@ ProcessingOverlay::ProcessingOverlay(QWidget *parent)
     connect(m_animationTimer, &QTimer::timeout, this, &ProcessingOverlay::onAnimationTick);
 
     // Initially hidden
-    QWidget::hide();
+    hide();
 }
 
 void ProcessingOverlay::setupUi()
@@ -136,7 +136,7 @@ void ProcessingOverlay::updateStatus(const QString &message)
     fadeOut->setEasingCurve(QEasingCurve::InOutQuad);
 
     // When fade out finishes, update text and fade in
-    connect(fadeOut, &QPropertyAnimation::finished, this, [this, message]() {
+    connect(fadeOut, &QPropertyAnimation::finished, this, [this, message] {
         // Update text while invisible
         m_baseStatusText = message;
         m_animationDots = 0;
@@ -155,7 +155,7 @@ void ProcessingOverlay::updateStatus(const QString &message)
     fadeOut->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
-void ProcessingOverlay::hide()
+void ProcessingOverlay::finish()
 {
     // Stop animation timer
     m_animationTimer->stop();
@@ -163,8 +163,7 @@ void ProcessingOverlay::hide()
     // Reset opacity for next time
     m_opacityEffect->setOpacity(0.0);
 
-    // Hide overlay
-    QWidget::hide();
+    hide();
 }
 
 void ProcessingOverlay::onAnimationTick()

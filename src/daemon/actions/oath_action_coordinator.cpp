@@ -37,17 +37,19 @@ TouchWorkflowCoordinator::OperationType stringToOperationType(const QString &act
 {
     if (actionType == QStringLiteral("generate")) {
         return TouchWorkflowCoordinator::OperationType::Generate;
-    } else if (actionType == QStringLiteral("copy")) {
-        return TouchWorkflowCoordinator::OperationType::Copy;
-    } else if (actionType == QStringLiteral("type")) {
-        return TouchWorkflowCoordinator::OperationType::Type;
-    } else if (actionType == QStringLiteral("delete")) {
-        return TouchWorkflowCoordinator::OperationType::Delete;
-    } else {
-        // Default to Generate for unknown action types
-        qCWarning(OathActionCoordinatorLog) << "Unknown action type:" << actionType << "- defaulting to Generate";
-        return TouchWorkflowCoordinator::OperationType::Generate;
     }
+    if (actionType == QStringLiteral("copy")) {
+        return TouchWorkflowCoordinator::OperationType::Copy;
+    }
+    if (actionType == QStringLiteral("type")) {
+        return TouchWorkflowCoordinator::OperationType::Type;
+    }
+    if (actionType == QStringLiteral("delete")) {
+        return TouchWorkflowCoordinator::OperationType::Delete;
+    }
+    // Default to Generate for unknown action types
+    qCWarning(OathActionCoordinatorLog) << "Unknown action type:" << actionType << "- defaulting to Generate";
+    return TouchWorkflowCoordinator::OperationType::Generate;
 }
 } // anonymous namespace
 
@@ -206,7 +208,7 @@ bool OathActionCoordinator::executeActionInternal(const QString &deviceId,
                                                      const QString &actionType)
 {
     // Get device (use first connected if deviceId empty)
-    auto *device = m_service->getDevice(deviceId);
+    const auto *device = m_service->getDevice(deviceId);
 
     // If device not found, try cached credential (offline device with cached credentials)
     if (!device) {

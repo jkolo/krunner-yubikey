@@ -55,6 +55,8 @@ struct ManagementDeviceInfo {
 class ManagementProtocol
 {
 public:
+    ManagementProtocol() = delete;
+
     // Class byte for Management commands
     static constexpr quint8 CLA = 0x00;
 
@@ -164,10 +166,6 @@ public:
      * @return Human-readable form factor name
      */
     static QString formFactorToString(quint8 formFactor);
-
-private:
-    // Private constructor - utility class only
-    ManagementProtocol() = delete;
 };
 
 } // namespace Daemon

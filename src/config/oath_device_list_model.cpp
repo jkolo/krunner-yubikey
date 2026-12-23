@@ -169,7 +169,7 @@ void OathDeviceListModel::showPasswordDialog(const QString &deviceId,
         deviceName,
         m_manager,
         this,
-        [this]() {
+        [this] {
             // Success - refresh device list from manager
             refreshDevices();
         }
@@ -199,7 +199,7 @@ void OathDeviceListModel::showChangePasswordDialog(const QString &deviceId,
         device->requiresPassword,
         m_manager,
         this,
-        [this]() {
+        [this] {
             // Success - refresh device list from manager
             refreshDevices();
         }

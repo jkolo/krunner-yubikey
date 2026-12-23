@@ -417,14 +417,15 @@ void OathRunner::run(const KRunner::RunnerContext &context, const KRunner::Query
         }
 
         return;
-    } else if (actionId == QStringLiteral("type")) {
+    }
+    if (actionId == QStringLiteral("type")) {
         // Type action must execute AFTER KRunner closes completely
         // Use QTimer to delay execution until window closes
         qCDebug(OathRunnerLog) << "Scheduling type action (async) for KRunner to close";
 
         // Schedule execution: wait for KRunner to close (100ms delay - optimized)
         // Capture by value (QString is copy-on-write, safe for async execution)
-        QTimer::singleShot(100, this, [this, credentialName, deviceId]() {
+        QTimer::singleShot(100, this, [this, credentialName, deviceId] {
             qCDebug(OathRunnerLog) << "Executing type action (async) after KRunner close:" << credentialName;
 
             // Re-find credential (proxy might have changed during delay)
@@ -450,13 +451,14 @@ void OathRunner::run(const KRunner::RunnerContext &context, const KRunner::Query
 
         // Return immediately - action will execute asynchronously
         return;
-    } else {  // copy - fire-and-forget async call
-        qCDebug(OathRunnerLog) << "Executing copy action (async) via credential proxy";
-        credential->copyToClipboard();
-        // Result will be delivered via ClipboardCopied signal
-        // TouchWorkflowCoordinator will show notifications if needed
-        qCDebug(OathRunnerLog) << "Copy action requested (async)";
     }
+
+    // copy - fire-and-forget async call
+    qCDebug(OathRunnerLog) << "Executing copy action (async) via credential proxy";
+    credential->copyToClipboard();
+    // Result will be delivered via ClipboardCopied signal
+    // TouchWorkflowCoordinator will show notifications if needed
+    qCDebug(OathRunnerLog) << "Copy action requested (async)";
 }
 
 void OathRunner::showPasswordDialog(const QString &deviceId, const QString &deviceName)
@@ -469,7 +471,7 @@ void OathRunner::showPasswordDialog(const QString &deviceId, const QString &devi
         deviceName,
         m_manager,
         this,
-        []() {
+        [] {
             // Password success callback - daemon already saved password
             qCDebug(OathRunnerLog) << "Password saved successfully";
         }

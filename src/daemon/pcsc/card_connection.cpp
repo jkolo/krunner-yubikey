@@ -58,10 +58,10 @@ std::expected<std::unique_ptr<CardConnection>, LONG> CardConnection::open(const 
     return std::unique_ptr<CardConnection>(new CardConnection(context, card, readerName));
 }
 
-CardConnection::CardConnection(SCARDCONTEXT context, SCARDHANDLE card, const QString &readerName)
+CardConnection::CardConnection(SCARDCONTEXT context, SCARDHANDLE card, QString readerName)
     : m_context(context)
     , m_card(card)
-    , m_readerName(readerName)
+    , m_readerName(std::move(readerName))
 {
 }
 

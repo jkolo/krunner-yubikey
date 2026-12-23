@@ -54,7 +54,7 @@ public:
         SerialNumberRole,  // Device serial number
         FormFactorRole,  // Device form factor code
         CapabilitiesRole,  // Device capabilities (QStringList)
-        LastSeenRole  // Last time device was seen (QDateTime)
+        LastSeenRole, // Last time device was seen (QDateTime)
     };
 
     /**

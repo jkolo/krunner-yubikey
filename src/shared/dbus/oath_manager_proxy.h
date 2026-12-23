@@ -170,7 +170,7 @@ private Q_SLOTS:
     void onDBusServiceUnregistered(const QString &serviceName);
     void onGetManagedObjectsFinished(QDBusPendingCallWatcher *watcher);
 
-private:  // NOLINT(readability-redundant-access-specifiers) - Required to close Q_SLOTS section for moc
+private:
     explicit OathManagerProxy(QObject *parent = nullptr);
 
     void setupServiceWatcher();

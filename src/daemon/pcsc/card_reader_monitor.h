@@ -67,6 +67,11 @@ protected:
 
 private:
     /**
+     * @brief Ends whatever the thread is waiting for
+     */
+    void wakeUp();
+
+    /**
      * @brief Looks once at all readers and waits for a change, but not longer than a second
      * @return False if the PC/SC service is gone
      */

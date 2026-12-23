@@ -142,11 +142,11 @@ private Q_SLOTS:
                             const QVariantMap &changedProperties,
                             const QStringList &invalidatedProperties);
 
-private:  // NOLINT(readability-redundant-access-specifiers) - Required to close Q_SLOTS section for moc
+private:
     void connectToSignals();
 
     QString m_objectPath;
-    QDBusInterface *m_interface;
+    QDBusInterface *m_interface = nullptr;
 
     // Cached properties
     DeviceState m_state{DeviceState::Disconnected}; // connection lifecycle state

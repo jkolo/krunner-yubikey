@@ -148,7 +148,7 @@ QImage ScreenshotCapturer::imageFromData(const QByteArray& data,
         {QStringLiteral("ARGB32"), QImage::Format_ARGB32},
         {QStringLiteral("argb8888"), QImage::Format_ARGB32},
         {QStringLiteral("RGB32"), QImage::Format_RGB32},
-        {QStringLiteral("RGBA8888"), QImage::Format_RGBA8888}
+        {QStringLiteral("RGBA8888"), QImage::Format_RGBA8888},
     };
 
     const QImage::Format imageFormat = formatMap.value(format, QImage::Format_ARGB32);
@@ -208,7 +208,6 @@ void ScreenshotCapturer::performCapture(int timeout)
 
     // 2. Create Unix pipe for data transfer with RAII
     std::array<int, 2> pipeFds{};
-    // NOLINT(cppcoreguidelines-pro-bounds-array-to-pointer-decay) - POSIX pipe2() API requirement
     if (pipe2(pipeFds.data(), O_CLOEXEC | O_NONBLOCK) != 0) {
         qCWarning(ScreenshotCaptureLog) << "Failed to create pipe:" << strerror(errno);
         Q_EMIT cancelled();
@@ -231,7 +230,7 @@ void ScreenshotCapturer::performCapture(int timeout)
     // 4. Prepare screenshot options
     const QVariantMap options = {
         {QStringLiteral("include-cursor"), false},
-        {QStringLiteral("native-resolution"), true}
+        {QStringLiteral("native-resolution"), true},
     };
 
     qCDebug(ScreenshotCaptureLog) << "Calling CaptureWorkspace with pipe FD";
@@ -280,7 +279,7 @@ void ScreenshotCapturer::performCapture(int timeout)
 
     // Simplified lambda using extracted methods
     const QFuture<QPair<bool, QImage>> future = QtConcurrent::run(
-        [fd, width, height, format, timeout]() -> QPair<bool, QImage>
+        [fd, width, height, format, timeout] -> QPair<bool, QImage>
     {
         const ScopedFileDescriptor scopedFd(fd);  // RAII ensures cleanup
 
@@ -308,7 +307,7 @@ void ScreenshotCapturer::performCapture(int timeout)
 
     // The watcher itself is the context: it must run, and free the image, even if 'this' is gone
     connect(watcher, &QFutureWatcher<QPair<bool, QImage>>::finished,
-            watcher, [self, watcher]()
+            watcher, [self, watcher]
     {
         // Check if object still exists
         if (!self) {

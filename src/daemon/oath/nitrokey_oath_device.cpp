@@ -37,7 +37,7 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
     // This ensures the session is active and ready for CALCULATE ALL without
     // executing SELECT before every request (major performance optimization)
     QByteArray sessionChallenge;
-    auto selectResult = m_session->selectOathApplication(sessionChallenge, m_firmwareVersion);
+    const auto selectResult = m_session->selectOathApplication(sessionChallenge, m_firmwareVersion);
     if (selectResult.isError()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to initialize OATH session:" << selectResult.error();
         // Continue anyway - session will retry on first operation if needed
@@ -47,7 +47,7 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
 
     // Get extended device information (model, serial number, form factor)
     // Nitrokey uses SELECT command (0x79 tag) for firmware and serial
-    auto extResult = m_session->getExtendedDeviceInfo(readerName());
+    const auto extResult = m_session->getExtendedDeviceInfo(readerName());
     if (extResult.isError()) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to get extended device info:" << extResult.error();
         // Fallback to Nitrokey-specific model detection from reader name + firmware

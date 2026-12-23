@@ -230,12 +230,12 @@ public:
      */
     void addCredentialProxy(const QString &objectPath, const QVariantMap &properties);
 
-private:  // NOLINT(readability-redundant-access-specifiers) - Required to close Q_SLOTS section for moc
+private:
     void connectToSignals();
     void removeCredentialProxy(const QString &objectPath);
 
     QString m_objectPath;
-    QDBusInterface *m_interface;
+    QDBusInterface *m_interface = nullptr;
 
     // Cached properties
     QString m_deviceId; // const - hex device ID from D-Bus
@@ -246,7 +246,7 @@ private:  // NOLINT(readability-redundant-access-specifiers) - Required to close
     YubiKeyModel m_deviceModelCode{0}; // const - numeric model code (0xSSVVPPFF)
     QString m_formFactor; // const - human-readable form factor string
     QStringList m_capabilities; // const - list of capability strings
-    bool m_requiresPassword;
+    bool m_requiresPassword = false;
     // Note: m_hasValidPassword, m_lastSeen, m_state, m_stateMessage moved to OathDeviceSessionProxy
 
     // Credential proxies (owned by this object via Qt parent-child)

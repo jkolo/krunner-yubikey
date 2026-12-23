@@ -30,8 +30,8 @@ namespace Daemon {
     class PasswordService;
     class DeviceLifecycleService;
     class CredentialService;
-}
-}
+} // namespace Daemon
+} // namespace YubiKeyOath
 
 namespace YubiKeyOath {
 namespace Daemon {

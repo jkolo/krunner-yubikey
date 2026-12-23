@@ -42,7 +42,7 @@ DBusNotificationManager::DBusNotificationManager(QObject* parent)
         this,
         {
             {"ActionInvoked", SLOT(onActionInvoked(uint, QString))},
-            {"NotificationClosed", SLOT(onNotificationClosed(uint, uint))}
+            {"NotificationClosed", SLOT(onNotificationClosed(uint, uint))},
         }
     );
 

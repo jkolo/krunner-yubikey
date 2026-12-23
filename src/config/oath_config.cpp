@@ -13,7 +13,7 @@ namespace YubiKeyOath {
 namespace Config {
 using namespace YubiKeyOath::Shared;
 
-OathConfig::OathConfig(QObject *parent, const QVariantList &)
+OathConfig::OathConfig(QObject *parent, const QVariantList & /*args*/)
     : KCModule(qobject_cast<QWidget *>(parent))
     , m_ui(new OathConfigForm(widget()))
     , m_deviceModel(std::make_unique<OathDeviceListModel>(OathManagerProxy::instance(), nullptr))

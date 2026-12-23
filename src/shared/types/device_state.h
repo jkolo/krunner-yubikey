@@ -27,7 +27,7 @@ enum class DeviceState : uint8_t {
     Authenticating = 0x02,      ///< Loading password from KWallet or authenticating
     FetchingCredentials = 0x03, ///< Fetching credentials via CALCULATE_ALL
     Ready = 0x04,               ///< Fully initialized and ready for operations
-    Error = 0xFF                ///< Initialization or operation failed
+    Error = 0xFF,               ///< Initialization or operation failed
 };
 
 /**

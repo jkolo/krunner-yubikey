@@ -145,7 +145,8 @@ void OathDeviceManager::onPcscServiceLost()
     for (Connecting &connecting : m_connecting) {
         connecting = {.cardGone = true};
     }
-    const QStringList deviceIds = getConnectedDeviceIds();
+    // The destructor calls this, too, when the functions of a subclass are gone already
+    const QStringList deviceIds = OathDeviceManager::getConnectedDeviceIds();
     for (const QString &deviceId : deviceIds) {
         disconnectDevice(deviceId);
     }
@@ -186,10 +187,8 @@ void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
         device->setSessionRateLimitMs(m_config->pcscRateLimitMs());
     }
 
-    device->setKeepAlive([this, device] -> std::shared_ptr<void> {
-        const QMutexLocker locker(&m_devicesMutex);
-        ++findDevice(device)->leases;  // may be retired already
-        return std::make_shared<DeviceLease>(this, device);
+    device->setKeepAlive([this, device] {
+        return keepAlive(device);
     });
     connect(device, &OathDevice::credentialCacheFetched,
             this, [this, device, deviceId](const QList<OathCredential> &credentials) {
@@ -258,7 +257,7 @@ QList<OathCredential> OathDeviceManager::getCredentials()
 }
 
 QStringList OathDeviceManager::getConnectedDeviceIds() const {
-    QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+    const QMutexLocker locker(&m_devicesMutex);
     QStringList deviceIds;
     for (const auto &devicePair : m_devices) {
         deviceIds.append(devicePair.first);
@@ -303,31 +302,36 @@ DeviceLease OathDeviceManager::acquireDevice(const QString &deviceId)
     return {this, it->second.device.get()};
 }
 
+std::shared_ptr<void> OathDeviceManager::keepAlive(OathDevice *device)
+{
+    const QMutexLocker locker(&m_devicesMutex);
+    ++findDevice(device).leases;
+    return std::make_shared<DeviceLease>(this, device);
+}
+
 void OathDeviceManager::releaseDevice(const OathDevice *device)
 {
     const QMutexLocker locker(&m_devicesMutex);
-    ManagedDevice *const managed = findDevice(device);
-    if (managed && --managed->leases == 0 && !m_retiredDevices.empty()) {
+    if (--findDevice(device).leases == 0 && !m_retiredDevices.empty()) {
         QMetaObject::invokeMethod(this, &OathDeviceManager::destroyRetiredDevices, Qt::QueuedConnection);
     }
 }
 
-OathDeviceManager::ManagedDevice *OathDeviceManager::findDevice(const OathDevice *device)
+OathDeviceManager::ManagedDevice &OathDeviceManager::findDevice(const OathDevice *device)
 {
     for (auto &[deviceId, managed] : m_devices) {
         if (managed.device.get() == device) {
-            return &managed;
+            return managed;
         }
     }
-    const auto retired = std::ranges::find_if(m_retiredDevices, [device](const ManagedDevice &managed) {
-        return managed.device.get() == device;
+    return *std::ranges::find_if(m_retiredDevices, [device](const ManagedDevice &retired) {
+        return retired.device.get() == device;
     });
-    return retired != m_retiredDevices.end() ? &*retired : nullptr;
 }
 
 OathDevice* OathDeviceManager::getDevice(const QString &deviceId)
 {
-    QMutexLocker locker(&m_devicesMutex);  // NOLINT(misc-const-correctness)
+    const QMutexLocker locker(&m_devicesMutex);
     const auto it = m_devices.find(deviceId);
     if (it != m_devices.end()) {
         return it->second.device.get();

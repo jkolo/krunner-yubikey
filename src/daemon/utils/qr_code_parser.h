@@ -22,6 +22,8 @@ using Shared::Result;
 class QrCodeParser
 {
 public:
+    QrCodeParser() = delete;
+
     /**
      * @brief Decodes QR code from in-memory image
      * @param image QImage to decode
@@ -37,9 +39,6 @@ public:
      * - Failed to decode QR code
      */
     static Result<QString> parse(const QImage &image);
-
-private:
-    QrCodeParser() = delete; // Utility class - no instances
 };
 
 } // namespace Daemon

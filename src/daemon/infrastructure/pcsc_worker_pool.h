@@ -22,7 +22,7 @@ namespace Daemon {
 enum class PcscOperationPriority {
     Background = 0,      ///< Background operations (credential refresh, monitoring)
     Normal = 10,         ///< Regular operations (device connection, initial fetch)
-    UserInteraction = 20 ///< User-initiated operations (generate code, add credential)
+    UserInteraction = 20, ///< User-initiated operations (generate code, add credential)
 };
 
 /**
@@ -53,6 +53,7 @@ public:
      * @return Reference to singleton instance
      */
     static PcscWorkerPool& instance();
+    ~PcscWorkerPool() override;
 
     /**
      * @brief Submits a PC/SC operation for execution
@@ -116,7 +117,6 @@ public:
 private:
     // Singleton - private constructor
     explicit PcscWorkerPool(QObject *parent = nullptr);
-    ~PcscWorkerPool() override;
 
     // Prevent copying
     Q_DISABLE_COPY(PcscWorkerPool)

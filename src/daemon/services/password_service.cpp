@@ -40,7 +40,7 @@ bool PasswordService::savePassword(const QString &deviceId, const QString &passw
         return false;
     }
 
-    auto authResult = device->authenticateWithPassword(password);
+    const auto authResult = device->authenticateWithPassword(password);
     if (authResult.isError()) {
         qCWarning(OathDaemonLog) << "PasswordService: Password is invalid:" << authResult.error();
 
@@ -93,7 +93,7 @@ bool PasswordService::changePassword(const QString &deviceId,
     }
 
     // Change password via OathSession (handles auth + SET_CODE)
-    auto changeResult = device->changePassword(oldPassword, newPassword);
+    const auto changeResult = device->changePassword(oldPassword, newPassword);
     if (changeResult.isError()) {
         qCWarning(OathDaemonLog) << "PasswordService: Failed to change password:" << changeResult.error();
         return false;

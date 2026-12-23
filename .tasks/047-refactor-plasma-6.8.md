@@ -141,7 +141,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | ID | Ustalenie | Miejsce | Etap | Wynik |
 |---|---|---|---|---|
 | C01 | Każdy test kompiluje źródła programu od nowa; 958 linii CMake, 283 wpisy źródeł | `tests/CMakeLists.txt` | 2 | zrobione: biblioteka `yubikey_oath_core`; `tests/CMakeLists.txt` 935 → 137 linii, kompilacji 548 → 215 |
-| C02 | clang-tidy włączony domyślnie jako błąd; z wersją 23 budowanie nie przechodzi | `CMakeLists.txt`, `.clang-tidy` | 2, zakończenie | otwarte |
+| C02 | clang-tidy włączony domyślnie jako błąd; z wersją 23 budowanie nie przechodzi | `CMakeLists.txt`, `.clang-tidy` | 2, zakończenie | zrobione: `src/` bez uwag; reguły obejmują teraz nagłówki i analizator, których przez błędy w `.clang-tidy` nigdy nie sprawdzano (analizator nie znalazł usterki); preset `clang-tidy` |
 | C03 | Brak minimalnych wersji Qt i KF; CMake 3.16, ECM 6.0.0 | `CMakeLists.txt` | 2 | zrobione: CMake 3.25, Qt 6.12, KF i ECM 6.33; przestarzałe API nie jest deklarowane |
 | C04 | Prawdopodobnie zbędne zależności: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland (rozstrzygnie kompilacja) | `CMakeLists.txt`, `src/*/CMakeLists.txt` | 2, 4 | zrobione: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland, Xtst i xkbcommon usunięte, program kompiluje się bez nich; libportal i X11 znikną w etapie 4 |
 | C05 | CI nie egzekwuje clang-tidy (`\|\| true`), buduje to samo kilka razy, wywołuje `podman` w obrazach, które raczej go nie mają | `.gitlab-ci.yml`, `Containerfile` | 2 | otwarte |

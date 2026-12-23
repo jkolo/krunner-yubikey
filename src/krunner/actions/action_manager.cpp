@@ -43,10 +43,9 @@ QString ActionManager::determineAction(const KRunner::QueryMatch &match,
             qCDebug(ActionExecutorLog) << "Using selected action:" << selectedActionId;
             qCDebug(ActionExecutorLog) << "=========== ActionManager::determineAction() END (button clicked) ===========";
             return selectedActionId;
-        } else {
-            qCWarning(ActionExecutorLog) << "Invalid selected action ID:" << selectedActionId
-                                        << "- falling back to primary action:" << primaryAction;
         }
+        qCWarning(ActionExecutorLog) << "Invalid selected action ID:" << selectedActionId
+                                    << "- falling back to primary action:" << primaryAction;
     } else {
         qCDebug(ActionExecutorLog) << "No action selected (Enter pressed) - using primary action from config";
     }
@@ -76,9 +75,11 @@ QString ActionManager::getActionName(const QString &actionId) const
 {
     if (actionId == QStringLiteral("copy")) {
         return i18n("Copy to clipboard");
-    } else if (actionId == QStringLiteral("type")) {
+    }
+    if (actionId == QStringLiteral("type")) {
         return i18n("Type code");
-    } else if (actionId == QStringLiteral("delete")) {
+    }
+    if (actionId == QStringLiteral("delete")) {
         return i18n("Delete credential");
     }
     return i18n("Unknown action");

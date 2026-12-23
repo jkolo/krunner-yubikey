@@ -26,15 +26,6 @@ ChangePasswordDialog::ChangePasswordDialog(QString deviceId,
     : QDialog(parent)
     , m_deviceId(std::move(deviceId))
     , m_requiresPassword(requiresPassword)
-    , m_deviceNameLabel(nullptr)
-    , m_oldPasswordField(nullptr)
-    , m_newPasswordField(nullptr)
-    , m_confirmPasswordField(nullptr)
-    , m_removePasswordCheckbox(nullptr)
-    , m_errorLabel(nullptr)
-    , m_messageWidget(nullptr)
-    , m_okButton(nullptr)
-    , m_progressBar(nullptr)
 {
     setWindowTitle(i18n("Change YubiKey Password"));
     setWindowFlags(Qt::Dialog | Qt::WindowStaysOnTopHint);
@@ -142,7 +133,7 @@ void ChangePasswordDialog::setupUi(const QString &deviceName)
             this, &ChangePasswordDialog::onRemovePasswordToggled);
 
     // Enable OK button based on input state and password requirement
-    auto updateOkButton = [this]() {
+    const auto updateOkButton = [this] {
         const bool hasOldPassword = !m_oldPasswordField->text().isEmpty();
         const bool removeMode = m_removePasswordCheckbox->isChecked();
         const bool hasNewPasswords = !m_newPasswordField->text().isEmpty() &&
@@ -309,7 +300,7 @@ void ChangePasswordDialog::setVerifying(bool verifying)
     m_okButton->setEnabled(!verifying);
 
     // Cancel button always enabled (get from button box parent)
-    if (auto *buttonBox = qobject_cast<QDialogButtonBox*>(m_okButton->parent())) {
+    if (const auto *buttonBox = qobject_cast<QDialogButtonBox*>(m_okButton->parent())) {
         if (auto *cancelButton = buttonBox->button(QDialogButtonBox::Cancel)) {
             cancelButton->setEnabled(true);
         }

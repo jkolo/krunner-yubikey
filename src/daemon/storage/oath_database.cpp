@@ -205,11 +205,11 @@ bool OathDatabase::addColumnIfNotExists(const QString &columnName, const QString
         QStringLiteral("firmware_version"),
         QStringLiteral("device_model"),
         QStringLiteral("serial_number"),
-        QStringLiteral("form_factor")
+        QStringLiteral("form_factor"),
     };
     static const QSet<QString> allowedTypes = {
         QStringLiteral("TEXT"),
-        QStringLiteral("INTEGER")
+        QStringLiteral("INTEGER"),
     };
 
     if (!allowedColumns.contains(columnName)) {

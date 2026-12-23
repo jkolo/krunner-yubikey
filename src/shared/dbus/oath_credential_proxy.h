@@ -237,7 +237,7 @@ private Q_SLOTS:
     void onReconnectRequired(const QString &deviceModel);
     void onReconnectCompleted(bool success);
 
-private:  // NOLINT(readability-redundant-access-specifiers) - Required to close Q_SLOTS section for moc
+private:
     void connectToSignals();
 
     QString m_objectPath;

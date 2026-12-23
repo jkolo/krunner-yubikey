@@ -15,7 +15,7 @@ namespace Daemon {
 ExtendedDeviceInfoFetcher::ExtendedDeviceInfoFetcher(
     ApduSender sendApdu,
     SelectResponseParser parseSelectResponse,
-    QString deviceId,  // NOLINT(modernize-pass-by-value) - QString has implicit sharing
+    QString deviceId,
     quint32 selectSerialNumber,
     const Version &firmwareVersion)
     : m_sendApdu(std::move(sendApdu))
@@ -182,7 +182,7 @@ bool ExtendedDeviceInfoFetcher::tryOtpApi(const QString &readerName, ExtendedDev
     }
 
     // Parse reader name for NEO detection (Yubico method)
-    auto readerInfo = OathProtocol::parseReaderNameInfo(readerName);
+    const auto readerInfo = OathProtocol::parseReaderNameInfo(readerName);
     if (readerInfo.valid && readerInfo.isNEO) {
         // YubiKey NEO detected via reader name
         info.formFactor = readerInfo.formFactor;  // USB_A_KEYCHAIN (0x01)

@@ -43,7 +43,7 @@ CardTransaction::CardTransaction(CardConnection &card,
 
         QByteArray challenge;
         Version firmwareVersion;
-        auto selectResult = session->selectOathApplication(challenge, firmwareVersion);
+        const auto selectResult = session->selectOathApplication(challenge, firmwareVersion);
 
         if (selectResult.isError()) {
             m_error = i18n("SELECT OATH failed: %1", selectResult.error());

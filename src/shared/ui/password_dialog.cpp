@@ -28,14 +28,6 @@ PasswordDialog::PasswordDialog(QString deviceId,
     : QDialog(parent)
     , m_deviceId(std::move(deviceId))
     , m_originalDeviceName(std::move(deviceName))
-    , m_deviceNameLabel(nullptr)
-    , m_editNameButton(nullptr)
-    , m_deviceNameField(nullptr)
-    , m_deviceNameLayout(nullptr)
-    , m_passwordField(nullptr)
-    , m_errorLabel(nullptr)
-    , m_okButton(nullptr)
-    , m_progressBar(nullptr)
 {
     setWindowTitle(i18n("Authorize YubiKey"));
     setWindowFlags(Qt::Dialog | Qt::WindowStaysOnTopHint);
@@ -146,7 +138,7 @@ bool PasswordDialog::eventFilter(QObject *watched, QEvent *event)
     if (watched == m_deviceNameField) {
         // Intercept Enter key to prevent default button activation
         if (event->type() == QEvent::KeyPress) {
-            auto *keyEvent = dynamic_cast<QKeyEvent*>(event);
+            const auto *keyEvent = dynamic_cast<QKeyEvent*>(event);
             if (keyEvent && (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
                 // Manually trigger editing finished (will save name via signal)
                 onNameEditingFinished();
@@ -176,7 +168,7 @@ void PasswordDialog::onOkClicked()
 
         // Defer signal emission to next event loop iteration
         // This allows UI to update (show spinner) before caller's blocking operations
-        QTimer::singleShot(0, [self, password]() {
+        QTimer::singleShot(0, [self, password] {
             // Check if dialog still exists (not closed/deleted)
             if (self) {
                 // Emit signal - do NOT close dialog

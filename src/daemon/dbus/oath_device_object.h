@@ -266,7 +266,7 @@ private:
     QDBusConnection m_connection;                       ///< D-Bus connection
     QString m_objectPath;                               ///< Our object path
     QString m_id;                                       ///< Public ID (last segment of path: serialNumber or dev_<deviceId>)
-    bool m_registered;                                  ///< Registration state
+    bool m_registered = false;                                  ///< Registration state
 
     std::unique_ptr<CredentialObjectManager> m_credentialManager;  ///< Manages credential D-Bus objects
 
@@ -274,8 +274,8 @@ private:
     QString m_name;
     quint8 m_state{0x00};  // DeviceState::Disconnected
     QString m_stateMessage;
-    bool m_requiresPassword;
-    bool m_hasValidPassword;
+    bool m_requiresPassword = false;
+    bool m_hasValidPassword = false;
     Shared::Version m_firmwareVersion;
     quint32 m_serialNumber{0};
     QString m_deviceModel;        ///< Human-readable model string

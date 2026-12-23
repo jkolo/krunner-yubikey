@@ -68,7 +68,7 @@ Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
         data.account = label.mid(colonPos + 1);
     } else {
         data.issuer = label;
-        data.account = label;
+        data.account = std::move(label);
     }
 
     // Override issuer if explicitly provided in query

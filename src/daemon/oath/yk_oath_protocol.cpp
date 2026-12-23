@@ -72,16 +72,14 @@ bool YKOathProtocol::parseSelectResponse(const QByteArray &response,
                 int const patch = static_cast<quint8>(data[pos + 4]);
                 outFirmwareVersion = Version(major, minor, patch);
             }
-        } else if (tag == TAG_SERIAL_NUMBER) {
+        } else if (tag == TAG_SERIAL_NUMBER && len == 4) {
             // Extract serial number (4 bytes, big-endian) - Nitrokey 3
             // YubiKey does NOT send this tag - uses Management API instead
-            if (len == 4) {
-                serialNumber = data.mid(pos + 2, len);
-                outSerialNumber = (static_cast<quint8>(serialNumber[0]) << 24) |
-                                 (static_cast<quint8>(serialNumber[1]) << 16) |
-                                 (static_cast<quint8>(serialNumber[2]) << 8) |
-                                 (static_cast<quint8>(serialNumber[3]));
-            }
+            serialNumber = data.mid(pos + 2, len);
+            outSerialNumber = (static_cast<quint8>(serialNumber[0]) << 24) |
+                             (static_cast<quint8>(serialNumber[1]) << 16) |
+                             (static_cast<quint8>(serialNumber[2]) << 8) |
+                             (static_cast<quint8>(serialNumber[3]));
         }
         // Ignore TAG_ALGORITHM (0x7B) - YubiKey-specific, not needed
 

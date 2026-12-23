@@ -69,7 +69,7 @@ OathDBusService::OathDBusService(QObject *parent)
 
     // Start PC/SC monitoring after D-Bus infrastructure is ready
     // Device D-Bus objects will be created asynchronously via deviceConnected signals
-    QTimer::singleShot(0, this, [this]() {
+    QTimer::singleShot(0, this, [this] {
         qCInfo(OathDaemonLog) << "OathDBusService: Starting PC/SC monitoring";
         m_service->getDeviceManager()->startMonitoring();
         qCDebug(OathDaemonLog) << "OathDBusService: PC/SC monitoring started successfully";

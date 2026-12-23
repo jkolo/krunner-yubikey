@@ -75,7 +75,7 @@ public:
     enum class ActionResult {
         Success,              ///< Action completed successfully
         Failed,               ///< Action failed completely (rare - usually has fallback)
-        WaitingForPermission  ///< Waiting for user to approve permission dialog (Portal only)
+        WaitingForPermission, ///< Waiting for user to approve permission dialog (Portal only)
     };
 
     /**

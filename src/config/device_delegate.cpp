@@ -84,13 +84,11 @@ public:
 
     void emitCommitData(QWidget *editor) const
     {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
         Q_EMIT m_delegate->commitData(editor);
     }
 
     void emitCloseEditor(QWidget *editor, QAbstractItemDelegate::EndEditHint hint) const
     {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
         Q_EMIT m_delegate->closeEditor(editor, hint);
     }
 
@@ -292,13 +290,13 @@ QWidget *DeviceDelegate::createEditor(QWidget *parent, const QStyleOptionViewIte
     editor->installEventFilter(filter);
 
     // Create signal emitter helper to work around const createEditor()
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    auto *emitter = new DelegateSignalEmitter(const_cast<DeviceDelegate*>(this), editor);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast) - signals are not const
+    const auto *emitter = new DelegateSignalEmitter(const_cast<DeviceDelegate*>(this), editor);
 
     // CRITICAL: Connect editingFinished to commit data
     // This handles focus loss (clicking elsewhere, Tab key, etc.)
     // Without this connection, changes are NOT saved when editor loses focus
-    connect(editor, &QLineEdit::editingFinished, emitter, [emitter, editor]() {
+    connect(editor, &QLineEdit::editingFinished, emitter, [emitter, editor] {
         qCDebug(OathConfigLog) << "DeviceDelegate: editingFinished - committing and closing editor";
         emitter->emitCommitData(editor);
         emitter->emitCloseEditor(editor, QAbstractItemDelegate::NoHint);
@@ -321,7 +319,7 @@ void DeviceDelegate::setEditorData(QWidget *editor, const QModelIndex &index) co
 void DeviceDelegate::setModelData(QWidget *editor, QAbstractItemModel *model,
                                  const QModelIndex &index) const
 {
-    auto *lineEdit = qobject_cast<QLineEdit *>(editor);
+    const auto *lineEdit = qobject_cast<QLineEdit *>(editor);
     if (!lineEdit) {
         return;
     }

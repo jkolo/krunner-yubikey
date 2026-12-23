@@ -260,8 +260,11 @@ private:
     /// these may be called while holding it.
     mutable QMutex m_devicesMutex;
 
-    /// @return Null if the device is unknown. The caller must hold m_devicesMutex.
-    ManagedDevice *findDevice(const OathDevice *device);
+    /// Like acquireDevice(), but also for a device that is not connected any more
+    std::shared_ptr<void> keepAlive(OathDevice *device);
+
+    /// Finds a device that is connected, retired or leased. The caller must hold m_devicesMutex.
+    ManagedDevice &findDevice(const OathDevice *device);
 };
 } // namespace Daemon
 } // namespace YubiKeyOath

@@ -28,11 +28,8 @@ DeviceBrand detectBrand(const QString& readerName,
     // Strategy #2: Serial number location + firmware version
     // Nitrokey 3: Has TAG_SERIAL_NUMBER (0x8F) in SELECT, firmware 4.14.0+
     // YubiKey: No TAG_SERIAL_NUMBER in SELECT (uses Management/PIV APIs)
-    if (hasSelectSerial) {
-        // Nitrokey 3 started with firmware 4.14.0
-        if (firmware >= Version(4, 14, 0)) {
-            return DeviceBrand::Nitrokey;
-        }
+    if (hasSelectSerial && firmware >= Version(4, 14, 0)) {
+        return DeviceBrand::Nitrokey;
     }
 
     // Strategy #3: Firmware version heuristics

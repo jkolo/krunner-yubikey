@@ -40,7 +40,6 @@ TouchWorkflowCoordinator::TouchWorkflowCoordinator(OathDeviceManager *deviceMana
     , m_touchHandler(touchHandler)
     , m_notificationOrchestrator(notificationOrchestrator)
     , m_config(config)
-    , m_pendingOperationType(OperationType::Generate)  // Initialize to default
 {
     init();
 }
@@ -79,7 +78,7 @@ void TouchWorkflowCoordinator::startTouchWorkflow(const QString &credentialName,
     // (after CALCULATE APDU is sent and device LED starts flashing)
 
     // Get device and connect to its touchRequired signal for delayed notification
-    auto *device = m_deviceManager->getDeviceOrFirst(deviceId);
+    const auto *device = m_deviceManager->getDeviceOrFirst(deviceId);
     if (device) {
         // Disconnect any previous connection
         if (m_deviceConnection) {
@@ -102,13 +101,13 @@ void TouchWorkflowCoordinator::startTouchWorkflow(const QString &credentialName,
     // Resolve and lease the device on the manager thread BEFORE the worker, so a
     // hot-unplug/Forget during touch-wait cannot free the device under the worker
     // (the worker previously called getDeviceOrFirst itself, a UAF) — TASK-021.
-    auto *resolved = m_deviceManager->getDeviceOrFirst(deviceId);
+    const auto *resolved = m_deviceManager->getDeviceOrFirst(deviceId);
     if (!resolved) {
         qCWarning(TouchWorkflowCoordinatorLog) << "Device not found:" << deviceId;
         onCodeGenerationFailed(credentialName, i18n("Failed to generate code"));
         return;
     }
-    auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(resolved->deviceId()));
+    const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(resolved->deviceId()));
     if (!*lease) {
         qCWarning(TouchWorkflowCoordinatorLog) << "Device not found (lease):" << deviceId;
         onCodeGenerationFailed(credentialName, i18n("Failed to generate code"));

@@ -22,7 +22,7 @@ namespace PasswordDialogHelper {
 void showDialog(
     const QString &deviceId,
     const QString &deviceName,
-    OathManagerProxy *manager,
+    const OathManagerProxy *manager,
     QObject *parent,
     const std::function<void()> &onPasswordSuccess)
 {
@@ -55,11 +55,11 @@ void showDialog(
                 const QPointer<PasswordDialog> dialogPtr(dlg);
 
                 // Get device proxy
-                auto *device = manager->getDevice(devId);
+                const auto *device = manager->getDevice(devId);
                 if (!device) {
                     qCWarning(YubiKeyUILog) << "Device not found:" << devId;
                     if (dialogPtr) {
-                        QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr]() {
+                        QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr] {
                             if (dialogPtr) {
                                 dialogPtr->showError(i18n("Device not found"));
                             }
@@ -73,7 +73,7 @@ void showDialog(
                 if (!session) {
                     qCWarning(YubiKeyUILog) << "Session proxy not found:" << devId;
                     if (dialogPtr) {
-                        QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr]() {
+                        QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr] {
                             if (dialogPtr) {
                                 dialogPtr->showError(i18n("Device session not found"));
                             }
@@ -86,13 +86,13 @@ void showDialog(
                 // KCM stays responsive to input during hardware verification (and a
                 // possible touch wait) — TASK-032. The result is handled on the GUI
                 // thread in the watcher's finished slot (lives on parent's thread).
-                QFuture<bool> const future = QtConcurrent::run([session, password]() -> bool {
+                QFuture<bool> const future = QtConcurrent::run([session, password] -> bool {
                     return session->savePassword(password);
                 });
 
                 auto *watcher = new QFutureWatcher<bool>(parent);
                 QObject::connect(watcher, &QFutureWatcher<bool>::finished, parent,
-                        [watcher, dialogPtr, devId, onPasswordSuccess]() {
+                        [watcher, dialogPtr, devId, onPasswordSuccess] {
                     watcher->deleteLater();
                     if (!dialogPtr) {
                         qCDebug(YubiKeyUILog) << "Password dialog was closed before verification completed";
@@ -115,7 +115,7 @@ void showDialog(
             });
 
     QObject::connect(dlg, &QDialog::rejected, parent,
-            []() {
+            [] {
                 qCDebug(YubiKeyUILog) << "Password dialog cancelled";
             });
 

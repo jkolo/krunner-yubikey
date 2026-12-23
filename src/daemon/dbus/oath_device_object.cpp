@@ -42,9 +42,6 @@ OathDeviceObject::OathDeviceObject(QString deviceId,
     , m_connection(std::move(connection))
     , m_objectPath(std::move(objectPath))
     , m_id(m_objectPath.section(QLatin1Char('/'), -1))  // Extract last segment of path
-    , m_registered(false)
-    , m_requiresPassword(false)
-    , m_hasValidPassword(false)
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Constructing for device:" << m_deviceId
                               << "at path:" << m_objectPath;
@@ -411,7 +408,7 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
 
     if (!m_service->getDevice(m_deviceId)) {
         qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential - device unavailable:" << m_deviceId;
-        return {QLatin1String("Error"), i18n("Device not found")};
+        return {.status = QStringLiteral("Error"), .message = i18n("Device not found")};
     }
 
     const QDBusMessage replyMsg = message().createReply();
@@ -430,8 +427,7 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
             Shared::AddCredentialResult finalResult = result;
             if (result.status == QLatin1String("Success")) {
                 const QString credId = CredentialIdEncoder::encode(result.message);
-                finalResult = {QLatin1String("Success"),
-                               QString::fromLatin1("%1/credentials/%2").arg(objectPath, credId)};
+                finalResult.message = QStringLiteral("%1/credentials/%2").arg(objectPath, credId);
             }
             QDBusMessage r = replyMsg;
             r << QVariant::fromValue(finalResult);
@@ -458,7 +454,7 @@ void OathDeviceObject::connectToDevice()
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Connecting to device:" << m_deviceId;
 
-    auto *device = m_service->getDevice(m_deviceId);
+    const auto *device = m_service->getDevice(m_deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Device not available:" << m_deviceId;
         // Set disconnected state

@@ -39,7 +39,7 @@ void showDialog(
     const QString &deviceId,
     const QString &deviceName,
     bool requiresPassword,
-    OathManagerProxy *manager,
+    const OathManagerProxy *manager,
     QObject *parent,
     const std::function<void()> &onPasswordChangeSuccess
 );

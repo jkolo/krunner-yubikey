@@ -354,7 +354,7 @@ void NotificationOrchestrator::updateNotificationWithProgress(
     }
 
     // Calculate timer progress using helper
-    auto progress = NotificationHelper::calculateTimerProgress(state.expirationTime, totalSeconds);
+    const auto progress = NotificationHelper::calculateTimerProgress(state.expirationTime, totalSeconds);
 
     if (progress.expired) {
         // Time's up - handle expiration
@@ -424,7 +424,7 @@ void NotificationOrchestrator::updateTouchNotification()
         [](int remainingSeconds) {
             return i18n("Timeout in %1s", remainingSeconds);
         },
-        [this]() {
+        [this] {
             // Custom expiration behavior: show timeout message
             qCDebug(NotificationOrchestratorLog) << "Touch timeout, showing timeout message";
             m_touch.timer->stop();
@@ -460,7 +460,7 @@ void NotificationOrchestrator::updateModifierNotification()
             body += i18n("Timeout in %1s", remainingSeconds);
             return body;
         },
-        [this]() {
+        [this] {
             // Custom expiration behavior: close and prepare for cancel notification
             qCDebug(NotificationOrchestratorLog) << "Modifier timeout expired";
             closeTimedNotification(m_modifier);
@@ -480,7 +480,7 @@ void NotificationOrchestrator::updateReconnectNotification()
         [](int remainingSeconds) {
             return i18n("Timeout in %1s", remainingSeconds);
         },
-        [this]() {
+        [this] {
             // Custom expiration behavior: notification already handled by ReconnectWorkflowCoordinator
             qCDebug(NotificationOrchestratorLog) << "Reconnect timeout reached";
             m_reconnect.timer->stop();

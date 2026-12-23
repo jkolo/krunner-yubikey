@@ -179,19 +179,15 @@ void PortalTextInput::preInitialize()
     qCDebug(TextInputLog) << "PortalTextInput: Pre-initializing Portal session";
 
     // Initialize portal if needed
-    if (!m_portal) {
-        if (!initializePortal()) {
-            qCWarning(TextInputLog) << "PortalTextInput: Pre-init failed - portal initialization failed";
-            return;
-        }
+    if (!m_portal && !initializePortal()) {
+        qCWarning(TextInputLog) << "PortalTextInput: Pre-init failed - portal initialization failed";
+        return;
     }
 
     // Create session if needed
-    if (!m_sessionReady) {
-        if (!createSession()) {
-            qCWarning(TextInputLog) << "PortalTextInput: Pre-init failed - session creation failed";
-            return;
-        }
+    if (!m_sessionReady && !createSession()) {
+        qCWarning(TextInputLog) << "PortalTextInput: Pre-init failed - session creation failed";
+        return;
     }
 
     qCDebug(TextInputLog) << "PortalTextInput: Pre-initialization complete - session ready";
@@ -238,19 +234,19 @@ bool PortalTextInput::createSession()
 
     // Shared async state (TASK-025): survives a caller timeout. The callback owns
     // one shared_ptr ref via user_data and releases it when it runs.
-    auto createState = std::make_shared<PortalAsyncState>();
+    const auto createState = std::make_shared<PortalAsyncState>();
     QEventLoop loop;
     createState->loop = &loop;
     createState->cancellable = g_cancellable_new();
 
     // Session-creation callback (captureless lambda → C function pointer).
-    auto callback = [](GObject *source_object, GAsyncResult *result, gpointer user_data) {
-        auto *holder = static_cast<std::shared_ptr<PortalAsyncState>*>(user_data);
+    const auto callback = [](GObject *source_object, GAsyncResult *result, gpointer user_data) {
+        const auto *holder = static_cast<std::shared_ptr<PortalAsyncState>*>(user_data);
         const std::shared_ptr<PortalAsyncState> state = *holder;
         delete holder;  // release the callback's ref slot
 
         GError *g_error = nullptr;
-        XdpSession *session = xdp_portal_create_remote_desktop_session_finish(  // NOLINT(misc-const-correctness) - ownership transfer
+        XdpSession *session = xdp_portal_create_remote_desktop_session_finish(
             XDP_PORTAL(source_object), result, &g_error);
 
         if (state->cancellable) {
@@ -324,7 +320,7 @@ bool PortalTextInput::createSession()
         restore_token,
         createState->cancellable,
         callback,
-        new std::shared_ptr<PortalAsyncState>(createState)  // NOLINT(cppcoreguidelines-owning-memory) - freed by the C callback
+        new std::shared_ptr<PortalAsyncState>(createState)
     );
 
     // Wait for callback with timeout
@@ -368,14 +364,14 @@ bool PortalTextInput::createSession()
 
     // Start the session to activate it for keyboard emulation. Same shared-state
     // pattern as creation (TASK-025).
-    auto startState = std::make_shared<PortalAsyncState>();
+    const auto startState = std::make_shared<PortalAsyncState>();
     QEventLoop startLoop;
     startState->loop = &startLoop;
     startState->cancellable = g_cancellable_new();
 
     // Session-start callback (captureless lambda → C function pointer).
-    auto startCallback = [](GObject *source_object, GAsyncResult *result, gpointer user_data) {
-        auto *holder = static_cast<std::shared_ptr<PortalAsyncState>*>(user_data);
+    const auto startCallback = [](GObject *source_object, GAsyncResult *result, gpointer user_data) {
+        const auto *holder = static_cast<std::shared_ptr<PortalAsyncState>*>(user_data);
         const std::shared_ptr<PortalAsyncState> state = *holder;
         delete holder;  // release the callback's ref slot
 
@@ -420,7 +416,7 @@ bool PortalTextInput::createSession()
         nullptr,  // parent window
         startState->cancellable,
         startCallback,
-        new std::shared_ptr<PortalAsyncState>(startState)  // NOLINT(cppcoreguidelines-owning-memory) - freed by the C callback
+        new std::shared_ptr<PortalAsyncState>(startState)
     );
 
     // Wait for callback with timeout
@@ -454,7 +450,7 @@ bool PortalTextInput::createSession()
                            << static_cast<int>(xdp_session_get_persist_mode(m_session));
 
     // Get restore token for future sessions (to skip permission dialog)
-    char *token = xdp_session_get_restore_token(m_session);  // NOLINT(misc-const-correctness) - needs g_free()
+    char *token = xdp_session_get_restore_token(m_session);
     if (token) {
         const QString newToken = QString::fromUtf8(token);
         g_free(token);  // Free GLib-allocated string

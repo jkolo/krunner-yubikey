@@ -28,9 +28,6 @@ namespace Shared {
  *     .onlyWhenMultipleDevices()
  *     .build();
  * @endcode
- *
- * @par Legacy Usage
- * Direct constructor is also available for backward compatibility.
  */
 struct FormatOptions {
     bool showUsername = false;              ///< Show username in parentheses
@@ -39,25 +36,6 @@ struct FormatOptions {
     QString deviceName;                     ///< Name of the YubiKey device
     int connectedDeviceCount = 0;           ///< Number of currently connected devices
     bool showDeviceOnlyWhenMultiple = false; ///< Only show device name when multiple devices
-
-    /**
-     * @brief Constructs FormatOptions with all parameters
-     * @deprecated Use FormatOptionsBuilder for better readability
-     */
-    FormatOptions(bool username = false,
-                  bool code = false,
-                  bool device = false,
-                  const QString &devName = QString(),
-                  int deviceCount = 0,
-                  bool deviceOnlyMultiple = false)
-        : showUsername(username)
-        , showCode(code)
-        , showDeviceName(device)
-        , deviceName(devName)
-        , connectedDeviceCount(deviceCount)
-        , showDeviceOnlyWhenMultiple(deviceOnlyMultiple)
-    {}
-
 };
 
 /**

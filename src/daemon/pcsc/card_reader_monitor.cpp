@@ -17,7 +17,7 @@ namespace Daemon {
 namespace {
 
 /// Name of a pseudo reader. Its state changes when a reader is added or removed.
-constexpr auto PNP_NOTIFICATION = "\\\\?PnP?\\Notification";
+constexpr auto PNP_NOTIFICATION = R"(\\?PnP?\Notification)";
 
 constexpr DWORD WAIT_MS = 1000;
 constexpr int SERVICE_RETRY_MS = 1000;
@@ -58,18 +58,19 @@ void CardReaderMonitor::startMonitoring()
 
 void CardReaderMonitor::stopMonitoring()
 {
-    const auto wakeUp = [this] {
-        const QMutexLocker locker(&m_mutex);
-        m_stopping.wakeAll();
-        if (m_context != 0) {
-            SCardCancel(m_context);  // has no effect if the thread is not waiting yet
-        }
-    };
-
     m_running = false;
     wakeUp();
     while (!wait(100)) {
         wakeUp();
+    }
+}
+
+void CardReaderMonitor::wakeUp()
+{
+    const QMutexLocker locker(&m_mutex);
+    m_stopping.wakeAll();
+    if (m_context != 0) {
+        SCardCancel(m_context);  // has no effect if the thread is not waiting yet
     }
 }
 

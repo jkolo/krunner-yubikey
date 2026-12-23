@@ -47,9 +47,9 @@ YubiKeyModel createModel(YubiKeySeries series, YubiKeyVariant variant,
 
 QString modelToString(YubiKeyModel model)
 {
-    auto series = getModelSeries(model);
-    auto variant = getModelVariant(model);
-    auto ports = getModelPorts(model);
+    const auto series = getModelSeries(model);
+    const auto variant = getModelVariant(model);
+    const auto ports = getModelPorts(model);
 
     // Base model name from series
     QString name;
@@ -202,9 +202,11 @@ YubiKeySeries detectSeriesFromFirmware(const Version& firmware)
     if (major == 5) {
         // YubiKey 5 series (cannot distinguish FIPS from firmware alone)
         return YubiKeySeries::YubiKey5;
-    } else if (major == 4) {
+    }
+    if (major == 4) {
         return YubiKeySeries::YubiKey4;
-    } else if (major == 3) {
+    }
+    if (major == 3) {
         return YubiKeySeries::YubiKeyNEO;
     }
 
@@ -252,7 +254,7 @@ YubiKeyPorts formFactorToPorts(quint8 formFactor)
 
 YubiKeyModel detectYubiKeyModel(const Version& firmware, quint8 formFactor, quint16 nfcSupported)
 {
-    auto series = detectSeriesFromFirmware(firmware);
+    const auto series = detectSeriesFromFirmware(firmware);
     if (series == YubiKeySeries::Unknown) {
         return 0x00000000;  // Unknown model
     }
@@ -274,7 +276,7 @@ YubiKeyModel detectYubiKeyModel(const Version& firmware, quint8 formFactor, quin
     if (nfcSupported == 0 &&  // No NFC info from Management API
         formFactor == 0 &&     // Unknown form factor (incomplete Management API)
         firmware >= Version(5, 0, 0) && firmware < Version(6, 0, 0) &&  // YubiKey 5 series
-        (ports & YubiKeyPort::USB_A) != 0) {  // USB-A port detected
+        ports.testFlag(YubiKeyPort::USB_A)) {  // USB-A port detected
 
         // YubiKey 5 USB-A models commonly have NFC variant (YubiKey 5 NFC)
         // Apply NFC as fallback when Management API doesn't provide this information

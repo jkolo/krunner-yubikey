@@ -43,6 +43,7 @@ private Q_SLOTS:
         QTest::addColumn<quint32>("model");
         QTest::addColumn<QString>("icon");
         using enum YubiKeySeries;
+        using enum YubiKeyPort;
         using enum YubiKeyVariant;
         QTest::newRow("unknown") << 0U << "yubikey-oath";
         QTest::newRow("5 without NFC") << code(YubiKey5, USB_A) << "yubikey-oath";
@@ -51,7 +52,7 @@ private Q_SLOTS:
         QTest::newRow("5C NFC") << code(YubiKey5, USB_C | NFC) << "yubikey-5c-nfc";
         QTest::newRow("5 Nano") << code(YubiKey5, USB_A, Nano) << "yubikey-5-nano";
         QTest::newRow("5C Nano") << code(YubiKey5, USB_C, Nano) << "yubikey-5c-nano";
-        QTest::newRow("5Ci") << code(YubiKey5, USB_C | YubiKeyPort::Lightning, DualConnector) << "yubikey-5ci";
+        QTest::newRow("5Ci") << code(YubiKey5, USB_C | Lightning, DualConnector) << "yubikey-5ci";
         QTest::newRow("5 FIPS without NFC") << code(YubiKey5FIPS, USB_A) << "yubikey-oath";
         QTest::newRow("5 NFC FIPS") << code(YubiKey5FIPS, USB_A | NFC) << "yubikey-5-nfc";
         QTest::newRow("5C NFC FIPS") << code(YubiKey5FIPS, USB_C | NFC) << "yubikey-5c-nfc";

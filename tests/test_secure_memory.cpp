@@ -40,7 +40,6 @@ private Q_SLOTS:
     void testSecureString_StringConstructor();
     void testSecureString_AutoWipeOnDestruction();
     void testSecureString_MoveSemantics();
-    void testSecureString_ImplicitConversion();
     void testSecureString_IsEmpty();
     void testSecureString_DataAccess();
 
@@ -244,26 +243,6 @@ void TestSecureMemory::testSecureString_MoveSemantics()
     str3 = std::move(str2);
     QCOMPARE(str3.data(), QStringLiteral("Password1"));
     qDebug() << "  Move assignment works";
-}
-
-void TestSecureMemory::testSecureString_ImplicitConversion()
-{
-    qDebug() << "\n=== Test: SecureString Implicit Conversion ===";
-
-    SecureMemory::SecureString secureStr(QStringLiteral("ConvertMe"));
-
-    // Implicit conversion to const QString&
-    const QString &ref = secureStr;
-    QCOMPARE(ref, QStringLiteral("ConvertMe"));
-    qDebug() << "  Implicit conversion to const QString& works";
-
-    // Can be passed to functions expecting const QString&
-    auto checkPassword = [](const QString &pwd) {
-        return pwd == QStringLiteral("ConvertMe");
-    };
-
-    QVERIFY(checkPassword(secureStr));
-    qDebug() << "  Can be passed to functions expecting const QString&";
 }
 
 void TestSecureMemory::testSecureString_IsEmpty()

@@ -160,7 +160,7 @@ void OathManagerProxy::refreshManagedObjects()
     // Call GetManagedObjects() asynchronously (non-blocking)
     // Returns: a{oa{sa{sv}}} - ObjectManager signature
     QDBusPendingCall const pendingCall = m_objectManagerInterface->asyncCall(QStringLiteral("GetManagedObjects"));
-    auto *watcher = new QDBusPendingCallWatcher(pendingCall, this);
+    const auto *watcher = new QDBusPendingCallWatcher(pendingCall, this);
 
     connect(watcher, &QDBusPendingCallWatcher::finished,
             this, &OathManagerProxy::onGetManagedObjectsFinished);
@@ -299,7 +299,7 @@ QList<OathCredentialProxy*> OathManagerProxy::getAllCredentials() const
 {
     QList<OathCredentialProxy*> allCredentials;
 
-    for (auto *device : m_devices) {
+    for (const auto *device : m_devices) {
         allCredentials.append(device->credentials());
     }
 
@@ -309,7 +309,7 @@ QList<OathCredentialProxy*> OathManagerProxy::getAllCredentials() const
 int OathManagerProxy::totalCredentials() const
 {
     int total = 0;
-    for (auto *device : m_devices) {
+    for (const auto *device : m_devices) {
         total += static_cast<int>(device->credentials().size());
     }
     return total;
@@ -519,15 +519,15 @@ void OathManagerProxy::addDeviceProxy(const QString &devicePath,
 
     // Forward device property changes (Device interface)
     connect(device, &OathDeviceProxy::nameChanged,
-            this, [this, device]() { Q_EMIT devicePropertyChanged(device); });
+            this, [this, device] { Q_EMIT devicePropertyChanged(device); });
     connect(device, &OathDeviceProxy::requiresPasswordChanged,
-            this, [this, device]() { Q_EMIT devicePropertyChanged(device); });
+            this, [this, device] { Q_EMIT devicePropertyChanged(device); });
 
     // Forward session property changes (DeviceSession interface)
     connect(session, &OathDeviceSessionProxy::stateChanged,
-            this, [this, device]() { Q_EMIT devicePropertyChanged(device); });
+            this, [this, device] { Q_EMIT devicePropertyChanged(device); });
     connect(session, &OathDeviceSessionProxy::hasValidPasswordChanged,
-            this, [this, device]() { Q_EMIT devicePropertyChanged(device); });
+            this, [this, device] { Q_EMIT devicePropertyChanged(device); });
 
     qCDebug(OathManagerProxyLog) << "Added device and session proxies:" << deviceId
                                      << "Name:" << device->name()

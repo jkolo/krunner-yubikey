@@ -77,7 +77,7 @@ public:
         Generate,  ///< Generate TOTP/HOTP code
         Copy,      ///< Copy code to clipboard
         Type,      ///< Type code via input system
-        Delete     ///< Delete credential
+        Delete,    ///< Delete credential
     };
     /**
      * @brief Constructs touch workflow coordinator
@@ -176,7 +176,7 @@ private:
     NotificationOrchestrator *m_notificationOrchestrator;
     const OathSettings *m_config;
 
-    OperationType m_pendingOperationType; // Operation type to execute after touch
+    OperationType m_pendingOperationType = OperationType::Generate; // Operation type to execute after touch
     QString m_pendingDeviceId; // Device ID for pending touch operation
     Shared::DeviceModel m_pendingDeviceModel; // Device model for notifications
     QString m_pendingCredentialName; // Credential name for delayed notification

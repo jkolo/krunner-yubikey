@@ -135,7 +135,7 @@ private:
 
     KRunner::AbstractRunner *m_runner;
     const OathSettings *m_config;
-    const KRunner::Actions &m_actions;
+    const KRunner::Actions &m_actions;  // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members) - belongs to the runner, as this object does
 };
 
 } // namespace Runner

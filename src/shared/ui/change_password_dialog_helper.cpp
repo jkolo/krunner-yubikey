@@ -23,7 +23,7 @@ void showDialog(
     const QString &deviceId,
     const QString &deviceName,
     bool requiresPassword,
-    OathManagerProxy *manager,
+    const OathManagerProxy *manager,
     QObject *parent,
     const std::function<void()> &onPasswordChangeSuccess)
 {
@@ -50,7 +50,7 @@ void showDialog(
                 if (!device) {
                     qCWarning(YubiKeyUILog) << "Device not found:" << devId;
                     if (dialogPtr) {
-                        QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr]() {
+                        QMetaObject::invokeMethod(dialogPtr.data(), [dialogPtr] {
                             if (dialogPtr) {
                                 dialogPtr->showError(i18n("Device not found"));
                             }
@@ -63,7 +63,7 @@ void showDialog(
                 // KCM stays responsive during hardware verification / touch (TASK-032).
                 // The detailed error message is carried back with the bool result.
                 QFuture<std::pair<bool, QString>> const future =
-                    QtConcurrent::run([device, oldPassword, newPassword]() -> std::pair<bool, QString> {
+                    QtConcurrent::run([device, oldPassword, newPassword] -> std::pair<bool, QString> {
                         QString err;
                         const bool ok = device->changePassword(oldPassword, newPassword, err);
                         return {ok, err};
@@ -71,7 +71,7 @@ void showDialog(
 
                 auto *watcher = new QFutureWatcher<std::pair<bool, QString>>(parent);
                 QObject::connect(watcher, &QFutureWatcher<std::pair<bool, QString>>::finished, parent,
-                        [watcher, dialogPtr, devId, newPassword, onPasswordChangeSuccess]() {
+                        [watcher, dialogPtr, devId, newPassword, onPasswordChangeSuccess] {
                     watcher->deleteLater();
                     if (!dialogPtr) {
                         qCDebug(YubiKeyUILog) << "Change password dialog was closed before operation completed";

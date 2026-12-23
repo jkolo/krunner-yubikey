@@ -108,7 +108,7 @@ Result<GenerateCodeResult> OathDevice::generateCode(const QString& name)
     qCDebug(YubiKeyOathDeviceLog) << "generateCode() for" << name << "on device" << m_deviceId;
 
     // Serialize card access to prevent race conditions between threads
-    QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
+    const QMutexLocker locker(&m_cardMutex);
 
     // Validate credential exists before calling PC/SC
     const QList<OathCredential> knownCredentials = credentials();
@@ -134,7 +134,7 @@ Result<GenerateCodeResult> OathDevice::generateCode(const QString& name)
     // Authenticate if password required
     if (!password.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Authenticating within transaction";
-        const auto authResult = m_session->authenticate(password, m_deviceId);
+        const auto authResult = m_session->authenticate(password.data(), m_deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication failed:" << authResult.error();
             return Result<GenerateCodeResult>::error(i18n("Authentication failed"));
@@ -156,7 +156,7 @@ Result<void> OathDevice::authenticateWithPassword(const QString& password)
     qCDebug(YubiKeyOathDeviceLog) << "authenticateWithPassword() for device" << m_deviceId;
 
     // Serialize card access to prevent race conditions between threads
-    QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
+    const QMutexLocker locker(&m_cardMutex);
 
     // Begin PC/SC transaction with automatic SELECT OATH
     const CardTransaction transaction(*m_card, m_session.get());
@@ -181,7 +181,7 @@ Result<void> OathDevice::addCredential(const OathCredentialData &data, IfExists 
                                    << "credential:" << data.name;
 
     // Serialize card access to prevent race conditions between threads
-    QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
+    const QMutexLocker locker(&m_cardMutex);
 
     // Begin PC/SC transaction with automatic SELECT OATH
     const CardTransaction transaction(*m_card, m_session.get());
@@ -194,7 +194,7 @@ Result<void> OathDevice::addCredential(const OathCredentialData &data, IfExists 
     const SecureMemory::SecureString password = this->password();
     if (!password.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Authenticating within transaction before adding credential";
-        const auto authResult = m_session->authenticate(password, m_deviceId);
+        const auto authResult = m_session->authenticate(password.data(), m_deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication failed:" << authResult.error();
             return authResult;
@@ -228,7 +228,7 @@ Result<void> OathDevice::addCredential(const OathCredentialData &data, IfExists 
     if (result.isSuccess()) {
         qCDebug(YubiKeyOathDeviceLog) << "Credential added successfully, triggering cache update";
         // Trigger credential cache refresh to include new credential
-        updateCredentialCacheAsync(password);
+        updateCredentialCacheAsync(password.data());
     }
 
     return result;
@@ -240,7 +240,7 @@ Result<void> OathDevice::deleteCredential(const QString &name)
                                    << "credential:" << name;
 
     // Serialize card access to prevent race conditions between threads
-    QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
+    const QMutexLocker locker(&m_cardMutex);
 
     // Begin PC/SC transaction with automatic SELECT OATH
     const CardTransaction transaction(*m_card, m_session.get());
@@ -253,7 +253,7 @@ Result<void> OathDevice::deleteCredential(const QString &name)
     const SecureMemory::SecureString password = this->password();
     if (!password.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Authenticating within transaction before deleting credential";
-        const auto authResult = m_session->authenticate(password, m_deviceId);
+        const auto authResult = m_session->authenticate(password.data(), m_deviceId);
         if (authResult.isError()) {
             qCWarning(YubiKeyOathDeviceLog) << "Authentication failed:" << authResult.error();
             return authResult;
@@ -266,7 +266,7 @@ Result<void> OathDevice::deleteCredential(const QString &name)
     if (result.isSuccess()) {
         qCDebug(YubiKeyOathDeviceLog) << "Credential deleted successfully, triggering cache update";
         // Trigger credential cache refresh to remove deleted credential
-        updateCredentialCacheAsync(password);
+        updateCredentialCacheAsync(password.data());
     }
 
     return result;
@@ -277,7 +277,7 @@ Result<void> OathDevice::changePassword(const QString &oldPassword, const QStrin
     qCDebug(YubiKeyOathDeviceLog) << "changePassword() for device" << m_deviceId;
 
     // Serialize card access to prevent race conditions between threads
-    QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
+    const QMutexLocker locker(&m_cardMutex);
 
     // Begin PC/SC transaction with automatic SELECT OATH
     const CardTransaction transaction(*m_card, m_session.get());
@@ -363,7 +363,7 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
     qCDebug(YubiKeyOathDeviceLog) << "fetchCredentialsSync() for device" << m_deviceId;
 
     // Serialize card access to prevent race conditions between threads
-    QMutexLocker locker(&m_cardMutex);  // NOLINT(misc-const-correctness) - QMutexLocker destructor unlocks
+    const QMutexLocker locker(&m_cardMutex);
 
     // Begin PC/SC transaction with automatic SELECT OATH
     const CardTransaction transaction(*m_card, m_session.get());
@@ -378,7 +378,7 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
     // Authenticate if password required
     if (!devicePassword.isEmpty()) {
         qCDebug(YubiKeyOathDeviceLog) << "Authenticating within transaction before CALCULATE ALL";
-        auto authResult = m_session->authenticate(devicePassword, m_deviceId);
+        const auto authResult = m_session->authenticate(devicePassword, m_deviceId);
         if (authResult.isSuccess()) {
             // Update stored password
             setPassword(devicePassword);
@@ -390,7 +390,7 @@ QList<OathCredential> OathDevice::fetchCredentialsSync(const QString& password)
 
     // Use CALCULATE ALL to get credentials with codes (no longer does its own transaction/SELECT/auth)
     qCDebug(YubiKeyOathDeviceLog) << "Calling CALCULATE ALL within transaction";
-    auto result = m_session->calculateAll();
+    const auto result = m_session->calculateAll();
 
     if (result.isError()) {
         qCWarning(YubiKeyOathDeviceLog) << "Could not list the credentials of device" << m_deviceId << "-" << result.error();

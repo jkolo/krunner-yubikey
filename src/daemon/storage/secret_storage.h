@@ -77,7 +77,7 @@ public:
     bool saveRestoreToken(const QString &token);
 
 private:
-    KWallet::Wallet *m_wallet;
+    KWallet::Wallet *m_wallet = nullptr;
     QMutex m_walletMutex;  // Protects m_wallet
 
     // Helper methods for constants (to avoid QStringLiteral macro issues)

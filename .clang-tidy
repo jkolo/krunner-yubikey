@@ -1,19 +1,55 @@
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Clang-Tidy configuration based on KDE Krita project standards
-# This file controls static analysis checks for code quality
+# Rules for src/. The preset "clang-tidy" and the pipeline check them.
+# Whoever switches a check off writes down why.
 
-Checks: '-*,bugprone-*,cert-*,cppcoreguidelines-*,modernize-*,performance-*,readability-*,portability-*,clang-analyzer-unix,clang-analyzer-security,clang-analyzer-deadcode,clang-analyzer-core,clang-analyzer-cplusplus,clang-analyzer-optin,llvm-namespace-comment,misc-const-correctness,-modernize-use-trailing-return-type,-modernize-use-nodiscard,-modernize-concat-nested-namespaces,-modernize-raw-string-literal,-modernize-avoid-c-arrays,-cppcoreguidelines-avoid-magic-numbers,-cppcoreguidelines-owning-memory,-cppcoreguidelines-pro-bounds-pointer-arithmetic,-cppcoreguidelines-pro-type-vararg,-cppcoreguidelines-pro-type-reinterpret-cast,-cppcoreguidelines-pro-bounds-constant-array-index,-cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,-cppcoreguidelines-special-member-functions,-cppcoreguidelines-avoid-const-or-ref-data-members,-cppcoreguidelines-pro-type-union-access,-cppcoreguidelines-non-private-member-variables-in-classes,-readability-magic-numbers,-readability-identifier-length,-readability-identifier-naming,-readability-redundant-member-init,-readability-else-after-return,-readability-implicit-bool-conversion,-readability-named-parameter,-readability-uppercase-literal-suffix,-readability-function-cognitive-complexity,-readability-static-accessed-through-instance,-readability-convert-member-functions-to-static,-bugprone-easily-swappable-parameters,-bugprone-unchecked-optional-access,-bugprone-return-const-ref-from-parameter,-performance-avoid-endl,-clang-diagnostic-error,-misc-include-cleaner'
-# NOTE: WarningsAsErrors='*' means ALL clang-tidy warnings will fail the build
-# This enforces maximum code quality but may block compilation until issues are fixed
-# To temporarily disable: change to WarningsAsErrors: ''
+Checks:
+  - '-*'
+  - 'bugprone-*'
+  - 'cert-*'
+  - 'clang-analyzer-*'
+  - 'cppcoreguidelines-*'
+  - 'llvm-namespace-comment'
+  - 'misc-const-correctness'
+  - 'modernize-*'
+  - 'performance-*'
+  - 'portability-*'
+  - 'readability-*'
+
+  # Qt works in another way
+  - '-bugprone-return-const-ref-from-parameter'       # operator>>() for D-Bus types has to
+  - '-cppcoreguidelines-owning-memory'                # parents delete their children
+  - '-cppcoreguidelines-pro-bounds-avoid-unchecked-container-access'  # operator[] checks the index in debug builds
+  - '-cppcoreguidelines-special-member-functions'     # QObject has decided for its subclasses that they cannot be copied
+  - '-readability-convert-member-functions-to-static' # slots, properties and D-Bus methods belong to an object
+  - '-readability-redundant-access-specifiers'        # moc needs sections for signals and slots
+
+  # Handles look constant while the card behind them changes
+  - '-readability-make-member-function-const'
+
+  # Many false alarms
+  - '-bugprone-easily-swappable-parameters'           # every pair of strings
+  - '-bugprone-signed-bitwise'                        # every mask on a byte, because bytes become int
+  - '-cppcoreguidelines-avoid-magic-numbers'          # bytes of the protocol, pixels, milliseconds
+  - '-readability-magic-numbers'                      # the same
+  - '-cppcoreguidelines-pro-type-reinterpret-cast'    # C interfaces want unsigned char
+
+  # Matters of taste, decided differently here and in KDE
+  - '-cppcoreguidelines-non-private-member-variables-in-classes'
+  - '-modernize-concat-nested-namespaces'
+  - '-modernize-use-nodiscard'
+  - '-modernize-use-trailing-return-type'
+  - '-performance-enum-size'
+  - '-portability-avoid-pragma-once'
+  - '-readability-function-cognitive-complexity'
+  - '-readability-identifier-length'
+  - '-readability-implicit-bool-conversion'
+
 WarningsAsErrors: '*'
-SystemHeaders: false
-FormatStyle: 'file'
-# Only check source files, not tests or build directories
-# Excludes: anything with /build in path, /tests/ directory
-HeaderFilterRegex: '^(?!.*/build)(?!.*/tests/).*'
+HeaderFilterRegex: '/src/(config|daemon|krunner|shared)/'
+ExcludeHeaderFilterRegex: '/build[^/]*/'
 CheckOptions:
-  - { key: misc-const-correctness.AnalyzeValues, value: true }
-  - { key: misc-const-correctness.WarnPointersAsValues, value: true }
+  llvm-namespace-comment.ShortNamespaceLines: 12                       # forward declarations
+  cppcoreguidelines-use-enum-class.IgnoreUnscopedEnumsInClasses: true  # roles of models are integers
+  misc-const-correctness.WarnPointersAsValues: false                   # nobody writes "QWidget *const"

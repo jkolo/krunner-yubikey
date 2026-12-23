@@ -26,6 +26,7 @@ kconfig_target_kcfg_file(yubikey_oath_shared
     GENERATE_PROPERTIES
     GENERATE_MOC
 )
+set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/oath_settings.cpp PROPERTIES SKIP_LINTING ON)
 set_target_properties(yubikey_oath_shared PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(yubikey_oath_shared PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}

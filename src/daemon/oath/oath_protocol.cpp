@@ -377,15 +377,13 @@ bool OathProtocol::parseSelectResponse(const QByteArray &response,
                 int const patch = static_cast<quint8>(data[pos + 4]);
                 outFirmwareVersion = Version(major, minor, patch);
             }
-        } else if (tag == TAG_SERIAL_NUMBER) {
+        } else if (tag == TAG_SERIAL_NUMBER && len == 4) {
             // Extract serial number (4 bytes, big-endian) - Nitrokey 3
-            if (len == 4) {
-                serialNumber = data.mid(pos + 2, len);
-                outSerialNumber = (static_cast<quint8>(serialNumber[0]) << 24) |
-                                 (static_cast<quint8>(serialNumber[1]) << 16) |
-                                 (static_cast<quint8>(serialNumber[2]) << 8) |
-                                 (static_cast<quint8>(serialNumber[3]));
-            }
+            serialNumber = data.mid(pos + 2, len);
+            outSerialNumber = (static_cast<quint8>(serialNumber[0]) << 24) |
+                             (static_cast<quint8>(serialNumber[1]) << 16) |
+                             (static_cast<quint8>(serialNumber[2]) << 8) |
+                             (static_cast<quint8>(serialNumber[3]));
         }
         // Ignore TAG_ALGORITHM (0x7B) - YubiKey-specific, not needed
 
@@ -552,7 +550,7 @@ QString OathProtocol::formatCode(const QByteArray &rawCode, int digits)
     if (rawCode.size() < 5) {
         return {};
     }
-    const quint32 value = qFromBigEndian<quint32>(rawCode.constData() + 1) & 0x7FFFFFFF;  // RFC 4226 leaves out the highest bit
+    const quint32 value = qFromBigEndian<quint32>(QByteArrayView(rawCode).sliced(1).data()) & 0x7FFFFFFF;  // RFC 4226 leaves out the highest bit
     return QString::number(value).rightJustified(digits, QLatin1Char('0')).right(digits);
 }
 

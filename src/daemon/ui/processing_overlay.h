@@ -63,7 +63,7 @@ public:
     /**
      * @brief Hides overlay and stops animations
      */
-    void hide();
+    void finish();
 
 private Q_SLOTS:
     void onAnimationTick();

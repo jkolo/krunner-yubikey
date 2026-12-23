@@ -93,14 +93,14 @@ Q_SIGNALS:
 private:
     QString m_deviceId;
     QString m_originalDeviceName;
-    QLabel *m_deviceNameLabel;
-    QPushButton *m_editNameButton;
-    QLineEdit *m_deviceNameField;
-    QHBoxLayout *m_deviceNameLayout;
-    QLineEdit *m_passwordField;
-    QLabel *m_errorLabel;
-    QPushButton *m_okButton;
-    QProgressBar *m_progressBar;
+    QLabel *m_deviceNameLabel = nullptr;
+    QPushButton *m_editNameButton = nullptr;
+    QLineEdit *m_deviceNameField = nullptr;
+    QHBoxLayout *m_deviceNameLayout = nullptr;
+    QLineEdit *m_passwordField = nullptr;
+    QLabel *m_errorLabel = nullptr;
+    QPushButton *m_okButton = nullptr;
+    QProgressBar *m_progressBar = nullptr;
 
     void setupUi(const QString &deviceName);
     void onOkClicked();

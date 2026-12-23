@@ -25,8 +25,6 @@ OathDeviceProxy::OathDeviceProxy(const QString &objectPath,
                                        QObject *parent)
     : QObject(parent)
     , m_objectPath(objectPath)
-    , m_interface(nullptr)
-    , m_requiresPassword(false)
 {
     // Create D-Bus interface for method calls
     m_interface = new QDBusInterface(QLatin1String(SERVICE_NAME),
@@ -194,7 +192,7 @@ AddCredentialResult OathDeviceProxy::addCredential(const QString &name,
 {
     if (!m_interface || !m_interface->isValid()) {
         qCWarning(OathDeviceProxyLog) << "Cannot add credential: D-Bus interface invalid";
-        return AddCredentialResult{QStringLiteral("Error"), QStringLiteral("D-Bus interface invalid")};
+        return {.status = QStringLiteral("Error"), .message = QStringLiteral("D-Bus interface invalid")};
     }
 
     const QDBusReply<AddCredentialResult> reply = m_interface->call(
@@ -205,7 +203,7 @@ AddCredentialResult OathDeviceProxy::addCredential(const QString &name,
     if (!reply.isValid()) {
         qCWarning(OathDeviceProxyLog) << "AddCredential failed for" << m_name
                                           << "Error:" << reply.error().message();
-        return AddCredentialResult{QStringLiteral("Error"), reply.error().message()};
+        return {.status = QStringLiteral("Error"), .message = reply.error().message()};
     }
 
     auto result = reply.value();

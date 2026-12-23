@@ -64,10 +64,6 @@ struct GenerateCodeResult {
 struct AddCredentialResult {
     QString status;             ///< Status: "Success", "Interactive", "Error"
     QString message;            ///< Text for the user; on success the stored name (services) or the object path (D-Bus)
-
-    AddCredentialResult() = default;
-    AddCredentialResult(QString s, QString m = QString())
-        : status(std::move(s)), message(std::move(m)) {}
 };
 
 } // namespace Shared

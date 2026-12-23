@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-*,cppcoreguidelines-pro-type-vararg,*-avoid-c-arrays)
+// evdev and Xlib are C, and this file will be replaced by KModifierKeyInfo
+
 #include "modifier_key_checker.h"
 #include "../logging_categories.h"
 
@@ -96,13 +99,10 @@ namespace {
     };
 
     // Cache of opened keyboard devices
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     std::vector<KeyboardDevice> g_keyboards;
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     bool g_evdev_initialized = false;
     // Set when a cached device descriptor goes stale (EVIOCGKEY fails) so the
     // next modifier check re-enumerates /dev/input and drops the dead fd (TASK-027).
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
     bool g_evdev_needs_refresh = false;
 
     /**
@@ -117,7 +117,6 @@ namespace {
         }
 
         // Check if device supports EV_KEY event type
-        // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-pro-bounds-array-to-pointer-decay)
         unsigned char evtype_bits[(EV_MAX + 7) / 8] = {};
 
         if (ioctl(fd, EVIOCGBIT(0, sizeof(evtype_bits)), evtype_bits) < 0) {
@@ -144,7 +143,6 @@ namespace {
         if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0) {
             qCDebug(TextInputLog) << "Identified keyboard device:" << name;
         }
-        // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-pro-bounds-array-to-pointer-decay)
 
         return true;
     }
@@ -227,7 +225,6 @@ namespace {
             }
 
             // Get current key state from kernel
-            // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-pro-bounds-array-to-pointer-decay)
             unsigned char key_states[(KEY_MAX + 7) / 8] = {};
 
             if (ioctl(kbd.fd, EVIOCGKEY(sizeof(key_states)), key_states) < 0) {
@@ -241,7 +238,6 @@ namespace {
             if (test_bit(keycode, key_states)) {
                 return true;
             }
-            // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-pro-bounds-array-to-pointer-decay)
         }
 
         return false;
@@ -286,13 +282,13 @@ namespace {
      */
     bool isKeyPressedX11(KeySym keysym)
     {
-        Display *display = XOpenDisplay(nullptr);  // NOLINT(misc-const-correctness) - needs XCloseDisplay()
+        Display *display = XOpenDisplay(nullptr);
         if (!display) {
             return false;
         }
 
-        char keys[32];  // NOLINT(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays) - X11 API requirement
-        XQueryKeymap(display, keys);  // NOLINT(cppcoreguidelines-pro-bounds-array-to-pointer-decay) - X11 API requirement
+        char keys[32];
+        XQueryKeymap(display, keys);
 
         KeyCode const kc = XKeysymToKeycode(display, keysym);
         bool const pressed = !!(keys[kc >> 3] & (1 << (kc & 7)));
@@ -443,3 +439,5 @@ QStringList ModifierKeyChecker::getPressedModifiers()
 
 } // namespace Daemon
 } // namespace YubiKeyOath
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-*,cppcoreguidelines-pro-type-vararg,*-avoid-c-arrays)

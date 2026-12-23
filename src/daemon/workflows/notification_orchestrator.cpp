@@ -20,6 +20,21 @@ namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
+namespace {
+
+/**
+ * Plasma refuses a notification with the same text as the last one if less than a second has passed.
+ * The answer is then 0, but the present notification stays on the screen, so its ID is still needed to close it.
+ */
+void keepIdIfRefused(uint &id, uint answer)
+{
+    if (answer != 0) {
+        id = answer;
+    }
+}
+
+} // namespace
+
 NotificationOrchestrator::NotificationOrchestrator(DBusNotificationManager *notificationManager,
                                                    const OathSettings *config,
                                                    QObject *parent)
@@ -92,7 +107,7 @@ void NotificationOrchestrator::showCodeNotification(const GenerateCodeResult &co
     );
 
     // Show notification without timeout - we'll close it manually
-    m_code.id = m_notificationManager->showNotification(
+    keepIdIfRefused(m_code.id, m_notificationManager->showNotification(
         QStringLiteral("YubiKey OATH"),
         m_code.id, // replaces_id
         iconName, // Device-specific icon (also in image-path hint for compatibility)
@@ -101,7 +116,7 @@ void NotificationOrchestrator::showCodeNotification(const GenerateCodeResult &co
         QStringList(), // No actions
         hints,
         0 // no timeout - we manage closing manually
-    );
+    ));
 
     qCDebug(NotificationOrchestratorLog) << "Code notification shown with ID:" << m_code.id
                                          << "device icon:" << iconName;
@@ -380,13 +395,13 @@ void NotificationOrchestrator::updateNotificationWithProgress(
     // Update hints with progress, urgency, and device icon (from state)
     QVariantMap const hints = NotificationUtils::createNotificationHints(state.urgency, progress.progressPercent, state.iconName);
 
-    state.id = m_notificationManager->updateNotification(
+    keepIdIfRefused(state.id, m_notificationManager->updateNotification(
         state.id,
         title,
         body,
         hints,
         0 // no timeout
-    );
+    ));
 }
 
 void NotificationOrchestrator::updateCodeNotification()

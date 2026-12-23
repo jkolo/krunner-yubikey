@@ -77,7 +77,7 @@ public:
         // Record simplified call history
         m_callHistory.append(QString("showNotification(id=%1, summary=%2)").arg(notifId).arg(summary));
 
-        return notifId;
+        return m_refuses ? 0 : notifId;
     }
 
     /**
@@ -104,7 +104,7 @@ public:
         // Record simplified call history
         m_callHistory.append(QString("updateNotification(id=%1, summary=%2)").arg(notificationId).arg(summary));
 
-        return notificationId;
+        return m_refuses ? 0 : notificationId;
     }
 
     /**
@@ -138,6 +138,14 @@ public:
     void setAvailable(bool available)
     {
         m_isAvailableResult = available;
+    }
+
+    /**
+     * @brief Refuses to show anything, as Plasma does if the same text follows within a second
+     */
+    void setRefuses(bool refuses)
+    {
+        m_refuses = refuses;
     }
 
     /**
@@ -388,6 +396,7 @@ public:
 private:
     uint m_nextNotificationId;
     bool m_isAvailableResult;
+    bool m_refuses = false;
     QList<NotificationCall> m_calls;
     QStringList m_callHistory;
 };

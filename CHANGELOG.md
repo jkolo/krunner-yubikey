@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Expired code shown as a fresh one** if the key had waited long for a touch. The validity now starts when the
   key is asked, and the notification tells when the code has expired. It used to count the extra time for which
   it stays on the screen, too.
+- **Notification with a code stayed on the screen** until it was closed by hand. Plasma refuses a notification that
+  repeats the last one within a second, and the daemon then forgot the one that it had shown.
 - **No accounts shown for a Nitrokey that holds about ten or more** — the daemon asked for the second part of
   a long list with a command that only YubiKeys know.
 - **Saved passwords on a Nitrokey shown as accounts**, although they never give a code.

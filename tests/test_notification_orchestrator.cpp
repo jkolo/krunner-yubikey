@@ -122,6 +122,21 @@ private Q_SLOTS:
         QCOMPARE(m_mockNotificationManager->lastBody(), QStringLiteral("123456 (copied)"));
     }
 
+    /// Happens if the same code is copied twice within a second
+    void testShowCodeNotification_RefusedLeavesTheOldOneInUse()
+    {
+        const GenerateCodeResult code{.code = QStringLiteral("123456")};
+        m_mockNotificationManager->setNextNotificationId(100);
+        m_orchestrator->showCodeNotification(code, QStringLiteral("Test"), DeviceModel{});
+
+        m_mockNotificationManager->setRefuses(true);
+        m_orchestrator->showCodeNotification(code, QStringLiteral("Test"), DeviceModel{});
+        m_mockNotificationManager->setRefuses(false);
+
+        QTRY_COMPARE_WITH_TIMEOUT(m_mockNotificationManager->updateCallCount(), 1, 3000);
+        QCOMPARE(m_mockNotificationManager->calls().constLast().notificationId, 100U);
+    }
+
     void testShowCodeNotification_WhenNotificationsDisabled_DoesNotShow()
     {
         m_mockConfig->setShowNotifications(false);
@@ -333,6 +348,20 @@ private Q_SLOTS:
             }
         }
         QVERIFY(foundActiveTimer);
+    }
+
+    /// The timer often fires a little early, and Plasma refuses the same text within a second
+    void testRefusedUpdate_DoesNotLeaveNotificationOpen()
+    {
+        m_mockNotificationManager->setNextNotificationId(600);
+        m_orchestrator->showModifierReleaseNotification({QStringLiteral("Shift")}, 3);
+
+        m_mockNotificationManager->setRefuses(true);
+        QTRY_COMPARE_WITH_TIMEOUT(m_mockNotificationManager->updateCallCount(), 1, 3000);
+        m_mockNotificationManager->setRefuses(false);
+
+        QTRY_COMPARE_WITH_TIMEOUT(m_mockNotificationManager->closeCallCount(), 1, 5000);
+        QCOMPARE(m_mockNotificationManager->lastClosedId(), 600U);
     }
 
     void testCloseModifierNotification_ClosesNotification()

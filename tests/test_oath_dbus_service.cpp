@@ -176,12 +176,20 @@ private Q_SLOTS:
             QTest::qWait(random->bounded(30));
         }
 
-        unplugKey();
-        plugInKey();
-        QTRY_VERIFY(isReady() && hasObject(QStringLiteral("GitLab:user")));
-        // None of the requests was for this account, so the daemon has to ask the key, which counts these codes
-        call(credentialPath(QStringLiteral("GitLab:user")), CREDENTIAL, "GenerateCode", {});
-        QTRY_COMPARE(m_key->account("GitLab:user")->counter, 1U);
+        if (!pluggedIn) {
+            plugInKey();
+        }
+        // None of the requests was for this account, so the daemon has to ask the key, which counts these codes. A request
+        // can still fail as long as the daemon has not noticed that the key was replugged.
+        const auto requestCode = [] { return call(credentialPath(QStringLiteral("GitLab:user")), CREDENTIAL, "GenerateCode", {}); };
+        QDBusPendingCall request = requestCode();
+        const auto hasCalculatedCode = [&] {
+            if (request.isFinished()) {
+                request = requestCode();
+            }
+            return m_key->account("GitLab:user")->counter > 0;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(hasCalculatedCode(), 10000);
     }
 
     void testKeyCanBeForgottenWhileItWorks_data()

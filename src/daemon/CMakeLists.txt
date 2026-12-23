@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 ecm_setup_version(PROJECT VARIABLE_PREFIX YUBIKEY_OATH VERSION_HEADER yubikey_oath_version.h)
 

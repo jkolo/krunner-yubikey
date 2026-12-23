@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 # Updates the translations in po/ after texts in the sources have changed. Needs gettext and kde-dev-scripts.
 # With the code of a language as an argument, starts the translation into that language.

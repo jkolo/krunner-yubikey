@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 add_library(kcm_krunner_yubikey MODULE
     ../shared/ui/change_password_dialog.cpp

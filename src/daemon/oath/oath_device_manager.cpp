@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2025 YubiKey KRunner Plugin Contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 #include "oath_device_manager.h"
 #include "yubikey_oath_device.h"
 #include "nitrokey_oath_device.h"

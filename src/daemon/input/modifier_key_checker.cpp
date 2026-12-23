@@ -1,6 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-pro-bounds-*,cppcoreguidelines-pro-type-vararg,*-avoid-c-arrays)

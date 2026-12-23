@@ -1,6 +1,6 @@
 /*
  * SPDX-FileCopyrightText: 2024 Nitrokey KRunner Plugin Contributors
- * SPDX-License-Identifier: GPL-2.0-or-later
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include "nitrokey_oath_device.h"

@@ -342,7 +342,7 @@ Key achievements:
 
 ## License
 
-This project is licensed under the GNU General Public License v2.0 or later (GPL-2.0-or-later). See source file headers for license details.
+GNU General Public License, version 3 or later, see [LICENSE](LICENSE).
 
 ## Acknowledgments
 

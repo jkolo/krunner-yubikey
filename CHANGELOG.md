@@ -88,9 +88,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Qt 6.12 and KDE Frameworks 6.33 are the oldest versions that work now.
+- The code is licensed under GPL-3.0-or-later. The source files used to say GPL-2.0-or-later, the package 3.0.
 - Values in `yubikey-oathrc` that the settings window does not offer, such as a touch timeout of 100 seconds, count as the
   nearest possible one.
 - KConfigWidgets, KWayland, Qt Declarative, libxkbcommon and libXtst are no direct dependencies any more.
+- Building does not need ImageMagick any more, because the finished icons are part of the sources.
 
 ## [2.6.0] - 2026-06-23
 

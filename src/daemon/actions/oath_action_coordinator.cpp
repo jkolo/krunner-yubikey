@@ -118,8 +118,7 @@ ActionExecutor::ActionResult OathActionCoordinator::executeActionWithNotificatio
 {
     qCDebug(OathActionCoordinatorLog) << "OathActionCoordinator: executeActionWithNotification"
                                 << "action:" << actionType << "credential:" << credentialName
-                                << "brand:" << brandName(deviceModel.brand)
-                                << "model:" << deviceModel.modelString;
+                                << "model:" << deviceModel.name();
 
     // Execute action based on type
     ActionExecutor::ActionResult result = ActionExecutor::ActionResult::Failed;

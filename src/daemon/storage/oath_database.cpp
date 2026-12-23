@@ -578,7 +578,7 @@ bool OathDatabase::hasDevice(const QString &deviceId)
 
 bool OathDatabase::updateDeviceInfo(const QString &deviceId,
                                         const Version &firmwareVersion,
-                                        YubiKeyModel deviceModel,
+                                        quint32 deviceModel,
                                         quint32 serialNumber,
                                         quint8 formFactor)
 {

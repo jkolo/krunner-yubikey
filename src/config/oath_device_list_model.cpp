@@ -68,19 +68,12 @@ QVariant OathDeviceListModel::data(const QModelIndex &index, int role) const
     case ShowAuthorizeButtonRole:
         // Show "Authorize" button if device is connected, requires password, and we don't have valid password
         return device.isConnected() && device.requiresPassword && !device.hasValidPassword;
-    case DeviceModelRole:
-        qCDebug(OathConfigLog) << "DeviceModel role requested for device:" << device.deviceName
-                                  << "returning deviceModelCode:" << device.deviceModelCode
-                                  << "(hex: 0x" << Qt::hex << device.deviceModelCode << Qt::dec << ")";
-        return device.deviceModelCode;
-    case DeviceModelStringRole:
-        return device.deviceModel;
+    case IconNameRole:
+        return device.model.iconName();
     case SerialNumberRole:
         return device.serialNumber;
     case FormFactorRole:
         return device.formFactor;
-    case CapabilitiesRole:
-        return device.capabilities;
     case LastSeenRole:
         return device.lastSeen;
     default:
@@ -97,11 +90,9 @@ QHash<int, QByteArray> OathDeviceListModel::roleNames() const
     roles[RequiresPasswordRole] = "requiresPassword";
     roles[HasValidPasswordRole] = "hasValidPassword";
     roles[ShowAuthorizeButtonRole] = "showAuthorizeButton";
-    roles[DeviceModelRole] = "deviceModel";
-    roles[DeviceModelStringRole] = "deviceModelString";
+    roles[IconNameRole] = "iconName";
     roles[SerialNumberRole] = "serialNumber";
     roles[FormFactorRole] = "formFactor";
-    roles[CapabilitiesRole] = "capabilities";
     roles[LastSeenRole] = "lastSeen";
     return roles;
 }

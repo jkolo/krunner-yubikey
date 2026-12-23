@@ -73,9 +73,13 @@ VirtualNitrokey::Answer VirtualNitrokey::answerTo(const Command &command, Locker
 
 VirtualNitrokey::Answer VirtualNitrokey::select() const
 {
+    const QByteArray answer = versionField(m_application) + field(0x71, m_id);
+    if (m_application < Version(4, 11, 0)) {
+        return answer;
+    }
     QByteArray serialNumber(4, Qt::Uninitialized);
     qToBigEndian(m_serialNumber, serialNumber.data());
-    return versionField(m_application) + field(0x71, m_id) + field(0x8F, serialNumber);
+    return answer + field(0x8F, serialNumber);
 }
 
 VirtualNitrokey::Answer VirtualNitrokey::put(const QByteArray &data, Locker &locker)

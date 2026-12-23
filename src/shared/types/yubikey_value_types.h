@@ -11,7 +11,7 @@
 #include <QDateTime>
 #include <QDBusArgument>
 #include "../utils/version.h"
-#include "yubikey_model.h"
+#include "device_model.h"
 #include "device_state.h"
 
 namespace YubiKeyOath {
@@ -24,9 +24,7 @@ struct DeviceInfo {
     QString deviceName;         ///< Friendly name
     Version firmwareVersion;    ///< Firmware version (e.g., 5.4.3 or 3.4.0)
     quint32 serialNumber{0};    ///< Device serial number (0 if unavailable)
-    QString deviceModel;        ///< Human-readable model (e.g., "YubiKey 5C NFC")
-    YubiKeyModel deviceModelCode{0}; ///< Numeric model code (0xSSVVPPFF format) for icon resolution
-    QStringList capabilities;   ///< List of capabilities (e.g., ["FIDO2", "OATH-TOTP", "PIV"])
+    DeviceModel model;
     QString formFactor;         ///< Human-readable form factor (e.g., "USB-A Keychain")
     DeviceState state{DeviceState::Disconnected}; ///< Device lifecycle state (Disconnected/Connecting/Authenticating/FetchingCredentials/Ready/Error)
     bool requiresPassword{false}; ///< Device requires password for OATH access

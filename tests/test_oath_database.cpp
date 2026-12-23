@@ -10,7 +10,6 @@
 #include "daemon/storage/oath_database.h"
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
-#include "types/yubikey_model.h"
 #include "utils/version.h"
 
 using namespace YubiKeyOath::Daemon;
@@ -314,13 +313,7 @@ private Q_SLOTS:
 
         // Act: Update device info
         Version firmware(5, 4, 3);
-        // YubiKey 5C NFC (Series=5, Variant=Std, Ports=USB-C+NFC, Caps=All OATH)
-        YubiKeyModel model = createModel(
-            YubiKeySeries::YubiKey5,
-            YubiKeyVariant::Standard,
-            YubiKeyPort::USB_C | YubiKeyPort::NFC,
-            YubiKeyCapability::OATH_HOTP | YubiKeyCapability::OATH_TOTP
-        );
+        const quint32 model = 0x01000AFF;  // YubiKey 5C NFC
 
         bool success = m_db->updateDeviceInfo(
             QStringLiteral("AAAA888888888888"),
@@ -339,6 +332,7 @@ private Q_SLOTS:
         QCOMPARE(device->firmwareVersion.patch(), 3);
         QCOMPARE(device->serialNumber, static_cast<quint32>(0x12345678));
         QCOMPARE(device->formFactor, static_cast<quint8>(1));
+        QCOMPARE(device->deviceModel, model);
 
         qDebug() << "✓ Device info updated";
     }

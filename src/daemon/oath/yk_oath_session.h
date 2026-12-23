@@ -9,7 +9,6 @@
 #include "oath_protocol.h"
 #include "shared/types/oath_credential.h"
 #include "shared/types/oath_credential_data.h"
-#include "shared/types/yubikey_model.h"
 #include "shared/types/yubikey_value_types.h"
 #include "shared/utils/version.h"
 
@@ -34,8 +33,7 @@ class CardConnection;
  */
 struct ExtendedDeviceInfo {
     Version firmwareVersion;    ///< Firmware version
-    YubiKeyModel model{0};      ///< Device model (0xSSVVPPFF)
-    YubiKeyModel deviceModel{0}; ///< Alias for model (for compatibility)
+    DeviceModel model;
     quint32 serialNumber{0};    ///< Device serial number
     quint8 formFactor{0};       ///< Form factor code
 };

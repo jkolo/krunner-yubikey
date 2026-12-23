@@ -10,7 +10,6 @@
 #include <QDateTime>
 #include <QPointer>
 #include <functional>
-#include "../../shared/types/yubikey_model.h"
 #include "../../shared/types/device_model.h"
 #include "../../shared/types/yubikey_value_types.h"
 
@@ -290,13 +289,11 @@ private:
     int m_codeTotalSeconds = 0;
     QString m_currentCredentialName;
     Shared::GenerateCodeResult m_currentCode;
-    Shared::DeviceModel m_codeDeviceModel;
 
     // Touch notification state
     TimedNotificationState m_touch;   ///< urgency=Critical
     QPointer<KNotification> m_touchNotification;
     QString m_touchCredentialName;
-    Shared::DeviceModel m_touchDeviceModel;
 
     // Modifier release notification state
     TimedNotificationState m_modifier; ///< urgency=Normal
@@ -306,7 +303,6 @@ private:
     TimedNotificationState m_reconnect; ///< urgency=Critical
     QString m_reconnectDeviceName;
     QString m_reconnectCredentialName;
-    Shared::DeviceModel m_reconnectDeviceModel;
 };
 
 } // namespace Daemon

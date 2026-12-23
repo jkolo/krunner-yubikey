@@ -12,7 +12,6 @@
 #include "../infrastructure/pcsc_worker_pool.h"
 #include "../pcsc/card_connection.h"
 #include "../pcsc/card_transaction.h"
-#include "../../shared/types/device_brand.h"
 #include "oath_settings.h"
 
 #include <QDebug>
@@ -29,9 +28,9 @@ using namespace YubiKeyOath::Shared;
 
 namespace {
 
-std::unique_ptr<YkOathSession> createSession(DeviceBrand brand, CardConnection &card)
+std::unique_ptr<YkOathSession> createSession(bool isNitrokey, CardConnection &card)
 {
-    if (brand == DeviceBrand::Nitrokey) {
+    if (isNitrokey) {
         return std::make_unique<NitrokeyOathSession>(card);
     }
     return std::make_unique<YkOathSession>(card);
@@ -57,17 +56,15 @@ std::unique_ptr<OathDevice> connectToDevice(const QString &readerName)
         return nullptr;
     }
 
-    // The name of the reader is enough to tell the brands apart, the SELECT response is more precise
-    const auto session = createSession(detectBrand(readerName, Version(), false), **card);
+    // Through NFC, only the answer of the key tells the brand, because the name is the one of the reader
+    const bool hasNitrokeyName = readerName.contains(QStringLiteral("nitrokey"), Qt::CaseInsensitive);
+    const auto session = createSession(hasNitrokeyName, **card);
     const auto selected = session->select();
     if (!selected || selected->deviceId.isEmpty()) {
         qCDebug(OathDeviceManagerLog) << "No OATH application on the card in" << readerName;
         return nullptr;
     }
-    const DeviceBrand brand = detectBrand(readerName, selected->version, selected->serialNumber != 0);
-    qCDebug(OathDeviceManagerLog) << "Found" << brandName(brand) << "device" << selected->deviceId << "in" << readerName;
-
-    if (brand == DeviceBrand::Nitrokey) {
+    if (hasNitrokeyName || selected->serialNumber != 0) {
         return std::make_unique<NitrokeyOathDevice>(selected->deviceId, std::move(*card), session->requiresPassword());
     }
     return std::make_unique<YubiKeyOathDevice>(selected->deviceId, std::move(*card), session->requiresPassword());

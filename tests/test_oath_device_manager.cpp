@@ -144,14 +144,17 @@ private Q_SLOTS:
     void testRecognizesNitrokeys_data()
     {
         QTest::addColumn<QString>("reader");
-        QTest::newRow("by the name of the reader") << QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00");
-        QTest::newRow("by the serial number in its answer") << QStringLiteral("Some NFC reader 00 00");
+        QTest::addColumn<Version>("application");
+        QTest::newRow("by the name of the reader")
+            << QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00") << Version(4, 10, 0);
+        QTest::newRow("by the serial number in its answer") << QStringLiteral("Some NFC reader 00 00") << Version(4, 11, 0);
     }
 
     void testRecognizesNitrokeys()
     {
         QFETCH(const QString, reader);
-        VirtualPcsc::plugIn(reader, std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 14, 0)));
+        QFETCH(const Version, application);
+        VirtualPcsc::plugIn(reader, std::make_shared<VirtualNitrokey>(KEY_ID, application));
 
         m_manager->startMonitoring();
 

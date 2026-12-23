@@ -5,9 +5,6 @@
 
 #include "device_name_formatter.h"
 #include "daemon/storage/oath_database.h"
-#include "shared/types/device_model.h"
-#include "shared/types/device_brand.h"
-#include "shared/types/yubikey_model.h"
 
 #include <QRegularExpression>
 
@@ -25,22 +22,12 @@ QString generateDefaultName(const QString &deviceId,
                             quint32 serialNumber,
                             OathDatabase *database)
 {
-    // If model brand is unknown, fall back to device ID format
-    if (deviceModel.brand == DeviceBrand::Unknown) {
+    const QString modelName = deviceModel.name();
+    if (modelName.isEmpty()) {
         return generateDefaultName(deviceId);
     }
-
-    // If model string is empty or "Unknown", fall back to device ID format
-    if (deviceModel.modelString.isEmpty() || deviceModel.modelString == QStringLiteral("Unknown")) {
-        return generateDefaultName(deviceId);
-    }
-
-    // Use the model string directly (already formatted with brand, e.g., "YubiKey 5C NFC" or "Nitrokey 3C NFC")
-    const QString& modelString = deviceModel.modelString;
-
-    // Format with serial number if available
     if (serialNumber > 0) {
-        return QStringLiteral("%1 - %2").arg(modelString).arg(serialNumber);
+        return QStringLiteral("%1 - %2").arg(modelName).arg(serialNumber);
     }
 
     // Without a serial number, keys of the same model need another one to tell them apart
@@ -50,18 +37,18 @@ QString generateDefaultName(const QString &deviceId,
             return device.deviceId != deviceId && device.deviceName == name;
         });
     };
-    QString name = modelString;
+    QString name = modelName;
     for (int number = 2; isTaken(name); ++number) {
-        name = QStringLiteral("%1 %2").arg(modelString).arg(number);
+        name = QStringLiteral("%1 %2").arg(modelName).arg(number);
     }
     return name;
 }
 
 bool isDefaultName(const QString &name, const QString &deviceId, quint32 modelCode, quint32 serialNumber)
 {
-    // Nitrokeys do not tell which of these they are, so the daemon has always guessed it
-    static const QString NITROKEYS = QStringLiteral("Nitrokey 3[AC]?(?: Mini)?(?: NFC)?");
-    const QString models = QRegularExpression::escape(modelToString(modelCode)) + QLatin1Char('|') + NITROKEYS;
+    // Version 2.6.0 and older guessed which Nitrokey 3 it was, and did not recognize every YubiKey
+    static const QString OLD_MODELS = QStringLiteral("Nitrokey 3[AC]?(?: Mini)?(?: NFC)?|Unknown YubiKey");
+    const QString models = QRegularExpression::escape(DeviceModel(modelCode).name()) + QLatin1Char('|') + OLD_MODELS;
     const QString end = serialNumber != 0 ? QStringLiteral(" - %1").arg(serialNumber) : QStringLiteral("(?: \\d+)?");
     const QRegularExpression pattern(QRegularExpression::anchoredPattern(QStringLiteral("(?:%1)%2").arg(models, end)));
     const QString firstDefault = QStringLiteral("YubiKey ") + deviceId;  // of version 1.0

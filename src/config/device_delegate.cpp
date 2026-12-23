@@ -96,9 +96,8 @@ private:
     DeviceDelegate *m_delegate;
 };
 
-DeviceDelegate::DeviceDelegate(std::unique_ptr<IDeviceIconResolver> iconResolver, QObject *parent)
+DeviceDelegate::DeviceDelegate(QObject *parent)
     : QStyledItemDelegate(parent)
-    , m_iconResolver(std::move(iconResolver))
 {
 }
 
@@ -120,9 +119,6 @@ void DeviceDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     const bool requiresPassword = index.data(OathDeviceListModel::RequiresPasswordRole).toBool();
     const bool hasValidPassword = index.data(OathDeviceListModel::HasValidPasswordRole).toBool();
     const bool showAuthorizeButton = index.data(OathDeviceListModel::ShowAuthorizeButtonRole).toBool();
-    const QString modelString = index.data(OathDeviceListModel::DeviceModelStringRole).toString();
-    const uint32_t modelCode = index.data(OathDeviceListModel::DeviceModelRole).toUInt();
-    const QStringList capabilities = index.data(OathDeviceListModel::CapabilitiesRole).toStringList();
 
     // Calculate button positions
     const DeviceCardLayout::ButtonRects rects = DeviceCardLayout::calculateButtonRects(option);
@@ -130,9 +126,7 @@ void DeviceDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     // Draw card background
     DeviceCardPainter::drawCardBackground(painter, option, option.rect);
 
-    // Draw device icon (multi-brand)
-    const QString iconPath = m_iconResolver->getModelIcon(modelString, modelCode, capabilities);
-    DeviceCardPainter::drawDeviceIcon(painter, iconPath, rects.iconRect);
+    DeviceCardPainter::drawDeviceIcon(painter, index.data(OathDeviceListModel::IconNameRole).toString(), rects.iconRect);
 
     // Draw device name
     DeviceCardPainter::drawDeviceName(painter, deviceName, rects.nameRect, option);

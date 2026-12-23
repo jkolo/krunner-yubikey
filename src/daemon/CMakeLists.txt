@@ -34,7 +34,6 @@ add_library(yubikey_oath_core STATIC
     oath/apdu.cpp
     oath/extended_device_info_fetcher.cpp
     oath/management_protocol.cpp
-    oath/nitrokey_model_detector.cpp
     oath/nitrokey_oath_device.cpp
     oath/nitrokey_oath_session.cpp
     oath/oath_device.cpp

@@ -51,17 +51,15 @@ ecm_add_tests(
     test_action_executor.cpp
     test_action_readiness.cpp
     test_apdu.cpp
-    test_brand_detection.cpp
     test_credential_finder.cpp
     test_credential_formatter.cpp
     test_credential_id_encoder.cpp
     test_credential_service.cpp
-    test_device_capabilities.cpp
     test_device_lifecycle_service.cpp
+    test_device_model.cpp
     test_flexible_display_strategy.cpp
     test_management_protocol.cpp
     test_modifier_key_checker.cpp
-    test_nitrokey_model_detector.cpp
     test_notification_orchestrator.cpp
     test_notification_utils.cpp
     test_oath_database.cpp
@@ -77,7 +75,6 @@ ecm_add_tests(
     test_touch_handler.cpp
     test_touch_workflow_coordinator.cpp
     test_virtual_key.cpp
-    test_yubikey_icon_resolver.cpp
     LINK_LIBRARIES test_environment test_mocks Qt6::Test
 )
 
@@ -87,6 +84,7 @@ ecm_add_test(test_clipboard_manager.cpp
 
 ecm_add_tests(
     test_add_credential.cpp
+    test_key_models.cpp
     test_oath_dbus_service.cpp
     test_password.cpp
     test_secret_storage.cpp

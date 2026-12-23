@@ -5,16 +5,12 @@
 add_library(yubikey_oath_shared STATIC
     config/live_settings.cpp
     formatting/credential_formatter.cpp
-    types/device_brand.cpp
-    types/device_capabilities.cpp
     types/device_model.cpp
     types/device_state.cpp
     types/oath_credential.cpp
-    types/yubikey_model.cpp
     types/yubikey_value_types.cpp
     utils/credential_finder.cpp
     utils/version.cpp
-    utils/yubikey_icon_resolver.cpp
 )
 kconfig_target_kcfg_file(yubikey_oath_shared
     FILE ${CMAKE_CURRENT_SOURCE_DIR}/config/oath_settings.kcfg

@@ -61,15 +61,9 @@ OathDeviceObject::OathDeviceObject(QString deviceId,
             m_requiresPassword = devInfo.requiresPassword;
             m_hasValidPassword = devInfo.hasValidPassword;
             m_firmwareVersion = devInfo.firmwareVersion;
-            m_deviceModel = devInfo.deviceModel;
-            m_rawDeviceModel = devInfo.deviceModelCode;  // Numeric model code
+            m_model = devInfo.model;
             m_serialNumber = devInfo.serialNumber;
             m_formFactor = devInfo.formFactor;
-            m_capabilities = devInfo.capabilities;
-
-            // Raw form factor needs to be obtained from daemon's internal structures
-            // For now, initialize with default - it's only used for internal logic
-            m_rawFormFactor = 0;
             break;
         }
     }
@@ -196,12 +190,12 @@ QString OathDeviceObject::id() const
 
 QString OathDeviceObject::deviceModelString() const
 {
-    return m_deviceModel;
+    return m_model.name();
 }
 
 quint32 OathDeviceObject::deviceModelCode() const
 {
-    return m_rawDeviceModel;
+    return m_model.code();
 }
 
 QString OathDeviceObject::formFactorString() const
@@ -211,7 +205,7 @@ QString OathDeviceObject::formFactorString() const
 
 QStringList OathDeviceObject::capabilitiesList() const
 {
-    return m_capabilities;
+    return m_model.capabilities();
 }
 
 qint64 OathDeviceObject::lastSeen() const
@@ -448,7 +442,7 @@ QVariantMap OathDeviceObject::getManagedObjectData() const
     deviceProps.insert(QLatin1String("SerialNumber"), m_serialNumber);
     deviceProps.insert(QLatin1String("ID"), m_id);
     deviceProps.insert(QLatin1String("DeviceModel"), deviceModelString());
-    deviceProps.insert(QLatin1String("DeviceModelCode"), m_rawDeviceModel);
+    deviceProps.insert(QLatin1String("DeviceModelCode"), deviceModelCode());
     deviceProps.insert(QLatin1String("FormFactor"), formFactorString());
     deviceProps.insert(QLatin1String("Capabilities"), capabilitiesList());
 

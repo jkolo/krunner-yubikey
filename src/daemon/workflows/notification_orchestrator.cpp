@@ -9,7 +9,6 @@
 #include "notification_helper.h"
 #include "notification_utils.h"
 #include "../logging_categories.h"
-#include "../../shared/utils/yubikey_icon_resolver.h"
 
 #include <KLocalizedString>
 #include <KNotification>
@@ -85,11 +84,10 @@ void NotificationOrchestrator::showCodeNotification(const GenerateCodeResult &co
     const int totalSeconds = NotificationHelper::calculateNotificationDuration(m_config, code.validUntil);
     qCDebug(NotificationOrchestratorLog) << "Showing code notification for:" << credentialName
              << "for" << totalSeconds << "seconds"
-             << "brand:" << brandName(deviceModel.brand)
-             << "model:" << deviceModel.modelString;
+             << "model:" << deviceModel.name();
 
     // Get model-specific icon theme name
-    const QString iconName = YubiKeyIconResolver::getIconName(deviceModel);
+    const QString iconName = deviceModel.iconName();
 
     // Store state for updates
     m_code.expirationTime = QDateTime::currentDateTime().addSecs(totalSeconds);
@@ -97,7 +95,6 @@ void NotificationOrchestrator::showCodeNotification(const GenerateCodeResult &co
     m_codeTotalSeconds = totalSeconds;
     m_currentCredentialName = credentialName;
     m_currentCode = code;
-    m_codeDeviceModel = deviceModel;
 
     // Prepare hints: critical urgency (bypasses DND), progress bar, device icon
     QVariantMap const hints = NotificationUtils::createNotificationHints(
@@ -135,20 +132,18 @@ void NotificationOrchestrator::showTouchNotification(const QString &credentialNa
 
     qCDebug(NotificationOrchestratorLog) << "Showing touch notification for:" << credentialName
              << "timeout:" << timeoutSeconds << "seconds"
-             << "brand:" << brandName(deviceModel.brand)
-             << "model:" << deviceModel.modelString;
+             << "model:" << deviceModel.name();
 
     // Close any existing touch notification
     closeTimedNotification(m_touch);
 
     // Get model-specific icon theme name
-    const QString iconName = YubiKeyIconResolver::getIconName(deviceModel);
+    const QString iconName = deviceModel.iconName();
 
     // Store state for updates
     m_touch.expirationTime = QDateTime::currentDateTime().addSecs(timeoutSeconds);
     m_touch.iconName = iconName;
     m_touchCredentialName = credentialName;
-    m_touchDeviceModel = deviceModel;
 
     // Format message - simple and concise
     QString const body = i18n("Timeout in %1s", timeoutSeconds);
@@ -212,7 +207,7 @@ void NotificationOrchestrator::showSimpleNotification(const QString &title, cons
     m_notificationManager->showNotification(
         QStringLiteral("YubiKey OATH"),
         0, // replaces_id - don't replace anything
-        YubiKeyIconResolver::getGenericIconName(),
+        QStringLiteral("yubikey-oath"),
         title,
         message,
         QStringList(), // No actions
@@ -252,7 +247,7 @@ void NotificationOrchestrator::showModifierReleaseNotification(const QStringList
     m_modifier.id = m_notificationManager->showNotification(
         QStringLiteral("YubiKey OATH"),
         m_modifier.id, // replaces_id
-        YubiKeyIconResolver::getGenericIconName(),
+        QStringLiteral("yubikey-oath"),
         i18n("Please release modifier keys"),
         body,
         QStringList(), // No actions
@@ -285,7 +280,7 @@ void NotificationOrchestrator::showModifierCancelNotification()
     notification->setComponentName(QStringLiteral("krunner_yubikey"));
     notification->setTitle(i18n("Code Input Cancelled"));
     notification->setText(i18n("Modifier keys were held down for too long"));
-    notification->setIconName(YubiKeyIconResolver::getGenericIconName());
+    notification->setIconName(QStringLiteral("yubikey-oath"));
 
     notification->sendEvent();
 }
@@ -302,21 +297,19 @@ void NotificationOrchestrator::showReconnectNotification(const QString &deviceNa
     qCDebug(NotificationOrchestratorLog) << "Showing reconnect notification for device:" << deviceName
              << "credential:" << credentialName
              << "timeout:" << timeoutSeconds << "seconds"
-             << "brand:" << brandName(deviceModel.brand)
-             << "model:" << deviceModel.modelString;
+             << "model:" << deviceModel.name();
 
     // Close any existing reconnect notification
     closeTimedNotification(m_reconnect);
 
     // Get model-specific icon theme name (may be generic if device offline)
-    const QString iconName = YubiKeyIconResolver::getIconName(deviceModel);
+    const QString iconName = deviceModel.iconName();
 
     // Store state for updates
     m_reconnect.expirationTime = QDateTime::currentDateTime().addSecs(timeoutSeconds);
     m_reconnect.iconName = iconName;
     m_reconnectDeviceName = deviceName;
     m_reconnectCredentialName = credentialName;
-    m_reconnectDeviceModel = deviceModel;
 
     // Format message
     QString const body = i18n("Timeout in %1s", timeoutSeconds);

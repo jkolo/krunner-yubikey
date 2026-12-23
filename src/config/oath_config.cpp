@@ -8,7 +8,6 @@
 #include "dbus/oath_manager_proxy.h"
 #include "oath_device_list_model.h"
 #include "device_delegate.h"
-#include "oath_config_icon_resolver.h"
 
 #include <QWidget>
 #include <QGridLayout>
@@ -30,8 +29,7 @@ OathConfig::OathConfig(QObject *parent, const QVariantList & /*args*/)
     if (m_ui->deviceListView) {
         qCDebug(OathConfigLog) << "OathConfig: Setting up device list view";
 
-        // Create icon resolver adapter and delegate (delegate owns the resolver)
-        auto *delegate = new DeviceDelegate(std::make_unique<OathConfigIconResolver>(), this);
+        auto *delegate = new DeviceDelegate(this);
         m_ui->deviceListView->setModel(m_deviceModel.get());
         m_ui->deviceListView->setItemDelegate(delegate);
 

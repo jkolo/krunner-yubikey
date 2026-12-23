@@ -39,11 +39,6 @@ public:
         , m_mockSerialNumber(0x12345678)
         , m_mockFormFactor(1)
     {
-        // Initialize mock device model
-        m_mockDeviceModel.brand = Shared::DeviceBrand::YubiKey;
-        m_mockDeviceModel.modelCode = 0x05010803;  // YubiKey 5C NFC
-        m_mockDeviceModel.modelString = QStringLiteral("YubiKey 5C NFC - Mock");
-        m_mockDeviceModel.formFactor = 1;
     }
 
     ~MockOathDevice() override = default;
@@ -121,7 +116,7 @@ private:
     QString m_mockDeviceId;
     QString m_mockReaderName;
     Shared::Version m_mockFirmwareVersion;
-    Shared::DeviceModel m_mockDeviceModel;
+    Shared::DeviceModel m_mockDeviceModel{0x01000AFF};  // YubiKey 5C NFC
     quint32 m_mockSerialNumber;
     quint8 m_mockFormFactor;
     QList<Shared::OathCredential> m_mockCredentials;

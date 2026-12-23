@@ -11,8 +11,7 @@
 #include "mocks/mock_oath_device.h"
 #include "mocks/mock_oath_database.h"
 #include "mocks/mock_secret_storage.h"
-#include "fixtures/test_device_fixture.h"
-#include "shared/types/yubikey_model.h"
+#include "shared/types/device_model.h"
 #include "shared/utils/version.h"
 
 using namespace YubiKeyOath::Daemon;
@@ -22,12 +21,7 @@ namespace {
 
 constexpr quint32 SERIAL_NUMBER = 12345678;
 
-quint32 yubiKey5(YubiKeyPorts ports)
-{
-    return createModel(YubiKeySeries::YubiKey5, YubiKeyVariant::Standard, ports, YubiKeyCapability::OATH_TOTP);
-}
-
-const DeviceModel KEY = toDeviceModel(yubiKey5(YubiKeyPort::USB_C | YubiKeyPort::NFC));
+const DeviceModel KEY = DeviceModel::yubiKey(Version(5, 4, 3), 3, true);  // YubiKey 5C NFC
 
 } // namespace
 
@@ -42,7 +36,6 @@ const DeviceModel KEY = toDeviceModel(yubiKey5(YubiKeyPort::USB_C | YubiKeyPort:
  * - MockOathDevice - Mock device with state management
  * - MockOathDatabase - In-memory device/credential storage
  * - MockSecretStorage - KWallet mock with password storage
- * - TestDeviceFixture - Factory for creating device records
  *
  * Test cases:
  * 1. testListDevicesConnectedOnly() - Only connected devices shown
@@ -118,9 +111,7 @@ private Q_SLOTS:
         mockDevice->setState(DeviceState::Ready);
 
         // Add to database
-        auto deviceRecord = TestDeviceFixture::createYubiKey5C(deviceId);
-        m_database->addDevice(deviceRecord.deviceId, deviceRecord.deviceName,
-                             deviceRecord.requiresPassword);
+        m_database->addDevice(deviceId, QStringLiteral("YubiKey 5 Nano"), false);
 
         // Act: List devices
         auto devices = m_service->listDevices();
@@ -139,9 +130,7 @@ private Q_SLOTS:
 
         // Setup: Add device to database (not connected)
         const QString deviceId = QStringLiteral("FEDCBA0987654321");
-        auto deviceRecord = TestDeviceFixture::createYubiKey5Nano(deviceId);
-        m_database->addDevice(deviceRecord.deviceId, deviceRecord.deviceName,
-                             deviceRecord.requiresPassword);
+        m_database->addDevice(deviceId, QStringLiteral("YubiKey 5 Nano"), false);
 
         // Act: List devices
         auto devices = m_service->listDevices();
@@ -354,9 +343,8 @@ private Q_SLOTS:
         QTest::addColumn<quint32>("storedModel");
         QTest::addColumn<quint32>("storedSerialNumber");
         QTest::addColumn<QString>("name");
-        const quint32 guessed = yubiKey5(YubiKeyPort::USB_A | YubiKeyPort::NFC);
-        const quint32 yubiKey4 = createModel(YubiKeySeries::YubiKey4, YubiKeyVariant::Standard, YubiKeyPort::USB_A,
-                                             YubiKeyCapability::OATH_TOTP);
+        const quint32 guessed = DeviceModel::yubiKey(Version(5, 4, 3), 0, false).code();
+        const quint32 yubiKey4 = DeviceModel::yubiKey(Version(4, 3, 5), 0, false).code();
         const QString complete = QStringLiteral("YubiKey 5C NFC - 12345678");
 
         // Names that the daemon has chosen when it knew less about the key
@@ -364,9 +352,11 @@ private Q_SLOTS:
         QTest::newRow("whole ID (version 1.0)") << QStringLiteral("YubiKey 1234567890ABCDEF") << 0U << 0U << complete;
         QTest::newRow("guessed model") << QStringLiteral("YubiKey 5 NFC") << guessed << 0U << complete;
         QTest::newRow("second of the guessed model") << QStringLiteral("YubiKey 5 NFC 2") << guessed << 0U << complete;
-        QTest::newRow("no serial number") << QStringLiteral("YubiKey 5C NFC") << KEY.modelCode << 0U << complete;
+        QTest::newRow("no serial number") << QStringLiteral("YubiKey 5C NFC") << KEY.code() << 0U << complete;
         QTest::newRow("wrong model") << QStringLiteral("YubiKey 4 - 12345678") << yubiKey4 << SERIAL_NUMBER << complete;
         QTest::newRow("guessed Nitrokey") << QStringLiteral("Nitrokey 3A NFC - 12345678") << 0x0100090FU << SERIAL_NUMBER << complete;
+        QTest::newRow("5Ci (version 2.6.0)") << QStringLiteral("YubiKey 5C - 12345678") << 0x010006FFU << SERIAL_NUMBER << complete;
+        QTest::newRow("NEO (version 2.6.0)") << QStringLiteral("Unknown YubiKey") << 0U << 0U << complete;
 
         for (const char *own : {"Work", "YubiKey 5 NFC spare", "YubiKey 5 NFC"}) {
             QTest::addRow("own name: %s", own) << QString::fromLatin1(own) << guessed << SERIAL_NUMBER << QString::fromLatin1(own);
@@ -394,7 +384,7 @@ private Q_SLOTS:
         connectKey(deviceId, SERIAL_NUMBER);
         const OathDatabase::DeviceRecord complete = *m_database->getDevice(deviceId);
 
-        connectKey(deviceId, 0, toDeviceModel(yubiKey5(YubiKeyPort::USB_A)));
+        connectKey(deviceId, 0, DeviceModel::yubiKey(Version(5, 4, 3), 1, false));
 
         const OathDatabase::DeviceRecord record = *m_database->getDevice(deviceId);
         QCOMPARE(record.serialNumber, SERIAL_NUMBER);

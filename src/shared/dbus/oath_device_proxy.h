@@ -77,10 +77,8 @@ public:
     [[nodiscard]] QString deviceId() const { return m_deviceId; } // const property - hex device ID
     [[nodiscard]] QString name() const { return m_name; } // writable property
     [[nodiscard]] quint32 serialNumber() const { return m_serialNumber; } // const property
-    [[nodiscard]] QString deviceModel() const { return m_deviceModel; } // const property - human-readable
-    [[nodiscard]] YubiKeyModel deviceModelCode() const { return m_deviceModelCode; } // const property - numeric code
+    [[nodiscard]] DeviceModel deviceModel() const { return m_deviceModel; } // const property
     [[nodiscard]] QString formFactor() const { return m_formFactor; } // const property - human-readable
-    [[nodiscard]] QStringList capabilities() const { return m_capabilities; } // const property
     [[nodiscard]] bool requiresPassword() const { return m_requiresPassword; }
 
     // Note: credentialCount() removed - use credentials().size() instead
@@ -242,10 +240,8 @@ private:
     QString m_name; // writable
     Version m_firmwareVersion; // const
     quint32 m_serialNumber{0}; // const
-    QString m_deviceModel; // const - human-readable model string
-    YubiKeyModel m_deviceModelCode{0}; // const - numeric model code (0xSSVVPPFF)
+    DeviceModel m_deviceModel; // const
     QString m_formFactor; // const - human-readable form factor string
-    QStringList m_capabilities; // const - list of capability strings
     bool m_requiresPassword = false;
     // Note: m_hasValidPassword, m_lastSeen, m_state, m_stateMessage moved to OathDeviceSessionProxy
 

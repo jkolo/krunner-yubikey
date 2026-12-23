@@ -12,7 +12,6 @@ add_library(kcm_krunner_yubikey MODULE
     device_delegate.cpp
     logging_categories.cpp
     oath_config.cpp
-    oath_config_icon_resolver.cpp
     oath_device_list_model.cpp
     relative_time_formatter.cpp
 )

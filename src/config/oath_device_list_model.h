@@ -49,11 +49,9 @@ public:
         RequiresPasswordRole,
         HasValidPasswordRole,
         ShowAuthorizeButtonRole,
-        DeviceModelRole,  // Encoded model (0xSSVVPPFF) for icon selection
-        DeviceModelStringRole,  // Human-readable model string (e.g., "Nitrokey 3C NFC")
+        IconNameRole,  // Icon of the model, from the theme
         SerialNumberRole,  // Device serial number
         FormFactorRole,  // Device form factor code
-        CapabilitiesRole,  // Device capabilities (QStringList)
         LastSeenRole, // Last time device was seen (QDateTime)
     };
 

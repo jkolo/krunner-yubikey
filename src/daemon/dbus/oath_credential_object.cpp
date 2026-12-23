@@ -235,7 +235,7 @@ bool OathCredentialObject::deferIfDeviceNotReady(const QString &actionType)
 
     // Tell D-Bus clients a reconnect/wait is in progress for this credential.
     const Shared::DeviceModel deviceModel = device ? device->deviceModel() : Shared::DeviceModel{};
-    Q_EMIT ReconnectRequired(deviceModel.modelString);
+    Q_EMIT ReconnectRequired(deviceModel.name());
 
     // Arm the reconnect workflow: shows the reconnect notification and executes
     // the action once the device becomes Ready and authenticated.

@@ -51,7 +51,7 @@ std::optional<ExtendedDeviceInfo> ExtendedDeviceInfoFetcher::fetch(const QString
         }
 
         info.firmwareVersion = m_firmwareVersion;  // From SELECT
-        info.deviceModel = detectYubiKeyModel(info.firmwareVersion);
+        info.model = DeviceModel::yubiKey(info.firmwareVersion, 0, false);
         info.formFactor = 0;  // Unavailable (Nitrokey doesn't support Management API)
 
         qCInfo(YubiKeyOathDeviceLog) << "Using serial from TAG_SERIAL_NUMBER (Strategy #0):"
@@ -101,15 +101,14 @@ bool ExtendedDeviceInfoFetcher::tryManagementApi(ExtendedDeviceInfo &info)
     info.formFactor = mgmtInfo.formFactor;
 
     // Derive device model from firmware, form factor, and NFC support
-    info.deviceModel = detectYubiKeyModel(
-        info.firmwareVersion, info.formFactor, mgmtInfo.nfcSupported);
+    info.model = DeviceModel::yubiKey(info.firmwareVersion, info.formFactor, mgmtInfo.nfcSupported != 0);
 
     qCInfo(YubiKeyOathDeviceLog) << "Management GET DEVICE INFO succeeded:"
                                  << "serial=" << SecureLogging::maskSerial(info.serialNumber)
                                  << "firmware=" << info.firmwareVersion.toString()
                                  << "formFactor=" << info.formFactor
                                  << "nfcSupported=" << mgmtInfo.nfcSupported
-                                 << "detectedModel=" << QString::number(info.deviceModel, 16);
+                                 << "detectedModel=" << info.model.name();
 
     // CRITICAL: Re-select OATH application to restore session
     if (!reselectOath()) {
@@ -146,7 +145,7 @@ bool ExtendedDeviceInfoFetcher::tryOtpApi(const QString &readerName, ExtendedDev
         info.firmwareVersion = Version(3, 4, 0);
 
         // Detect model with NEO series (firmware 3.x.x → YubiKeyNEO)
-        info.deviceModel = detectYubiKeyModel(info.firmwareVersion, info.formFactor);
+        info.model = DeviceModel::yubiKey(info.firmwareVersion, info.formFactor, false);
 
         qCInfo(YubiKeyOathDeviceLog) << "OTP GET_SERIAL + reader name parsing succeeded:"
                                      << "serial=" << SecureLogging::maskSerial(info.serialNumber)
@@ -165,7 +164,7 @@ bool ExtendedDeviceInfoFetcher::tryOtpApi(const QString &readerName, ExtendedDev
 
     // Derive device model from firmware only (no form factor available)
     info.formFactor = 0;  // Unavailable via OTP
-    info.deviceModel = detectYubiKeyModel(info.firmwareVersion, info.formFactor);
+    info.model = DeviceModel::yubiKey(info.firmwareVersion, info.formFactor, false);
 
     qCInfo(YubiKeyOathDeviceLog) << "OTP GET_SERIAL succeeded:"
                                  << "serial=" << SecureLogging::maskSerial(info.serialNumber)
@@ -192,7 +191,7 @@ bool ExtendedDeviceInfoFetcher::tryPivApi(ExtendedDeviceInfo &info)
 
     // Derive device model from firmware only (no form factor available)
     info.formFactor = 0;  // Unavailable via PIV
-    info.deviceModel = detectYubiKeyModel(info.firmwareVersion);
+    info.model = DeviceModel::yubiKey(info.firmwareVersion, 0, false);
 
     qCInfo(YubiKeyOathDeviceLog) << "PIV GET SERIAL succeeded:"
                                  << "serial=" << SecureLogging::maskSerial(info.serialNumber)
@@ -213,7 +212,7 @@ bool ExtendedDeviceInfoFetcher::tryOathSelectOnly(ExtendedDeviceInfo &info)
 
     info.serialNumber = 0;  // Unavailable (final fallback - no serial available)
     info.firmwareVersion = firmware;
-    info.deviceModel = detectYubiKeyModel(firmware);
+    info.model = DeviceModel::yubiKey(firmware, 0, false);
     info.formFactor = 0;  // Unavailable
 
     qCInfo(YubiKeyOathDeviceLog) << "Final fallback succeeded (no serial available):"

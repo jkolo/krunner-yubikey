@@ -8,12 +8,10 @@
 #include "device_card_layout.h"
 #include "device_card_painter.h"
 #include "relative_time_formatter.h"
-#include "i_device_icon_resolver.h"
 
 #include <QStyledItemDelegate>
 #include <QRect>
 #include <QStyleOptionButton>
-#include <memory>
 
 /**
  * @brief Custom delegate for rendering YubiKey device list items
@@ -31,7 +29,7 @@ class DeviceDelegate : public QStyledItemDelegate
     Q_OBJECT
 
 public:
-    explicit DeviceDelegate(std::unique_ptr<IDeviceIconResolver> iconResolver, QObject *parent = nullptr);
+    explicit DeviceDelegate(QObject *parent = nullptr);
 
     // QStyledItemDelegate interface
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
@@ -72,7 +70,6 @@ Q_SIGNALS:
     void nameEditRequested(const QModelIndex &index);
 
 private:
-    std::unique_ptr<IDeviceIconResolver> m_iconResolver;  // Owns the icon resolver
     mutable QModelIndex m_hoveredIndex;  // Track hovered item
     mutable QString m_hoveredButton;  // Track which button is hovered ("authorize", "password", "forget")
 };

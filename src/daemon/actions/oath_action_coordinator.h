@@ -11,7 +11,7 @@
 #include <memory>
 #include <optional>
 #include "action_executor.h"  // Required for ActionExecutor::ActionResult
-#include "../../shared/types/yubikey_model.h"  // Required for YubiKeyModel type
+#include "../../shared/types/device_model.h"
 
 namespace YubiKeyOath {
 namespace Shared {

@@ -7,7 +7,6 @@
 
 #include <QObject>
 #include <QString>
-#include "../../shared/types/yubikey_model.h"
 #include "../../shared/types/yubikey_value_types.h"
 
 namespace YubiKeyOath {

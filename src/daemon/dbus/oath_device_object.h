@@ -16,7 +16,7 @@
 #include "oath_error.h"
 #include "types/oath_credential.h"
 #include "types/yubikey_value_types.h"
-#include "shared/types/yubikey_model.h"
+#include "shared/types/device_model.h"
 #include "shared/utils/version.h"
 
 namespace YubiKeyOath {
@@ -278,13 +278,8 @@ private:
     bool m_hasValidPassword = false;
     Shared::Version m_firmwareVersion;
     quint32 m_serialNumber{0};
-    QString m_deviceModel;        ///< Human-readable model string
+    Shared::DeviceModel m_model;
     QString m_formFactor;          ///< Human-readable form factor string
-    QStringList m_capabilities;    ///< List of capability strings
-
-    // Raw values kept for internal use (e.g., building object paths, logic)
-    Shared::YubiKeyModel m_rawDeviceModel{0x00000000};
-    quint8 m_rawFormFactor{0};
 };
 
 } // namespace Daemon

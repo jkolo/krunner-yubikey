@@ -54,10 +54,8 @@ OathDeviceProxy::OathDeviceProxy(const QString &objectPath,
 
     // Extract serial number and device model (const properties)
     m_serialNumber = deviceProperties.value(QStringLiteral("SerialNumber")).toUInt();
-    m_deviceModel = deviceProperties.value(QStringLiteral("DeviceModel")).toString();
-    m_deviceModelCode = deviceProperties.value(QStringLiteral("DeviceModelCode")).toUInt();
+    m_deviceModel = DeviceModel(deviceProperties.value(QStringLiteral("DeviceModelCode")).toUInt());
     m_formFactor = deviceProperties.value(QStringLiteral("FormFactor")).toString();
-    m_capabilities = deviceProperties.value(QStringLiteral("Capabilities")).toStringList();
     // Note: Session properties (HasValidPassword, LastSeen, State, StateMessage) handled by OathDeviceSessionProxy
 
     qCDebug(OathDeviceProxyLog) << "Created device proxy for" << m_name
@@ -276,9 +274,7 @@ DeviceInfo OathDeviceProxy::toDeviceInfo(const OathDeviceSessionProxy *session) 
     info.deviceName = m_name;
     info.firmwareVersion = m_firmwareVersion;
     info.serialNumber = m_serialNumber;
-    info.deviceModel = m_deviceModel;
-    info.deviceModelCode = m_deviceModelCode;
-    info.capabilities = m_capabilities;
+    info.model = m_deviceModel;
     info.formFactor = m_formFactor;
     info.requiresPassword = m_requiresPassword;
 

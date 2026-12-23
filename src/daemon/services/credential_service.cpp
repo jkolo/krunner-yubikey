@@ -486,7 +486,7 @@ QList<DeviceInfo> CredentialService::getAvailableDevices()
         deviceInfo.state = connectedIds.contains(record.deviceId) ? Shared::DeviceState::Ready : Shared::DeviceState::Disconnected;
         deviceInfo.deviceName = DeviceNameFormatter::getDeviceDisplayName(record.deviceId, m_database);
         deviceInfo.firmwareVersion = record.firmwareVersion;
-        deviceInfo.deviceModel = modelToString(record.deviceModel);
+        deviceInfo.model = DeviceModel(record.deviceModel);
         deviceInfo.serialNumber = record.serialNumber;
         deviceInfo.formFactor = formFactorToString(record.formFactor);
 
@@ -497,7 +497,7 @@ QList<DeviceInfo> CredentialService::getAvailableDevices()
                                   << "name:" << deviceInfo.deviceName
                                   << "connected:" << deviceInfo.isConnected()
                                   << "firmware:" << deviceInfo.firmwareVersion.toString()
-                                  << "model:" << deviceInfo.deviceModel;
+                                  << "model:" << deviceInfo.model.name();
     }
 
     qCDebug(OathDaemonLog) << "CredentialService: Total available devices:" << availableDevices.size();

@@ -66,11 +66,7 @@ QList<DeviceInfo> DeviceLifecycleService::listDevices()
         info.state = device ? device->state() : Shared::DeviceState::Disconnected;
         if (device) {
             info.firmwareVersion = device->firmwareVersion();
-            // Use DeviceModel struct fields directly
-            const DeviceModel& deviceModel = device->deviceModel();
-            info.deviceModel = deviceModel.modelString;
-            info.deviceModelCode = deviceModel.modelCode;  // Numeric model code for icon resolution
-            info.capabilities = deviceModel.capabilities;
+            info.model = device->deviceModel();
             info.serialNumber = device->serialNumber();
             info.formFactor = formFactorToString(device->formFactor());
             info.requiresPassword = device->requiresPassword();
@@ -88,12 +84,8 @@ QList<DeviceInfo> DeviceLifecycleService::listDevices()
                 info.requiresPassword = dbRecord->requiresPassword;
                 info.serialNumber = dbRecord->serialNumber;
                 info.firmwareVersion = dbRecord->firmwareVersion;
-                info.deviceModel = deviceModelToString(dbRecord->deviceModel);  // Brand-aware conversion
-                info.deviceModelCode = dbRecord->deviceModel;
+                info.model = DeviceModel(dbRecord->deviceModel);
                 info.formFactor = formFactorToString(dbRecord->formFactor);
-                info.capabilities = capabilitiesToStringList(
-                    getModelCapabilities(dbRecord->deviceModel)
-                );
             }
         } else {
             // New device - generate name with full device ID
@@ -286,14 +278,14 @@ void DeviceLifecycleService::updateRecord(const OathDevice &device)
     if (old && old->serialNumber != 0 && serialNumber == 0) {
         return;  // It could not be read this time, and without it the model is only a guess
     }
-    if (!old || !m_database->updateDeviceInfo(deviceId, device.firmwareVersion(), model.modelCode, serialNumber, device.formFactor())) {
+    if (!old || !m_database->updateDeviceInfo(deviceId, device.firmwareVersion(), model.code(), serialNumber, device.formFactor())) {
         qCWarning(OathDaemonLog) << "DeviceLifecycleService: Failed to update device info in database for:" << deviceId;
         return;
     }
 
     // Only a name that the user has not changed, and only if there is more to tell now
-    const bool isBetterKnown = model.modelCode != 0
-        && (old->deviceModel != model.modelCode || (old->serialNumber == 0 && serialNumber != 0));
+    const bool isBetterKnown = model.brand() != DeviceBrand::Unknown
+        && (old->deviceModel != model.code() || (old->serialNumber == 0 && serialNumber != 0));
     if (isBetterKnown && DeviceNameFormatter::isDefaultName(old->deviceName, deviceId, old->deviceModel, old->serialNumber)) {
         m_database->updateDeviceName(deviceId, generateDefaultDeviceName(deviceId, model, serialNumber, m_database));
     }

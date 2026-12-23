@@ -5,112 +5,65 @@
 
 #pragma once
 
-#include "device_brand.h"
 #include <QString>
 #include <QStringList>
-#include <cstdint>
 
 namespace YubiKeyOath {
 namespace Shared {
 
-/**
- * @brief Brand-agnostic device model representation
- *
- * This struct provides a unified way to represent device models from different
- * manufacturers (YubiKey, Nitrokey, etc.) while preserving brand-specific details.
- *
- * **Encoding scheme**:
- * - YubiKey models: `0xSSVVPPFF` (Series, Variant, Ports, Capabilities)
- * - Nitrokey models: `0xGGVVPPFF` (Generation, Variant, Ports, Capabilities)
- *
- * **Usage**:
- * ```cpp
- * DeviceModel model = detectYubiKeyModel(firmware, ...);
- * if (model.brand == DeviceBrand::YubiKey) {
- *     qDebug() << "YubiKey model:" << model.modelString;
- * }
- * ```
- */
-struct DeviceModel {
-    /**
-     * @brief Device brand (YubiKey, Nitrokey, Unknown)
-     */
-    DeviceBrand brand{DeviceBrand::Unknown};
+class Version;
 
-    /**
-     * @brief Brand-specific model code encoding
-     *
-     * YubiKey: 0xSSVVPPFF
-     * - SS: Series (YubiKeySeries enum)
-     * - VV: Variant (YubiKeyVariant enum)
-     * - PP: Ports (YubiKeyPorts bitfield)
-     * - FF: Capabilities (YubiKeyCapabilities bitfield)
-     *
-     * Nitrokey: 0xGGVVPPFF
-     * - GG: Generation (0x01=NK3A, 0x02=NK3C, 0x04=NK3AM, 0x05=NK3CM)
-     * - VV: Variant (0x00=Standard, future: special editions)
-     * - PP: Ports (same bitfield: USB_A=0x01, USB_C=0x02, NFC=0x08)
-     * - FF: Capabilities (FIDO2=0x01, OATH=0x02, etc.)
-     */
-    quint32 modelCode{0x00000000};
-
-    /**
-     * @brief Human-readable model name
-     *
-     * Examples:
-     * - "YubiKey 5C NFC"
-     * - "Nitrokey 3C NFC"
-     * - "Unknown Device"
-     */
-    QString modelString;
-
-    /**
-     * @brief Form factor code
-     *
-     * Values:
-     * - 0: Unknown/unavailable
-     * - 1: USB-A Keychain
-     * - 2: USB-A Nano
-     * - 3: USB-C Keychain
-     * - 4: USB-C Nano
-     * - 5: USB-C Lightning
-     * - 6: USB-A Bio
-     * - 7: USB-C Bio
-     */
-    quint8 formFactor{0};
-
-    /**
-     * @brief List of device capabilities
-     *
-     * Examples:
-     * - ["FIDO2", "FIDO U2F", "OATH-HOTP", "OATH-TOTP", "PIV", "OpenPGP"]
-     * - ["FIDO2", "OATH-HOTP", "OATH-TOTP"]
-     */
-    QStringList capabilities;
-
-    /**
-     * @brief Equality comparison
-     */
-    bool operator==(const DeviceModel& other) const {
-        return brand == other.brand && modelCode == other.modelCode;
-    }
-
+enum class DeviceBrand : quint8 {
+    Unknown,
+    YubiKey,
+    Nitrokey,
 };
 
 /**
- * @brief Converts model code to human-readable string (brand-aware)
+ * @brief Which kind of key it is
  *
- * This function detects the device brand from the model code and converts
- * it to the appropriate human-readable string.
- *
- * @param modelCode Encoded model code from any supported brand
- * @return String like "YubiKey 5C NFC", "Nitrokey 3C NFC", or "Unknown Device"
- *
- * Examples:
- * - 0x01000AFF → "YubiKey 5C NFC"
- * - 0x02000A0F → "Nitrokey 3C NFC"
+ * This is nothing but a number, which also goes into the database and to the D-Bus clients:
+ * 0xSSVVPPFF for the series, the variant, the connectors and the applications. A Nitrokey 3 does not
+ * tell which one it is, so all of them have the same number.
  */
-QString deviceModelToString(quint32 modelCode);
+class DeviceModel
+{
+public:
+    /// A model that is not known
+    DeviceModel() = default;
+    /// @param code What code() has returned, also if that was an older version of this program
+    explicit DeviceModel(quint32 code);
+
+    /**
+     * @param firmware That of the key. The OATH application of a YubiKey NEO has another version.
+     * @param formFactor What the key says about its shape, 0 if it says nothing
+     * @param hasNfc What the key says about NFC, which is not true for all of them
+     */
+    static DeviceModel yubiKey(const Version &firmware, quint8 formFactor, bool hasNfc);
+    static DeviceModel nitrokey3();
+
+    [[nodiscard]] quint32 code() const { return m_code; }
+    [[nodiscard]] DeviceBrand brand() const;
+    /// @return For example "YubiKey 5C NFC", or nothing if the model is not known
+    [[nodiscard]] QString name() const;
+    /// @return One of the icons in icons/hicolor
+    [[nodiscard]] QString iconName() const;
+    /// @return The applications of the key, for example "OATH-TOTP"
+    [[nodiscard]] QStringList capabilities() const;
+
+    /// @return Whether an account can require a touch for each code
+    [[nodiscard]] bool supportsTouch(const Version &firmware) const;
+    /// @return Whether the key can calculate codes with SHA-512
+    [[nodiscard]] bool supportsSha512(const Version &firmware) const;
+
+    bool operator==(const DeviceModel &) const = default;
+
+private:
+    quint32 m_code = 0;
+};
+
+/// @param formFactor What a YubiKey says about its shape, without the flags in the upper half
+QString formFactorToString(quint8 formFactor);
 
 } // namespace Shared
 } // namespace YubiKeyOath

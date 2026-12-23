@@ -10,9 +10,6 @@
 #include "dbus/oath_device_session_proxy.h"
 #include "ui/password_dialog_helper.h"
 #include "logging_categories.h"
-#include "shared/utils/yubikey_icon_resolver.h"
-#include "shared/types/device_model.h"
-#include "shared/types/device_brand.h"
 
 #include <KConfigGroup>
 #include <KLocalizedString>
@@ -149,20 +146,10 @@ void OathRunner::match(KRunner::RunnerContext &context)
         qCDebug(OathRunnerLog) << "Creating Add OATH matches for" << allDevices.size() << "devices";
 
         for (const auto *device : allDevices) {
-            // Reconstruct DeviceModel for icon resolution
-            DeviceModel deviceModel;
-            deviceModel.brand = detectBrandFromModelString(device->deviceModel());
-            deviceModel.modelCode = device->deviceModelCode();
-            deviceModel.modelString = device->deviceModel();
-            deviceModel.capabilities = device->capabilities();
-
-            // Get device-specific icon theme name
-            const QString iconName = YubiKeyIconResolver::getIconName(deviceModel);
-
             KRunner::QueryMatch match(this);
             match.setId(QStringLiteral("add-oath-to-") + device->deviceId());
             match.setText(i18n("Add OATH to %1", device->name()));
-            match.setIcon(QIcon::fromTheme(iconName));  // Use device-specific icon from theme
+            match.setIconName(device->deviceModel().iconName());
 
             // Get session proxy for connection state
             const auto *session = m_manager->getDeviceSession(device->deviceId());

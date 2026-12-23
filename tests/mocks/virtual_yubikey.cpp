@@ -8,6 +8,7 @@
 #include <QCryptographicHash>
 #include <QMessageAuthenticationCode>
 #include <QRandomGenerator>
+#include <QtEndian>
 
 #include <utility>
 
@@ -17,6 +18,7 @@ namespace {
 
 constexpr quint16 WRONG_DATA = 0x6A80;
 constexpr quint16 NO_SUCH_OBJECT = 0x6984;
+constexpr quint16 NO_SUCH_APPLICATION = 0x6A82;
 constexpr quint16 LOCKED = 0x6982;
 constexpr quint16 NOT_TOUCHED = 0x6982;  // what ykman expects then; the specification does not mention it
 constexpr quint16 WRONG_PARAMETERS = 0x6A86;
@@ -48,6 +50,19 @@ bool VirtualYubiKey::hasPassword(const QString &password) const
     return m_passwordKey == passwordKey(password);
 }
 
+void VirtualYubiKey::setManagementPages(const QList<QByteArray> &pages)
+{
+    const QMutexLocker locker(&m_mutex);
+    m_managementPages = pages;
+}
+
+void VirtualYubiKey::setOtp(const Version &version, quint32 serialNumber)
+{
+    const QMutexLocker locker(&m_mutex);
+    m_otpVersion = version;
+    m_serialNumber = serialNumber;
+}
+
 QByteArray VirtualYubiKey::execute(const Command &command)
 {
     Locker locker(&m_mutex);
@@ -65,8 +80,8 @@ VirtualYubiKey::Answer VirtualYubiKey::answerTo(const Command &command, Locker &
     if (isSelect) {
         return select(command.data);
     }
-    if (!m_selected) {
-        return std::unexpected(UNKNOWN_COMMAND);
+    if (!m_selected) {  // also after a reset
+        return m_application == Application::Management ? answerOfManagement(command) : answerOfOtp(command);
     }
     if (command.instruction == 0xA3) {
         return validate(command.data);
@@ -97,13 +112,51 @@ VirtualYubiKey::Answer VirtualYubiKey::answerTo(const Command &command, Locker &
     }
 }
 
+VirtualYubiKey::Answer VirtualYubiKey::answerOfManagement(const Command &command) const
+{
+    if (command.instruction != 0x1D) {
+        return std::unexpected(UNKNOWN_COMMAND);
+    }
+    if (command.p1 >= m_managementPages.size() || command.p2 != 0) {
+        return std::unexpected(WRONG_PARAMETERS);
+    }
+    const QByteArray page = m_managementPages.at(command.p1);
+    return QByteArray(1, static_cast<char>(page.size())) + page;
+}
+
+VirtualYubiKey::Answer VirtualYubiKey::answerOfOtp(const Command &command) const
+{
+    if (m_application != Application::Otp || command.instruction != 0x01 || command.p1 != 0x10) {
+        return std::unexpected(UNKNOWN_COMMAND);
+    }
+    if (m_serialNumber == 0) {
+        return std::unexpected(WRONG_DATA);
+    }
+    QByteArray bytes(4, Qt::Uninitialized);
+    qToBigEndian(m_serialNumber, bytes.data());
+    return bytes;
+}
+
 VirtualYubiKey::Answer VirtualYubiKey::select(const QByteArray &application)
 {
-    m_selected = application == QByteArray::fromHex("a0000005272101");
-    m_unlocked = m_selected && m_passwordKey.isEmpty();
-    if (!m_selected) {
-        return std::unexpected(0x6A82);
+    m_application = Application::None;
+    m_selected = false;
+    m_unlocked = false;
+    if (application == QByteArray::fromHex("a000000527471117") && !m_managementPages.isEmpty()) {
+        m_application = Application::Management;
+        return "Virtual mgr - FW version " + m_firmware.toString().toLatin1();
     }
+    if (application.startsWith(QByteArray::fromHex("a0000005272001")) && m_otpVersion) {  // the whole identifier is longer
+        m_application = Application::Otp;
+        // Version, how often it was configured, and which of its slots are in use
+        return versionField(*m_otpVersion).sliced(2) + QByteArray::fromHex("010500");
+    }
+    if (application != QByteArray::fromHex("a0000005272101")) {
+        return std::unexpected(NO_SUCH_APPLICATION);
+    }
+    m_application = Application::Oath;
+    m_selected = true;
+    m_unlocked = m_passwordKey.isEmpty();
     const QByteArray answer = versionField(m_firmware) + field(0x71, m_id);
     if (m_unlocked) {
         return answer;

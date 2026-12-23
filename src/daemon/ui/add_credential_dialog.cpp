@@ -250,8 +250,7 @@ void AddCredentialDialog::onDeviceChanged(int index)
         // Disable checkbox and uncheck it
         m_touchCheckBox->setChecked(false);
 
-        // deviceInfo.deviceModel is already human-readable string
-        const QString &modelName = deviceInfo.deviceModel;
+        const QString modelName = deviceInfo.model.name();
 
         // Set tooltip explaining why it's disabled
         m_touchCheckBox->setToolTip(

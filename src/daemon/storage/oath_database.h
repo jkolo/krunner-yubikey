@@ -13,7 +13,6 @@
 #include <optional>
 #include "types/oath_credential.h"
 #include "shared/utils/version.h"
-#include "shared/types/yubikey_model.h"
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -49,7 +48,7 @@ public:
         QDateTime lastSeen;         ///< Last time device was connected
         QDateTime createdAt;        ///< When device was first added to database
         Version firmwareVersion;    ///< Firmware version (from Management or OATH SELECT)
-        YubiKeyModel deviceModel = 0; ///< Device model (series, variant, ports, capabilities)
+        quint32 deviceModel = 0; ///< DeviceModel::code() of the program version that has stored it
         quint32 serialNumber = 0;   ///< Device serial number (0 if unavailable)
         quint8 formFactor = 0;      ///< Form factor (1=Keychain, 2=Nano, etc., 0 if unavailable)
     };
@@ -139,7 +138,7 @@ public:
      * @brief Updates device extended information (firmware, model, serial, form factor)
      * @param deviceId Device ID to update
      * @param firmwareVersion Firmware version from YubiKey
-     * @param deviceModel Device model (series, variant, ports)
+     * @param deviceModel DeviceModel::code()
      * @param serialNumber Device serial number (0 if unavailable)
      * @param formFactor Form factor (0 if unavailable)
      * @return true if successful
@@ -149,7 +148,7 @@ public:
      */
     bool updateDeviceInfo(const QString &deviceId,
                           const Version &firmwareVersion,
-                          YubiKeyModel deviceModel,
+                          quint32 deviceModel,
                           quint32 serialNumber,
                           quint8 formFactor);
 

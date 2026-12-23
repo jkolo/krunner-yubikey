@@ -11,7 +11,6 @@
 #include "dbus/oath_device_proxy.h"
 #include "dbus/oath_device_session_proxy.h"
 #include "../logging_categories.h"
-#include "../shared/utils/yubikey_icon_resolver.h"
 
 #include <KLocalizedString>
 #include <QDebug>
@@ -152,15 +151,12 @@ KRunner::QueryMatch MatchBuilder::buildCredentialMatch(OathCredentialProxy *cred
         displayName = CredentialFormatter::formatDisplayName(tempCred, options);
     }
 
-    // Use generic OATH icon theme name
-    const QString iconName = YubiKeyIconResolver::getGenericIconName();
-
     // Set match data (index: 0=name, 1=display, 2=code, 3=touch, 4=pwdError, 5=deviceId)
     data << credentialName << displayName << code << requiresTouch << isPasswordError << credentialProxy->deviceId();
     match.setData(data);
     match.setText(displayName);
     match.setSubtext(i18n("YubiKey OATH TOTP/HOTP"));
-    match.setIconName(iconName);
+    match.setIconName(QStringLiteral("yubikey-oath"));
     // Include the device discriminator so two devices holding a credential with
     // the same fullName produce distinct match IDs (KRunner deduplicates by ID
     // when X-Plasma-Runner-Unique-Results is set). Use deviceId() — the same
@@ -207,19 +203,16 @@ KRunner::QueryMatch MatchBuilder::buildPasswordErrorMatch(const DeviceInfo &devi
     const QString displayMessage = i18n("YubiKey password required: %1", device.deviceName);
     const QString subtext = i18n("Device: %1 - Click to enter password", shortId);
 
-    // Use generic OATH icon theme name
-    const QString iconName = YubiKeyIconResolver::getGenericIconName();
-
     match.setData(data);
     match.setText(displayMessage);
     match.setSubtext(subtext);
-    match.setIconName(iconName);
+    match.setIconName(QStringLiteral("yubikey-oath"));
     match.setId(QStringLiteral("yubikey_password_error_") + device._internalDeviceId);
     match.setRelevance(1.0);  // Highest priority
     match.setCategoryRelevance(KRunner::QueryMatch::CategoryRelevance::Highest);
 
     qCDebug(MatchBuilderLog) << "Password error match built for" << device.deviceName
-                              << "model:" << device.deviceModel << "icon:" << iconName;
+                              << "model:" << device.model.name();
 
     return match;
 }

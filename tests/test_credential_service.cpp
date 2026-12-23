@@ -12,7 +12,6 @@
 #include "mocks/mock_oath_database.h"
 #include "shared/config/live_settings.h"
 #include "fixtures/test_credential_fixture.h"
-#include "fixtures/test_device_fixture.h"
 
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
@@ -107,9 +106,7 @@ private Q_SLOTS:
         m_config->setEnableCredentialsCache(true);
 
         // Add device to database
-        auto deviceRecord = TestDeviceFixture::createYubiKey5Nano(deviceId);
-        m_database->addDevice(deviceRecord.deviceId, deviceRecord.deviceName,
-                             deviceRecord.requiresPassword);
+        m_database->addDevice(deviceId, QStringLiteral("YubiKey 5 Nano"), false);
 
         // Add cached credentials to database
         auto cachedCredentials = QList<OathCredential>{
@@ -145,9 +142,7 @@ private Q_SLOTS:
         m_config->setEnableCredentialsCache(false);
 
         // Add device to database
-        auto deviceRecord = TestDeviceFixture::createYubiKey5Nano(deviceId);
-        m_database->addDevice(deviceRecord.deviceId, deviceRecord.deviceName,
-                             deviceRecord.requiresPassword);
+        m_database->addDevice(deviceId, QStringLiteral("YubiKey 5 Nano"), false);
 
         // Add cached credentials to database (but cache is disabled)
         auto cachedCredentials = QList<OathCredential>{

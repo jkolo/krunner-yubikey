@@ -85,7 +85,7 @@ public:
      *
      * Creates searchable match with:
      * - Display text formatted per config (issuer:account or account@issuer)
-     * - YubiKey icon (:/icons/yubikey.svg)
+     * - The icon for keys in general
      * - Relevance score based on query match quality
      * - Copy and Type actions attached
      * - Device ID stored in match data

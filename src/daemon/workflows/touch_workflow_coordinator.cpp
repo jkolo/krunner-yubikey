@@ -57,8 +57,7 @@ void TouchWorkflowCoordinator::startTouchWorkflow(const QString &credentialName,
 {
     qCDebug(TouchWorkflowCoordinatorLog) << "Starting touch workflow for:" << credentialName
              << "operation:" << static_cast<int>(operationType) << "device:" << deviceId
-             << "brand:" << brandName(deviceModel.brand)
-             << "model:" << deviceModel.modelString;
+             << "model:" << deviceModel.name();
 
     m_pendingOperationType = operationType;
     m_pendingDeviceId = deviceId;
@@ -69,7 +68,7 @@ void TouchWorkflowCoordinator::startTouchWorkflow(const QString &credentialName,
     qCDebug(TouchWorkflowCoordinatorLog) << "Touch timeout from config:" << timeout << "seconds";
 
     // Emit signal for D-Bus clients (can show custom notification)
-    Q_EMIT touchRequired(timeout, deviceModel.modelString);
+    Q_EMIT touchRequired(timeout, deviceModel.name());
 
     // Start touch operation
     m_touchHandler->startTouchOperation(credentialName, timeout);
@@ -271,7 +270,7 @@ void TouchWorkflowCoordinator::onDeviceTouchDetected()
     qCDebug(TouchWorkflowCoordinatorLog) << "Device touchRequired signal detected - LED is now flashing"
              << "credential:" << m_pendingCredentialName
              << "timeout:" << m_pendingTouchTimeout
-             << "device:" << m_pendingDeviceModel.modelString;
+             << "device:" << m_pendingDeviceModel.name();
 
     // Verify touch operation is still active (not timed out or cancelled)
     QString const waitingFor = m_touchHandler->waitingCredential();

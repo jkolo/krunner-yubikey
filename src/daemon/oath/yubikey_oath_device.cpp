@@ -8,7 +8,6 @@
 #include "oath_protocol.h"
 #include "../logging_categories.h"
 #include "../pcsc/card_connection.h"
-#include "shared/types/yubikey_model.h"
 
 #include <QDebug>
 
@@ -43,22 +42,18 @@ YubiKeyOathDevice::YubiKeyOathDevice(const QString &deviceId,
     if (!extInfo) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to get extended device info";
         // Fallback to firmware-based model detection
-        const YubiKeyModel detectedModel = detectYubiKeyModel(m_firmwareVersion);
-        m_deviceModel = toDeviceModel(detectedModel);
-        qCDebug(YubiKeyOathDeviceLog) << "Using fallback model detection:" << m_deviceModel.modelString
-                                       << "(" << QString::number(detectedModel, 16) << ")";
+        m_deviceModel = DeviceModel::yubiKey(m_firmwareVersion, 0, false);
     } else {
         // Use precise data from Management/PIV interface
         if (extInfo->firmwareVersion.isValid()) {
             m_firmwareVersion = extInfo->firmwareVersion;
         }
-        m_deviceModel = toDeviceModel(extInfo->deviceModel);
+        m_deviceModel = extInfo->model;
         m_serialNumber = extInfo->serialNumber;
         m_formFactor = extInfo->formFactor;
 
         qCDebug(YubiKeyOathDeviceLog) << "Extended device info:"
-                                       << "model=" << m_deviceModel.modelString
-                                       << "(" << QString::number(m_deviceModel.modelCode, 16) << ")"
+                                       << "model=" << m_deviceModel.name()
                                        << "serial=" << m_serialNumber
                                        << "formFactor=" << m_formFactor;
     }

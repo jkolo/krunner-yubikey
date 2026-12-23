@@ -10,7 +10,6 @@
 #include <QByteArray>
 #include <QString>
 #include "shared/utils/version.h"
-#include "shared/types/yubikey_model.h"
 
 namespace YubiKeyOath {
 namespace Daemon {

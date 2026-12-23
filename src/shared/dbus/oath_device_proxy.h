@@ -76,9 +76,9 @@ public:
     [[nodiscard]] QString objectPath() const { return m_objectPath; }
     [[nodiscard]] QString deviceId() const { return m_deviceId; } // const property - hex device ID
     [[nodiscard]] QString name() const { return m_name; } // writable property
-    [[nodiscard]] quint32 serialNumber() const { return m_serialNumber; } // const property
-    [[nodiscard]] DeviceModel deviceModel() const { return m_deviceModel; } // const property
-    [[nodiscard]] QString formFactor() const { return m_formFactor; } // const property - human-readable
+    [[nodiscard]] quint32 serialNumber() const { return m_serialNumber; }
+    [[nodiscard]] DeviceModel deviceModel() const { return m_deviceModel; }
+    [[nodiscard]] QString formFactor() const { return m_formFactor; } // human-readable
     [[nodiscard]] bool requiresPassword() const { return m_requiresPassword; }
 
     // Note: credentialCount() removed - use credentials().size() instead
@@ -169,8 +169,7 @@ public:
      * @param newName New friendly name for device
      * @return true on success, false on failure
      *
-     * Updates D-Bus property Name.
-     * Emits nameChanged signal on success.
+     * name() changes as soon as the daemon tells about it.
      */
     bool setName(const QString &newName);
 
@@ -184,11 +183,8 @@ public:
     DeviceInfo toDeviceInfo(const OathDeviceSessionProxy *session = nullptr) const;
 
 Q_SIGNALS:
-    /**
-     * @brief Emitted when device name changes
-     * @param newName New device name
-     */
-    void nameChanged(const QString &newName);
+    /// The device has a new name, or it has told more about itself than before
+    void detailsChanged();
 
     /**
      * @brief Emitted when credential is added
@@ -230,6 +226,9 @@ public:
 
 private:
     void connectToSignals();
+    /// Takes over what the device tells about itself, and its name
+    /// @return Whether there was anything
+    bool readDetails(const QVariantMap &properties);
     void removeCredentialProxy(const QString &objectPath);
 
     QString m_objectPath;
@@ -238,10 +237,10 @@ private:
     // Cached properties
     QString m_deviceId; // const - hex device ID from D-Bus
     QString m_name; // writable
-    Version m_firmwareVersion; // const
-    quint32 m_serialNumber{0}; // const
-    DeviceModel m_deviceModel; // const
-    QString m_formFactor; // const - human-readable form factor string
+    Version m_firmwareVersion;
+    quint32 m_serialNumber{0};
+    DeviceModel m_deviceModel;
+    QString m_formFactor; // human-readable form factor string
     bool m_requiresPassword = false;
     // Note: m_hasValidPassword, m_lastSeen, m_state, m_stateMessage moved to OathDeviceSessionProxy
 

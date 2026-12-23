@@ -103,6 +103,11 @@ QList<DeviceInfo> OathService::listDevices()
     return m_deviceLifecycleService->listDevices();
 }
 
+DeviceInfo OathService::deviceInfo(const QString &deviceId)
+{
+    return m_deviceLifecycleService->deviceInfo(deviceId);
+}
+
 QList<OathCredential> OathService::getCredentials(const QString &deviceId)
 {
     qCDebug(OathDaemonLog) << "OathService: Delegating getCredentials to CredentialService";

@@ -519,7 +519,7 @@ void OathManagerProxy::addDeviceProxy(const QString &devicePath,
             this, &OathManagerProxy::credentialsChanged);
 
     // Forward device property changes (Device interface)
-    connect(device, &OathDeviceProxy::nameChanged,
+    connect(device, &OathDeviceProxy::detailsChanged,
             this, [this, device] { Q_EMIT devicePropertyChanged(device); });
     connect(device, &OathDeviceProxy::requiresPasswordChanged,
             this, [this, device] { Q_EMIT devicePropertyChanged(device); });

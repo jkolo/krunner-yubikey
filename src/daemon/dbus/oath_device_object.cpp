@@ -53,20 +53,10 @@ OathDeviceObject::OathDeviceObject(QString deviceId,
     new DeviceSessionAdaptor(this);
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: DeviceAdaptor and DeviceSessionAdaptor created";
 
-    // Get initial device info from service
-    const auto devices = m_service->listDevices();
-    for (const auto &devInfo : devices) {
-        if (devInfo._internalDeviceId == m_deviceId) {
-            m_name = devInfo.deviceName;
-            m_requiresPassword = devInfo.requiresPassword;
-            m_hasValidPassword = devInfo.hasValidPassword;
-            m_firmwareVersion = devInfo.firmwareVersion;
-            m_model = devInfo.model;
-            m_serialNumber = devInfo.serialNumber;
-            m_formFactor = devInfo.formFactor;
-            break;
-        }
-    }
+    const Shared::DeviceInfo info = m_service->deviceInfo(m_deviceId);
+    m_requiresPassword = info.requiresPassword;
+    m_hasValidPassword = info.hasValidPassword;
+    setDetails(info);
 
     // Create credential object manager
     m_credentialManager = std::make_unique<CredentialObjectManager>(
@@ -219,69 +209,51 @@ qint64 OathDeviceObject::lastSeen() const
 
 void OathDeviceObject::setName(const QString &name)
 {
-    if (name.trimmed().isEmpty()) {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Cannot set empty name for device:"
-                                    << m_deviceId;
+    const QString newName = name.trimmed();
+    if (newName == m_name) {
         return;
     }
-
-    if (m_name == name) {
+    if (!m_service->setDeviceName(m_deviceId, newName)) {
+        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Failed to set name for device:" << m_deviceId;
         return;
     }
+    m_name = newName;
+    emitPropertiesChanged(DEVICE_INTERFACE, {{QStringLiteral("Name"), m_name}});
+}
 
-    // Update in service (database)
-    if (m_service->setDeviceName(m_deviceId, name)) {
-        m_name = name;
-        Q_EMIT nameChanged(m_name);
-        // Emit D-Bus PropertiesChanged signal (Device interface)
-        emitDevicePropertyChanged(QStringLiteral("Name"), m_name);
-        qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Name changed for device:" << m_deviceId
-                                  << "to:" << m_name;
-    } else {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Failed to set name for device:"
-                                    << m_deviceId;
-    }
+void OathDeviceObject::setDetails(const Shared::DeviceInfo &info)
+{
+    const QVariantMap before = details();
+    m_name = info.deviceName;
+    m_firmwareVersion = info.firmwareVersion;
+    m_serialNumber = info.serialNumber;
+    m_model = info.model;
+    m_formFactor = info.formFactor;
+
+    QVariantMap changed = details();
+    changed.removeIf([&before](const auto &property) { return before.value(property.key()) == property.value(); });
+    emitPropertiesChanged(DEVICE_INTERFACE, changed);
 }
 
 void OathDeviceObject::setState(quint8 state, const QString &message)
 {
-    bool stateChanged = false;
-    bool messageChanged = false;
-
+    QVariantMap changed;
     if (m_state != state) {
         m_state = state;
-        stateChanged = true;
+        changed.insert(QStringLiteral("State"), m_state);
     }
-
     if (m_stateMessage != message) {
         m_stateMessage = message;
-        messageChanged = true;
+        changed.insert(QStringLiteral("StateMessage"), m_stateMessage);
     }
-
-    // Emit signals if values changed
-    if (stateChanged) {
-        Q_EMIT this->stateChanged(state);  // Qt property signal
-        emitSessionPropertyChanged(QStringLiteral("State"), state);
-        qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: State changed for device:" << m_deviceId
-                                  << "to:" << static_cast<int>(state);
-    }
-
-    if (messageChanged) {
-        Q_EMIT stateMessageChanged(message);
-        emitSessionPropertyChanged(QStringLiteral("StateMessage"), message);
-        if (!message.isEmpty()) {
-            qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: State message for device:" << m_deviceId
-                                      << "is:" << message;
-        }
-    }
+    emitPropertiesChanged(DEVICE_SESSION_INTERFACE, changed);
 }
 
 void OathDeviceObject::setRequiresPassword(bool requiresPassword)
 {
     if (m_requiresPassword != requiresPassword) {
         m_requiresPassword = requiresPassword;
-        Q_EMIT requiresPasswordChanged(m_requiresPassword);
-        emitDevicePropertyChanged(QStringLiteral("RequiresPassword"), m_requiresPassword);
+        emitPropertiesChanged(DEVICE_INTERFACE, {{QStringLiteral("RequiresPassword"), m_requiresPassword}});
     }
 }
 
@@ -289,8 +261,7 @@ void OathDeviceObject::setHasValidPassword(bool hasValidPassword)
 {
     if (m_hasValidPassword != hasValidPassword) {
         m_hasValidPassword = hasValidPassword;
-        Q_EMIT hasValidPasswordChanged(m_hasValidPassword);
-        emitSessionPropertyChanged(QStringLiteral("HasValidPassword"), m_hasValidPassword);
+        emitPropertiesChanged(DEVICE_SESSION_INTERFACE, {{QStringLiteral("HasValidPassword"), m_hasValidPassword}});
     }
 }
 
@@ -409,6 +380,8 @@ void OathDeviceObject::connectToDevice()
         return;
     }
 
+    setDetails(m_service->deviceInfo(m_deviceId));
+
     // Disconnect any previous connections to avoid duplicates
     // (Qt's connect with lambda creates new connection each time)
     disconnect(device, nullptr, this, nullptr);
@@ -430,21 +403,27 @@ void OathDeviceObject::connectToDevice()
                               << "state:" << static_cast<int>(device->state());
 }
 
+QVariantMap OathDeviceObject::details() const
+{
+    return {
+        {QStringLiteral("Name"), m_name},
+        {QStringLiteral("FirmwareVersion"), m_firmwareVersion.toString()},
+        {QStringLiteral("SerialNumber"), m_serialNumber},
+        {QStringLiteral("DeviceModel"), deviceModelString()},
+        {QStringLiteral("DeviceModelCode"), deviceModelCode()},
+        {QStringLiteral("FormFactor"), formFactorString()},
+        {QStringLiteral("Capabilities"), capabilitiesList()},
+    };
+}
+
 QVariantMap OathDeviceObject::getManagedObjectData() const
 {
     QVariantMap result;
 
     // pl.jkolo.yubikey.oath.Device interface properties (hardware + OATH application)
-    QVariantMap deviceProps;
-    deviceProps.insert(QLatin1String("Name"), m_name);
-    deviceProps.insert(QLatin1String("RequiresPassword"), m_requiresPassword);
-    deviceProps.insert(QLatin1String("FirmwareVersion"), m_firmwareVersion.toString());
-    deviceProps.insert(QLatin1String("SerialNumber"), m_serialNumber);
+    QVariantMap deviceProps = details();
     deviceProps.insert(QLatin1String("ID"), m_id);
-    deviceProps.insert(QLatin1String("DeviceModel"), deviceModelString());
-    deviceProps.insert(QLatin1String("DeviceModelCode"), deviceModelCode());
-    deviceProps.insert(QLatin1String("FormFactor"), formFactorString());
-    deviceProps.insert(QLatin1String("Capabilities"), capabilitiesList());
+    deviceProps.insert(QLatin1String("RequiresPassword"), m_requiresPassword);
 
     result.insert(QLatin1String(DEVICE_INTERFACE), deviceProps);
 
@@ -465,52 +444,19 @@ QVariantMap OathDeviceObject::getManagedCredentialObjects() const
     return m_credentialManager->getManagedObjects();
 }
 
-void OathDeviceObject::emitPropertyChanged(const QString &interfaceName,
-                                          const QString &propertyName,
-                                          const QVariant &value)
+void OathDeviceObject::emitPropertiesChanged(const char *interface, const QVariantMap &properties)
 {
-    if (!m_registered) {
+    if (!m_registered || properties.isEmpty()) {
         return;
     }
-
-    // Create PropertiesChanged signal
-    // Signature: PropertiesChanged(interface_name, changed_properties, invalidated_properties)
-    QDBusMessage signal = QDBusMessage::createSignal(
-        m_objectPath,
-        QStringLiteral("org.freedesktop.DBus.Properties"),
-        QStringLiteral("PropertiesChanged")
-    );
-
-    // Prepare arguments
-    QVariantMap changedProperties;
-    changedProperties.insert(propertyName, value);
-
-    const QStringList invalidatedProperties; // Empty - we provide values directly
-
-    signal << interfaceName
-           << changedProperties
-           << invalidatedProperties;
-
-    // Send signal
+    QDBusMessage signal = QDBusMessage::createSignal(m_objectPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                     QStringLiteral("PropertiesChanged"));
+    signal << QString::fromLatin1(interface) << properties << QStringList();
     if (!m_connection.send(signal)) {
-        qCWarning(OathDaemonLog) << "Failed to emit PropertiesChanged for"
-                                     << propertyName << "on interface" << interfaceName
-                                     << "on" << m_objectPath;
-    } else {
-        qCDebug(OathDaemonLog) << "Emitted PropertiesChanged:" << propertyName
-                                   << "=" << value << "on interface" << interfaceName
-                                   << "on" << m_objectPath;
+        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Could not tell about changes of" << properties.keys() << "at" << m_objectPath;
+        return;
     }
-}
-
-void OathDeviceObject::emitDevicePropertyChanged(const QString &propertyName, const QVariant &value)
-{
-    emitPropertyChanged(QStringLiteral("pl.jkolo.yubikey.oath.Device"), propertyName, value);
-}
-
-void OathDeviceObject::emitSessionPropertyChanged(const QString &propertyName, const QVariant &value)
-{
-    emitPropertyChanged(QStringLiteral("pl.jkolo.yubikey.oath.DeviceSession"), propertyName, value);
+    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Changed" << properties.keys() << "at" << m_objectPath;
 }
 
 } // namespace Daemon

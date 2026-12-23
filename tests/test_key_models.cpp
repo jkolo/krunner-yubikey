@@ -6,6 +6,7 @@
 #include <QDBusConnection>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <memory>
@@ -132,6 +133,7 @@ private Q_SLOTS:
         QTest::addColumn<QString>("storedName");
         QTest::addColumn<QString>("name");
         const QString name = QStringLiteral("Nitrokey 3 - 562721119");
+        QTest::newRow("name that version 2.6.0 has chosen") << "Nitrokey 3C NFC - 562721119" << name;
         QTest::newRow("name of today") << name << name;
         QTest::newRow("own name") << "Nitrokey at work" << "Nitrokey at work";
     }
@@ -149,6 +151,53 @@ private Q_SLOTS:
         QTRY_COMPARE(stateOf(path), DeviceState::Ready);
         QCOMPARE(propertyOf(path, "Name").toString(), name);
     }
+
+    /// For example because its owner has switched off the applications that tell more
+    void testKeepsWhatKeyDoesNotTellAnyMore()
+    {
+        const QString path = pathOf(KEY_ID, SERIAL_NUMBER);
+        storeKey(KEY_ID, "YubiKey 5C NFC - 12345678", 0x01000AFF, SERIAL_NUMBER);
+
+        VirtualPcsc::plugIn(READER, std::make_shared<VirtualYubiKey>(KEY_ID));
+
+        QTRY_COMPARE(stateOf(path), DeviceState::Ready);
+        QCOMPARE(propertyOf(path, "Name").toString(), "YubiKey 5C NFC - 12345678");
+        QCOMPARE(propertyOf(path, "DeviceModel").toString(), "YubiKey 5C NFC");
+        QCOMPARE(propertyOf(path, "SerialNumber").toUInt(), SERIAL_NUMBER);
+    }
+
+    /// The daemon can know a key since a time when it could not read its details
+    void testTellsClientsWhatIsNewAboutKey()
+    {
+        const QString path = pathOf(KEY_ID, 0);
+        storeKey(KEY_ID, "YubiKey 5 NFC", 0x010009FF, 0);
+        QCOMPARE(propertyOf(path, "Name").toString(), "YubiKey 5 NFC");
+        QVERIFY(QDBusConnection("client").connect({}, path, PROPERTIES, "PropertiesChanged", this,
+                                                  SIGNAL(propertiesChanged(QString,QVariantMap,QStringList))));
+        QSignalSpy changes(this, &TestKeyModels::propertiesChanged);
+
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        key->setManagementPages({YUBIKEY_5C_NFC});
+        VirtualPcsc::plugIn(READER, key);
+
+        const QVariantMap expected{{"Name", "YubiKey 5C NFC - 12345678"}, {"DeviceModel", "YubiKey 5C NFC"},
+                                   {"DeviceModelCode", 0x01000AFFU}, {"SerialNumber", SERIAL_NUMBER},
+                                   {"FirmwareVersion", "5.4.3"}, {"FormFactor", "USB-C Keychain"}};
+        const auto news = [&changes] {
+            QVariantMap all;
+            for (const QList<QVariant> &change : std::as_const(changes)) {
+                all.insert(change.at(1).toMap());
+            }
+            return all;
+        };
+        for (const auto &[property, value] : expected.asKeyValueRange()) {
+            QTRY_COMPARE(news().value(property), value);
+            QCOMPARE(propertyOf(path, property), value);
+        }
+    }
+
+Q_SIGNALS:
+    void propertiesChanged(const QString &interface, const QVariantMap &values, const QStringList &unknown);
 
 private:
     /// Starts the daemon with a key that it knows from before

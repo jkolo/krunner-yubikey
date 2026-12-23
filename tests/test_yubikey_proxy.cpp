@@ -78,9 +78,9 @@ private Q_SLOTS:
 
     void testChangesName()
     {
-        const QSignalSpy changes(device(), &OathDeviceProxy::nameChanged);
+        const QSignalSpy changes(device(), &OathDeviceProxy::detailsChanged);
 
-        QVERIFY(device()->setName("Work"));
+        QVERIFY(device()->setName(" Work "));
 
         QTRY_COMPARE(changes.size(), 1);
         QCOMPARE(device()->name(), QStringLiteral("Work"));
@@ -90,6 +90,20 @@ private Q_SLOTS:
     {
         m_daemon.send("unplug");
 
+        QTRY_VERIFY(!session()->isConnected());
+    }
+
+    void testNoticesWhatIsNewAboutKey()
+    {
+        m_daemon.send("tell more");
+        m_daemon.send("plug in");
+
+        QTRY_COMPARE(device()->deviceModel().name(), QStringLiteral("YubiKey 5C NFC"));
+        QCOMPARE(device()->serialNumber(), 12345678U);
+        QCOMPARE(device()->formFactor(), QStringLiteral("USB-C Keychain"));
+        QCOMPARE(device()->name(), QStringLiteral("Work"));
+
+        m_daemon.send("unplug");
         QTRY_VERIFY(!session()->isConnected());
     }
 

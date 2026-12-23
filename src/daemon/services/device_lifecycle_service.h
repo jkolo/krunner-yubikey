@@ -56,6 +56,8 @@ public:
      * default names for new devices.
      */
     QList<Shared::DeviceInfo> listDevices();
+    /// Adds a key to the database that is not in there. Waits for KWallet if the key has a password and is unplugged.
+    Shared::DeviceInfo deviceInfo(const QString &deviceId);
 
     /**
      * @brief Gets device instance by ID

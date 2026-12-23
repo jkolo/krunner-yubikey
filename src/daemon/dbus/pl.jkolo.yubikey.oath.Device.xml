@@ -44,7 +44,7 @@
       <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="YubiKeyOath::Shared::AddCredentialResult"/>
     </method>
 
-    <!-- Properties -->
+    <!-- Properties. Apart from the ID, all can change when the device is plugged in and tells more than before. -->
     <property name="Name" type="s" access="readwrite">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
       <!-- User-friendly device name (editable) -->
@@ -56,11 +56,11 @@
     </property>
 
     <property name="FirmwareVersion" type="s" access="read">
-      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
     </property>
 
     <property name="SerialNumber" type="u" access="read">
-      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
     </property>
 
     <property name="ID" type="s" access="read">
@@ -68,19 +68,19 @@
     </property>
 
     <property name="DeviceModel" type="s" access="read">
-      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
     </property>
 
     <property name="DeviceModelCode" type="u" access="read">
-      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
     </property>
 
     <property name="FormFactor" type="s" access="read">
-      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
     </property>
 
     <property name="Capabilities" type="as" access="read">
-      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
       <!-- List of device capabilities (e.g. ["OATH", "NFC", "FIDO2"]) -->
     </property>
 

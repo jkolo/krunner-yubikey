@@ -236,19 +236,7 @@ namespace Daemon {
             }
 
             // Create device object with specified connection status
-            // Get serialNumber from service for D-Bus path
-            quint32 serialNumber = 0;
-            const auto devices = m_service->listDevices();
-            for (const auto& devInfo : devices)
-            {
-                if (devInfo._internalDeviceId == deviceId)
-                {
-                    serialNumber = devInfo.serialNumber;
-                    break;
-                }
-            }
-
-            const QString path = devicePath(deviceId, serialNumber);
+            const QString path = devicePath(deviceId, m_service->deviceInfo(deviceId).serialNumber);
             auto* deviceObj = new OathDeviceObject(deviceId, path, m_service, m_connection, this);
 
             if (!deviceObj->registerObject())

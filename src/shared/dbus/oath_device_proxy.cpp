@@ -39,23 +39,9 @@ OathDeviceProxy::OathDeviceProxy(const QString &objectPath,
                                           << "Error:" << m_interface->lastError().message();
     }
 
-    // Extract and cache device properties (Device interface only)
-    m_name = deviceProperties.value(QStringLiteral("Name")).toString();
-    m_requiresPassword = deviceProperties.value(QStringLiteral("RequiresPassword")).toBool();
-
-    // Extract firmware version (FirmwareVersion property is QString)
-    QString const firmwareVersionStr = deviceProperties.value(QStringLiteral("FirmwareVersion")).toString();
-    if (!firmwareVersionStr.isEmpty()) {
-        m_firmwareVersion = Version::fromString(firmwareVersionStr);
-    }
-
-    // Extract device ID (const property) - hex device identifier
     m_deviceId = deviceProperties.value(QStringLiteral("ID")).toString();
-
-    // Extract serial number and device model (const properties)
-    m_serialNumber = deviceProperties.value(QStringLiteral("SerialNumber")).toUInt();
-    m_deviceModel = DeviceModel(deviceProperties.value(QStringLiteral("DeviceModelCode")).toUInt());
-    m_formFactor = deviceProperties.value(QStringLiteral("FormFactor")).toString();
+    m_requiresPassword = deviceProperties.value(QStringLiteral("RequiresPassword")).toBool();
+    readDetails(deviceProperties);
     // Note: Session properties (HasValidPassword, LastSeen, State, StateMessage) handled by OathDeviceSessionProxy
 
     qCDebug(OathDeviceProxyLog) << "Created device proxy for" << m_name
@@ -257,12 +243,7 @@ bool OathDeviceProxy::setName(const QString &newName)
         return false;
     }
 
-    // Update cached name (PropertiesChanged signal will also update it)
-    m_name = newName;
-    Q_EMIT nameChanged(newName);
-
-    qCDebug(OathDeviceProxyLog) << "Updated device name to" << newName;
-    return true;
+    return true;  // PropertiesChanged tells what the daemon has made of it
 }
 
 DeviceInfo OathDeviceProxy::toDeviceInfo(const OathDeviceSessionProxy *session) const
@@ -338,10 +319,8 @@ void OathDeviceProxy::onPropertiesChanged(const QString &interfaceName,
     qCDebug(OathDeviceProxyLog) << "PropertiesChanged for" << m_name
                                     << "Changed properties:" << changedProperties.keys();
 
-    // Update cached properties (Device interface only)
-    if (changedProperties.contains(QStringLiteral("Name"))) {
-        m_name = changedProperties.value(QStringLiteral("Name")).toString();
-        Q_EMIT nameChanged(m_name);
+    if (readDetails(changedProperties)) {
+        Q_EMIT detailsChanged();
     }
 
     if (changedProperties.contains(QStringLiteral("RequiresPassword"))) {
@@ -350,6 +329,23 @@ void OathDeviceProxy::onPropertiesChanged(const QString &interfaceName,
     }
 
     // Note: Session properties (HasValidPassword, State, StateMessage) handled by OathDeviceSessionProxy
+}
+
+bool OathDeviceProxy::readDetails(const QVariantMap &properties)
+{
+    bool found = false;
+    const auto read = [&properties, &found](const QString &property, const auto &store) {
+        if (const auto it = properties.constFind(property); it != properties.constEnd()) {
+            store(*it);
+            found = true;
+        }
+    };
+    read(QStringLiteral("Name"), [this](const QVariant &value) { m_name = value.toString(); });
+    read(QStringLiteral("FirmwareVersion"), [this](const QVariant &value) { m_firmwareVersion = Version::fromString(value.toString()); });
+    read(QStringLiteral("SerialNumber"), [this](const QVariant &value) { m_serialNumber = value.toUInt(); });
+    read(QStringLiteral("DeviceModelCode"), [this](const QVariant &value) { m_deviceModel = DeviceModel(value.toUInt()); });
+    read(QStringLiteral("FormFactor"), [this](const QVariant &value) { m_formFactor = value.toString(); });
+    return found;
 }
 
 void OathDeviceProxy::addCredentialProxy(const QString &objectPath,

@@ -42,18 +42,12 @@ class CredentialObjectManager;
  * 1. **pl.jkolo.yubikey.oath.Device** (DeviceAdaptor.xml)
  *    - Hardware and OATH application properties (Name, FirmwareVersion, SerialNumber, DeviceModel, RequiresPassword)
  *    - OATH operations (ChangePassword, Forget, AddCredential)
- *    - Properties are STABLE across device connections
+ *    - What the device tells about itself can get better known every time it is plugged in
  *
  * 2. **pl.jkolo.yubikey.oath.DeviceSession** (DeviceSessionAdaptor.xml)
  *    - Runtime session state (State, StateMessage, HasValidPassword, LastSeen)
  *    - Session operations (SavePassword)
  *    - Properties are VOLATILE and change during device lifecycle
- *
- * @par PropertiesChanged Signals
- * When emitting D-Bus PropertiesChanged signals, use the correct interface name:
- * - emitDevicePropertyChanged() for Device interface properties
- * - emitSessionPropertyChanged() for DeviceSession interface properties
- * Wrong interface name will cause client proxies to NEVER receive updates!
  *
  * @par Lifetime
  * Created when YubiKey is connected, destroyed when disconnected.
@@ -64,20 +58,20 @@ class OathDeviceObject : public QObject, protected QDBusContext
     Q_OBJECT
     // Note: D-Bus interfaces are handled by DeviceAdaptor and DeviceSessionAdaptor (auto-generated from XML)
 
-    // Properties exposed via D-Bus Properties interface
-    Q_PROPERTY(QString Name READ name WRITE setName NOTIFY nameChanged)
-    Q_PROPERTY(quint8 State READ state NOTIFY stateChanged)
-    Q_PROPERTY(QString StateMessage READ stateMessage NOTIFY stateMessageChanged)
-    Q_PROPERTY(bool RequiresPassword READ requiresPassword NOTIFY requiresPasswordChanged)
-    Q_PROPERTY(bool HasValidPassword READ hasValidPassword NOTIFY hasValidPasswordChanged)
-    Q_PROPERTY(QString FirmwareVersion READ firmwareVersionString CONSTANT)
-    Q_PROPERTY(quint32 SerialNumber READ serialNumber CONSTANT)
+    // For the adaptors. Clients learn about changes from the D-Bus signal PropertiesChanged.
+    Q_PROPERTY(QString Name READ name WRITE setName)
+    Q_PROPERTY(quint8 State READ state)
+    Q_PROPERTY(QString StateMessage READ stateMessage)
+    Q_PROPERTY(bool RequiresPassword READ requiresPassword)
+    Q_PROPERTY(bool HasValidPassword READ hasValidPassword)
+    Q_PROPERTY(QString FirmwareVersion READ firmwareVersionString)
+    Q_PROPERTY(quint32 SerialNumber READ serialNumber)
     Q_PROPERTY(QString ID READ id CONSTANT)
-    Q_PROPERTY(QString DeviceModel READ deviceModelString CONSTANT)
-    Q_PROPERTY(quint32 DeviceModelCode READ deviceModelCode CONSTANT)
-    Q_PROPERTY(QString FormFactor READ formFactorString CONSTANT)
-    Q_PROPERTY(QStringList Capabilities READ capabilitiesList CONSTANT)
-    Q_PROPERTY(qint64 LastSeen READ lastSeen NOTIFY lastSeenChanged)
+    Q_PROPERTY(QString DeviceModel READ deviceModelString)
+    Q_PROPERTY(quint32 DeviceModelCode READ deviceModelCode)
+    Q_PROPERTY(QString FormFactor READ formFactorString)
+    Q_PROPERTY(QStringList Capabilities READ capabilitiesList)
+    Q_PROPERTY(qint64 LastSeen READ lastSeen)
     // Note: CredentialCount and Credentials properties removed - use Manager's GetManagedObjects() instead
 
 public:
@@ -174,14 +168,6 @@ public Q_SLOTS:
                                               bool requireTouch);
 
 Q_SIGNALS:
-    // Property change signals
-    void nameChanged(const QString &name);
-    void stateChanged(quint8 newState);
-    void stateMessageChanged(const QString &message);
-    void requiresPasswordChanged(bool required);
-    void hasValidPasswordChanged(bool hasValid);
-    void lastSeenChanged(qint64 timestamp);
-
     // Device-specific signals
     void CredentialAdded(const QDBusObjectPath &credentialPath);
     void CredentialRemoved(const QDBusObjectPath &credentialPath);
@@ -236,30 +222,13 @@ private:
 
     void setRequiresPassword(bool requiresPassword);
     void setHasValidPassword(bool hasValidPassword);
+    /// Name and everything that the key tells about itself
+    void setDetails(const Shared::DeviceInfo &info);
+    /// @return The D-Bus properties for setDetails()
+    [[nodiscard]] QVariantMap details() const;
 
-    /**
-     * @brief Emits D-Bus PropertiesChanged signal
-     * @param interfaceName D-Bus interface name (e.g., "pl.jkolo.yubikey.oath.Device")
-     * @param propertyName Name of changed property
-     * @param value New value
-     */
-    void emitPropertyChanged(const QString &interfaceName,
-                            const QString &propertyName,
-                            const QVariant &value);
-
-    /**
-     * @brief Helper: Emits D-Bus PropertiesChanged for Device interface property
-     * @param propertyName Name of changed property (e.g., "Name", "RequiresPassword")
-     * @param value New value
-     */
-    void emitDevicePropertyChanged(const QString &propertyName, const QVariant &value);
-
-    /**
-     * @brief Helper: Emits D-Bus PropertiesChanged for DeviceSession interface property
-     * @param propertyName Name of changed property (e.g., "State", "HasValidPassword")
-     * @param value New value
-     */
-    void emitSessionPropertyChanged(const QString &propertyName, const QVariant &value);
+    /// Clients ignore the change of a property if it comes with the wrong interface
+    void emitPropertiesChanged(const char *interface, const QVariantMap &properties);
 
     QString m_deviceId;                                 ///< Device ID
     OathService *m_service;                          ///< Business logic service (not owned)

@@ -57,53 +57,54 @@ QList<DeviceInfo> DeviceLifecycleService::listDevices()
         allDeviceIds.insert(record.deviceId);
     }
 
-    // Build device info list
-    for (const QString &deviceId : allDeviceIds) {
-        DeviceInfo info;
-        info._internalDeviceId = deviceId;
-
-        const OathDevice *const device = m_deviceManager->getDevice(deviceId);
-        info.state = device ? device->state() : Shared::DeviceState::Disconnected;
-        if (device) {
-            info.firmwareVersion = device->firmwareVersion();
-            info.model = device->deviceModel();
-            info.serialNumber = device->serialNumber();
-            info.formFactor = formFactorToString(device->formFactor());
-            info.requiresPassword = device->requiresPassword();
-            info.hasValidPassword = device->hasValidPassword();
-        }
-
-        // Get from database
-        auto dbRecord = m_database->getDevice(deviceId);
-        if (dbRecord.has_value()) {
-            info.deviceName = DeviceNameFormatter::getDeviceDisplayName(deviceId, m_database);
-            info.lastSeen = dbRecord->lastSeen;
-
-            // For disconnected devices, everything comes from the database cache
-            if (!device) {
-                info.requiresPassword = dbRecord->requiresPassword;
-                info.serialNumber = dbRecord->serialNumber;
-                info.firmwareVersion = dbRecord->firmwareVersion;
-                info.model = DeviceModel(dbRecord->deviceModel);
-                info.formFactor = formFactorToString(dbRecord->formFactor);
-            }
-        } else {
-            // New device - generate name with full device ID
-            info.deviceName = generateDefaultDeviceName(deviceId);
-            m_database->addDevice(deviceId, info.deviceName, info.requiresPassword);
-        }
-
-        if (device) {
-            m_database->updateLastSeen(deviceId);
-        } else {
-            info.hasValidPassword = !info.requiresPassword || !m_secretStorage->loadPasswordSync(deviceId).data().isEmpty();
-        }
-
-        devices.append(info);
+    for (const QString &deviceId : std::as_const(allDeviceIds)) {
+        devices.append(deviceInfo(deviceId));
     }
 
     qCDebug(OathDaemonLog) << "DeviceLifecycleService: Returning" << devices.size() << "devices";
     return devices;
+}
+
+DeviceInfo DeviceLifecycleService::deviceInfo(const QString &deviceId)
+{
+    DeviceInfo info;
+    info._internalDeviceId = deviceId;
+
+    const OathDevice *const device = m_deviceManager->getDevice(deviceId);
+    info.state = device ? device->state() : Shared::DeviceState::Disconnected;
+    if (device) {
+        info.firmwareVersion = device->firmwareVersion();
+        info.model = device->deviceModel();
+        info.serialNumber = device->serialNumber();
+        info.formFactor = formFactorToString(device->formFactor());
+        info.requiresPassword = device->requiresPassword();
+        info.hasValidPassword = device->hasValidPassword();
+    }
+
+    if (const std::optional<OathDatabase::DeviceRecord> record = m_database->getDevice(deviceId)) {
+        info.deviceName = DeviceNameFormatter::getDeviceDisplayName(deviceId, m_database);
+        info.lastSeen = record->lastSeen;
+        if (!device) {
+            info.requiresPassword = record->requiresPassword;
+        }
+        // updateRecord() keeps what the key has told at a time when it could be read better
+        if (!device || (info.serialNumber == 0 && record->serialNumber != 0)) {
+            info.serialNumber = record->serialNumber;
+            info.firmwareVersion = record->firmwareVersion;
+            info.model = DeviceModel(record->deviceModel);
+            info.formFactor = formFactorToString(record->formFactor);
+        }
+    } else {
+        info.deviceName = generateDefaultDeviceName(deviceId);
+        m_database->addDevice(deviceId, info.deviceName, info.requiresPassword);
+    }
+
+    if (device) {
+        m_database->updateLastSeen(deviceId);
+    } else {
+        info.hasValidPassword = !info.requiresPassword || !m_secretStorage->loadPasswordSync(deviceId).data().isEmpty();
+    }
+    return info;
 }
 
 OathDevice* DeviceLifecycleService::getDevice(const QString &deviceId)

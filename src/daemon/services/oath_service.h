@@ -76,6 +76,7 @@ public:
      * default names for new devices.
      */
     QList<DeviceInfo> listDevices();
+    DeviceInfo deviceInfo(const QString &deviceId);
 
     /// Works like CredentialService::getCredentials()
     QList<OathCredential> getCredentials(const QString &deviceId);

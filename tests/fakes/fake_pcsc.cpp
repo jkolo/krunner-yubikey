@@ -9,6 +9,7 @@
  *
  *   plug in [<password>]  the same YubiKey every time, with the HOTP account "GitHub:user"
  *   unplug
+ *   tell more             what the YubiKey is, which it has kept for itself until now: a 5C NFC with a serial number
  *   use                   another application has a transaction on the key
  *   release               the end of that transaction
  *   wait                  answers with a line as soon as the daemon wants to use the key, too
@@ -65,6 +66,8 @@ void obeyStandardInput()
             VirtualPcsc::plugIn(READER, key);
         } else if (command == QStringLiteral("unplug")) {
             VirtualPcsc::unplug(READER);
+        } else if (command == QStringLiteral("tell more")) {
+            key->setManagementPages({QByteArray::fromHex("0102033f 020400bc614e 040103 0503050403 0d02033f")});
         } else if (command == QStringLiteral("use")) {
             VirtualPcsc::setCardsInUse(true);
         } else if (command == QStringLiteral("release")) {

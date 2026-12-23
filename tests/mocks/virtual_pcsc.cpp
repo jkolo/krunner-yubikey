@@ -42,11 +42,10 @@ enum class Power {
 };
 
 struct Reader {
-    std::shared_ptr<VirtualOathDevice> card;
+    int id = 0;  ///< another one every time that a reader of this name comes
+    std::shared_ptr<VirtualOathDevice> card = nullptr;
     Power power = Power::On;
     bool protocolAgreed = false;  ///< by whoever has connected last. A reset ends the agreement.
-    int resets = 0;
-    int cardId = 0;      ///< differs for every time that a card was put in
     DWORD cardEvents = 0;
     bool starting = false;  ///< not known yet whether there is a card in it
     SCARDHANDLE transactionOwner = 0;
@@ -56,14 +55,14 @@ struct Connection {
     std::shared_ptr<Context> context;
     std::shared_ptr<VirtualOathDevice> card;
     QString reader;
-    int cardId = 0;
-    int resets = 0;  ///< the ones that the owner of the handle knows about
+    int readerId = 0;
+    LONG event = SCARD_S_SUCCESS;  ///< the error that tells what has happened to the card last
 };
 
 struct World {
     std::map<QString, Reader> readers;
     DWORD readerEvents = 1;
-    int lastCardId = 0;
+    int lastReaderId = 0;
     std::map<SCARDCONTEXT, std::shared_ptr<Context>> contexts;
     std::map<SCARDHANDLE, Connection> connections;
     long lastId = 0;
@@ -73,6 +72,7 @@ struct World {
     bool cardAwaited = false;
     std::function<void()> connectHook;
     std::function<void()> commandHook;
+    std::function<long(const QByteArray &)> errorHook;
     std::function<void(const QByteArray &, QByteArray &)> answerHook;
     std::function<void()> listHook;
     QHash<QString, int> connected;
@@ -178,19 +178,47 @@ void expectWorker(const char *function)
     }
 }
 
-LONG checkCard(const Connection &connection)
+/// @return Why the service cannot do anything with a handle
+LONG checkHandle(SCARDHANDLE handle)
 {
-    const auto reader = world->readers.find(connection.reader);
+    const Connection &connection = world->connections.at(handle);
     if (connection.context->lost) {
         return SCARD_E_NO_SERVICE;
     }
-    if (reader == world->readers.end()) {
+    const auto reader = world->readers.find(connection.reader);
+    const bool isKnown = reader != world->readers.end() && reader->second.id == connection.readerId;
+    return isKnown ? SCARD_S_SUCCESS : SCARD_E_INVALID_VALUE;
+}
+
+/// @return Why a handle cannot be used for the card
+LONG checkCard(SCARDHANDLE handle)
+{
+    const LONG error = checkHandle(handle);
+    return error == SCARD_S_SUCCESS ? world->connections.at(handle).event : error;
+}
+
+/// @param error Has come up after the call had begun
+/// @return What the call returns then
+LONG duringCall(LONG error)
+{
+    switch (error) {
+    case SCARD_E_NO_SERVICE:
+        return SCARD_F_COMM_ERROR;
+    case SCARD_E_INVALID_VALUE:
         return SCARD_E_READER_UNAVAILABLE;
+    default:
+        return error;
     }
-    if (reader->second.cardId != connection.cardId) {
-        return SCARD_W_REMOVED_CARD;
+}
+
+/// Tells all owners of a handle what has happened to the card, whatever they were told before
+void announce(const Reader &reader, LONG event)
+{
+    for (auto &[handle, connection] : world->connections) {
+        if (connection.readerId == reader.id) {
+            connection.event = event;
+        }
     }
-    return reader->second.resets == connection.resets ? SCARD_S_SUCCESS : SCARD_W_RESET_CARD;
 }
 
 /// Waits until no other application has a transaction on the card
@@ -227,14 +255,6 @@ bool updateReaderState(SCARD_READERSTATE &state)
         || (knownEvents != 0 && knownEvents != reader->second.cardEvents);
 }
 
-void putCard(Reader &reader, const std::shared_ptr<VirtualOathDevice> &card)
-{
-    reader.card = card;
-    reader.power = Power::On;
-    reader.cardId = card ? ++world->lastCardId : 0;
-    reader.transactionOwner = 0;
-}
-
 LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
 {
     std::optional<Connection> connection;
@@ -243,17 +263,25 @@ LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
         return call.error();
     }
     std::function<void()> hook;
+    std::function<long(const QByteArray &)> errorHook;
     {
         const QMutexLocker locker(&mutex);
+        if (const LONG error = checkCard(handle); error != SCARD_S_SUCCESS) {
+            return error;
+        }
         hook = world->commandHook;
+        errorHook = world->errorHook;
     }
     if (hook) {
         hook();
     }
+    if (const LONG error = errorHook ? errorHook(command) : SCARD_S_SUCCESS; error != SCARD_S_SUCCESS) {
+        return error;
+    }
     {
         const QMutexLocker locker(&mutex);
-        if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
-            return error;
+        if (const LONG error = checkCard(handle); error != SCARD_S_SUCCESS) {
+            return duringCall(error);
         }
         const Reader &reader = world->readers.at(connection->reader);
         if (reader.transactionOwner != handle) {
@@ -293,9 +321,7 @@ void reset()
 void plugIn(const QString &reader, const std::shared_ptr<VirtualOathDevice> &key)
 {
     const QMutexLocker locker(&mutex);
-    Reader &newReader = world->readers[reader];
-    newReader.starting = false;
-    putCard(newReader, key);
+    world->readers[reader] = {.id = ++world->lastReaderId, .card = key};
     ++world->readerEvents;
     changed->wakeAll();
 }
@@ -303,7 +329,7 @@ void plugIn(const QString &reader, const std::shared_ptr<VirtualOathDevice> &key
 void beginPlugIn(const QString &reader)
 {
     const QMutexLocker locker(&mutex);
-    world->readers[reader].starting = true;
+    world->readers[reader] = {.id = ++world->lastReaderId, .starting = true};
     changed->wakeAll();
 }
 
@@ -315,15 +341,23 @@ void unplug(const QString &reader)
     changed->wakeAll();
 }
 
-void placeCard(const QString &reader, const std::shared_ptr<VirtualOathDevice> &key)
+void placeCard(const QString &readerName, const std::shared_ptr<VirtualOathDevice> &key)
 {
     const QMutexLocker locker(&mutex);
-    const auto [it, isNew] = world->readers.try_emplace(reader);
+    const auto [it, isNew] = world->readers.try_emplace(readerName);
+    Reader &reader = it->second;
     if (isNew) {
+        reader.id = ++world->lastReaderId;
         ++world->readerEvents;
     }
-    putCard(it->second, key);
-    ++it->second.cardEvents;
+    if (reader.card) {
+        announce(reader, SCARD_W_REMOVED_CARD);
+    }
+    reader.card = key;
+    reader.power = Power::On;
+    reader.protocolAgreed = false;
+    reader.transactionOwner = 0;
+    ++reader.cardEvents;
     changed->wakeAll();
 }
 
@@ -341,7 +375,7 @@ void resetCard(const QString &readerName, Reset reset)
     }
     reader.card->reset();
     if (reset != Reset::WarmWhileConnecting && reset != Reset::PowerCutWhileConnecting) {
-        ++reader.resets;
+        announce(reader, SCARD_W_RESET_CARD);
     }
     // Agreeing on the protocol comes after the power cut then
     reader.protocolAgreed = reset == Reset::PowerCutWhileConnecting;
@@ -407,6 +441,12 @@ void setCommandHook(std::function<void()> hook)
 {
     const QMutexLocker locker(&mutex);
     world->commandHook = std::move(hook);
+}
+
+void setErrorHook(std::function<long(const QByteArray &)> hook)
+{
+    const QMutexLocker locker(&mutex);
+    world->errorHook = std::move(hook);
 }
 
 void setAnswerHook(std::function<void(const QByteArray &, QByteArray &)> hook)
@@ -621,7 +661,7 @@ LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD shareMode, DWORD, LP
         const QMutexLocker locker(&mutex);
         const auto it = awaitReader(call.context(), name);
         if (call.context().lost) {
-            return SCARD_E_NO_SERVICE;
+            return duringCall(SCARD_E_NO_SERVICE);
         }
         if (it == world->readers.end()) {
             return SCARD_E_UNKNOWN_READER;
@@ -641,7 +681,7 @@ LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD shareMode, DWORD, LP
         *handle = ++world->lastId;
         reader.protocolAgreed |= !toReaderOnly;
         *protocol = reader.protocolAgreed ? SCARD_PROTOCOL_T1 : SCARD_PROTOCOL_UNDEFINED;
-        world->connections[*handle] = {world->contexts[id], reader.card, name, reader.cardId, reader.resets};
+        world->connections[*handle] = {.context = world->contexts[id], .card = reader.card, .reader = name, .readerId = reader.id};
         hook = world->connectHook;
     }
     if (hook) {
@@ -660,7 +700,7 @@ LONG SCardReconnect(SCARDHANDLE handle, DWORD, DWORD, DWORD initialization, LPDW
     }
     const QMutexLocker locker(&mutex);
     awaitReader(call.context(), connection->reader);
-    if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS && error != SCARD_W_RESET_CARD) {
+    if (const LONG error = checkHandle(handle); error != SCARD_S_SUCCESS) {
         return error;
     }
     Reader &reader = world->readers.at(connection->reader);
@@ -674,13 +714,15 @@ LONG SCardReconnect(SCARDHANDLE handle, DWORD, DWORD, DWORD initialization, LPDW
         }
     } else {
         reader.card->reset();
-        ++reader.resets;
+        announce(reader, SCARD_W_RESET_CARD);
         if (!world->cardsStarting) {
             return SCARD_W_UNRESPONSIVE_CARD;
         }
         reader.power = Power::On;
     }
-    world->connections.at(handle).resets = reader.resets;
+    Connection &renewed = world->connections.at(handle);
+    renewed.card = reader.card;
+    renewed.event = SCARD_S_SUCCESS;
     reader.protocolAgreed = true;
     *protocol = SCARD_PROTOCOL_T1;
     return SCARD_S_SUCCESS;
@@ -707,8 +749,8 @@ LONG SCardStatus(SCARDHANDLE handle, LPSTR, LPDWORD, LPDWORD state, LPDWORD prot
         return call.error();
     }
     const QMutexLocker locker(&mutex);
-    if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
-        return error;
+    if (const LONG error = checkCard(handle); error != SCARD_S_SUCCESS) {
+        return error == SCARD_E_INVALID_VALUE ? SCARD_E_READER_UNAVAILABLE : error;
     }
     const Reader &reader = world->readers.at(connection->reader);
     if (state) {
@@ -723,15 +765,15 @@ LONG SCardStatus(SCARDHANDLE handle, LPSTR, LPDWORD, LPDWORD state, LPDWORD prot
 LONG SCardBeginTransaction(SCARDHANDLE handle)
 {
     expectWorker("SCardBeginTransaction");
-    while (true) {
+    for (bool isWaiting = false; true; isWaiting = true) {
         {
             std::optional<Connection> connection;
             const Call call("SCardBeginTransaction", handle, connection);
-            if (call.error() != SCARD_S_SUCCESS) {
-                return call.error();
+            if (const LONG error = call.error(); error != SCARD_S_SUCCESS) {
+                return isWaiting ? duringCall(error) : error;
             }
             const QMutexLocker locker(&mutex);
-            if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
+            if (const LONG error = checkCard(handle); error != SCARD_S_SUCCESS) {
                 return error;
             }
             SCARDHANDLE &owner = world->readers.at(connection->reader).transactionOwner;
@@ -755,7 +797,7 @@ LONG SCardEndTransaction(SCARDHANDLE handle, DWORD)
     }
     const QMutexLocker locker(&mutex);
     endTransaction(connection->reader, handle);
-    return checkCard(*connection);
+    return checkCard(handle);
 }
 
 LONG SCardTransmit(SCARDHANDLE handle, const SCARD_IO_REQUEST *, LPCBYTE command, DWORD commandLength,

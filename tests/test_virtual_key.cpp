@@ -125,7 +125,11 @@ private Q_SLOTS:
         QCOMPARE(select(nitrokey), hex("7903 040d00 7108 1234567890abcdef 8f04 01020304 9000"));
         // It only tells how long the answer is if the command does not say how long it may be
         QCOMPARE(send(nitrokey, "00a4 0400 07 a0000005272101"), "6115");
-        QCOMPARE(send(nitrokey, "00c0 0000"), hex("7903 040d00 7108 1234567890abcdef 8f04 01020304 9000"));
+        QCOMPARE(send(nitrokey, "00c0 0000"), hex("7903 040d00 7108 1234567890abcdf0 8f04 01020304 9000"));
+
+        VirtualNitrokey oldNitrokey(ID, Version(4, 10, 0));
+        QCOMPARE(select(oldNitrokey), hex("7903 040a00 7108 1234567890abcdef 9000"));
+        QCOMPARE(select(oldNitrokey), hex("7903 040a00 7108 1234567890abcdf0 9000"));
     }
 
     void testNeedsSelect()
@@ -267,6 +271,45 @@ private Q_SLOTS:
             select(*key);
             QCOMPARE(send(*key, "0001 0000", account), key == &nitrokey ? "6983" : "9000");
         }
+    }
+
+    void testBeginningOfAnotherName_data()
+    {
+        QTest::addColumn<Version>("firmware");
+        QTest::addColumn<bool>("overwrites");
+        QTest::newRow("4.0.0") << Version(4, 0, 0) << false;
+        QTest::newRow("4.0.1") << Version(4, 0, 1) << true;
+        QTest::newRow("4.3.4") << Version(4, 3, 4) << true;
+        QTest::newRow("4.3.5") << Version(4, 3, 5) << false;
+    }
+
+    /// The versions for which ykman refuses such a name (ykman/_cli/oath.py)
+    void testBeginningOfAnotherName()
+    {
+        QFETCH(const Version, firmware);
+        QFETCH(const bool, overwrites);
+        VirtualYubiKey key(ID, firmware);
+        key.addAccount({.name = "ab"});
+        select(key);
+
+        QCOMPARE(send(key, "0001 0000", "7101 61  7310 21 06 0102030405060708090a0b0c0d0e"), "9000");
+
+        QVERIFY(key.account("a"));
+        QCOMPARE(key.account("ab").has_value(), !overwrites);
+    }
+
+    void testResetOfYubiKey()
+    {
+        VirtualYubiKey key(ID);
+        key.setPassword(QStringLiteral("password"));
+        key.addAccount({.name = "a"});
+        select(key);
+
+        key.resetOath(QStringLiteral("fedcba0987654321"));
+
+        QCOMPARE(send(key, "00a4 0001", "7408 0000000000000001"), "6d00");  // not selected any more
+        QCOMPARE(select(key), hex("7903 050403 7108 fedcba0987654321 9000"));
+        QVERIFY(!key.account("a"));
     }
 
     void testDelete()

@@ -104,8 +104,8 @@ void OathDeviceManager::connectToReader(const QString &readerName)
 {
     qCDebug(OathDeviceManagerLog) << "Connecting to the card in" << readerName;
     m_connecting.insert(readerName, {});
-    PcscWorkerPool::instance().submit(readerName, [this, readerName] {
-        OathResult<std::unique_ptr<OathDevice>> device = OathDevice::open(readerName);
+    PcscWorkerPool::instance().submit(readerName, [this, readerName, rateLimitMs = rateLimitMs()] {
+        OathResult<std::unique_ptr<OathDevice>> device = OathDevice::open(readerName, rateLimitMs);
         if (device) {
             (*device)->moveToThread(thread());
         }
@@ -124,19 +124,23 @@ void OathDeviceManager::onConnected(const QString &readerName, OathResult<std::u
         }
     } else if (device) {
         addDevice(*std::move(device));
+    } else if (device.error().kind == OathError::Kind::NotSupported) {
+        qCDebug(OathDeviceManagerLog) << "No key in" << readerName << "but another card";
     } else {
         qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "-" << device.error();
     }
+}
+
+int OathDeviceManager::rateLimitMs() const
+{
+    return m_config ? m_config->pcscRateLimitMs() : 0;
 }
 
 void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
 {
     OathDevice *const device = newDevice.get();
     const QString deviceId = device->deviceId();
-    if (m_config) {
-        device->setSessionRateLimitMs(m_config->pcscRateLimitMs());
-    }
-
+    device->setRateLimitMs(rateLimitMs());  // The user can have changed it since connectToReader()
     device->setKeepAlive([this, device] {
         return keepAlive(device);
     });
@@ -150,6 +154,13 @@ void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
     connect(device, &OathDevice::passwordStateChanged, this, [this, device, deviceId] {
         if (getDevice(deviceId) == device) {
             Q_EMIT passwordStateChanged(deviceId);
+        }
+    });
+    connect(device, &OathDevice::cardReplaced, this, [this, device, deviceId] {
+        if (getDevice(deviceId) == device) {
+            const QString readerName = device->readerName();
+            disconnectDevice(deviceId);
+            onCardInserted(readerName);
         }
     });
 

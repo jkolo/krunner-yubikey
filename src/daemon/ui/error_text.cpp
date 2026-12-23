@@ -31,6 +31,8 @@ QString errorText(const OathError &error)
         return i18n("Credential not found on the device");
     case OathError::Kind::AlreadyExists:
         return i18n("Credential with this name already exists on the device");
+    case OathError::Kind::NameConflict:
+        return i18n("This device would overwrite another credential whose name begins in the same way. Choose a different name.");
     case OathError::Kind::KeyFull:
         return i18n("No space left on the device");
     case OathError::Kind::NotSupported:

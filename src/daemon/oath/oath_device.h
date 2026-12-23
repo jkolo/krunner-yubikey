@@ -43,11 +43,12 @@ class OathDevice : public QObject
 public:
     /**
      * @brief Connects to the key in a reader and asks it what it is
+     * @param rateLimitMs see setRateLimitMs()
      * @return NotSupported for a card without an OATH application
      *
      * Waits for the card, which another application can use, so only a worker may call it.
      */
-    static OathResult<std::unique_ptr<OathDevice>> open(const QString &readerName);
+    static OathResult<std::unique_ptr<OathDevice>> open(const QString &readerName, int rateLimitMs = 0);
 
     /// Closes the connection to the card
     ~OathDevice() override;
@@ -58,6 +59,8 @@ public:
     virtual DeviceModel deviceModel() const { return m_details.model; }
     virtual quint32 serialNumber() const { return m_details.serialNumber; }
     virtual quint8 formFactor() const { return m_details.formFactor; }
+    /// @return Whether the key has answered all questions about these details. Otherwise, some are only a guess.
+    [[nodiscard]] bool hasCompleteDetails() const { return m_details.isComplete; }
     /// @return What was read from the key last
     virtual QList<OathCredential> credentials() const;
 
@@ -103,7 +106,8 @@ public:
      * @param ifExists A YubiKey overwrites a credential of the same name without asking. To refuse
      *        that, the names are read from the device right before the write.
      * @param cancelled Checked last before the write, because the device can be busy for long
-     * @return If the device did not answer, it may have the credential nevertheless.
+     * @return If the device did not answer, it may have the credential nevertheless. An error if the device would
+     *         overwrite a credential with another name than the given one, whatever ifExists says.
      */
     [[nodiscard]] virtual OathResult<void> addCredential(const OathCredentialData &data,
                                                          IfExists ifExists = IfExists::Overwrite,
@@ -111,19 +115,18 @@ public:
     [[nodiscard]] virtual OathResult<void> deleteCredential(const QString &name);
     /// @param newPassword is empty to remove the password
     [[nodiscard]] virtual OathResult<void> changePassword(const QString &oldPassword, const QString &newPassword);
-    /// Sets the password that the operations use, without trying it
-    virtual void setPassword(const QString &password);
+    /**
+     * @brief Suggests a password that was saved earlier. The next operation tries it.
+     *
+     * Does nothing if the key has accepted one in the meantime, because that is newer.
+     */
+    void suggestPassword(const QString &password);
     /// Reads the credentials in the background, then emits credentialCacheFetched()
     virtual void updateCredentialCacheAsync();
     [[nodiscard]] virtual OathResult<QList<OathCredential>> fetchCredentials();
 
-    /**
-     * @brief Sets PC/SC rate limit for session APDU operations
-     * @param intervalMs Minimum milliseconds between operations (0 = no delay)
-     *
-     * Forwards to internal session's setRateLimitMs().
-     */
-    void setSessionRateLimitMs(qint64 intervalMs);
+    /// Sets the pause between two commands, which some readers need. 0 is full speed.
+    void setRateLimitMs(int intervalMs);
 
     /// Returns an object that prevents the deletion of this device for as long as it exists
     using KeepAlive = std::function<std::shared_ptr<void>()>;
@@ -137,6 +140,9 @@ public:
 
 Q_SIGNALS:
     void touchRequired();
+    /// Another key is in the reader now, or this one has got another ID, because its OATH application was reset.
+    /// Either way, nothing works any more with this object. PC/SC does not always tell when a card is replaced.
+    void cardReplaced();
     /// @param credentials If they could not be read, credentials() are still the old ones.
     void credentialCacheFetched(const OathResult<QList<OathCredential>> &credentials);
     /// requiresPassword() or hasValidPassword() has changed
@@ -171,11 +177,12 @@ private:
 
     /// Returns a copy, because another thread can set a new password at any time
     [[nodiscard]] SecureMemory::SecureString password() const;
+    void setPassword(const QString &password);
 
     /**
      * @brief Unlocks the key and keeps other applications off it during an operation
      * @param enteredPassword The one that the user has just entered. Without it, the key gets password().
-     * @param operation Returns an OathResult
+     * @param operation Returns an OathResult. It is only called if the key is still the same one.
      */
     template<class Operation>
     std::invoke_result_t<Operation> withCard(const std::optional<QString> &enteredPassword, Operation operation);

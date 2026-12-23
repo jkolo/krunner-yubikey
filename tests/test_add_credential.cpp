@@ -36,6 +36,7 @@ namespace {
 
 const QString NAME = QStringLiteral("GitHub:user");
 const QString SECRET = QStringLiteral("JBSWY3DPEHPK3PXP");
+const QString LONGEST_NAME(64, QLatin1Char('x'));  ///< that a key does not cut off
 const QString WAITING = QStringLiteral("Waiting for device connection");
 const QStringList SAVED = {QStringLiteral("Credential 'GitHub:user' has been added successfully")};
 const QString PASSWORD = QStringLiteral("a password only for this test");
@@ -359,32 +360,29 @@ private Q_SLOTS:
     void testOffersOnlyWhatKeyCanDo_data()
     {
         QTest::addColumn<Key>("key");
-        QTest::addColumn<QString>("reader");
         QTest::addColumn<bool>("touch");
         QTest::addColumn<bool>("sha512");
         const auto yubiKey = [](const Version &firmware) -> Key { return std::make_shared<VirtualYubiKey>(KEY_ID, firmware); };
         const auto neo = std::make_shared<VirtualYubiKey>(KEY_ID, Version(0, 2, 1));
         neo->setOtp(Version(3, 4, 0), 0);
-        QTest::newRow("YubiKey NEO") << Key(neo) << READER << false << false;
-        QTest::newRow("YubiKey 4.2.5") << yubiKey(Version(4, 2, 5)) << READER << false << false;
-        QTest::newRow("YubiKey 4.2.6") << yubiKey(Version(4, 2, 6)) << READER << true << false;
-        QTest::newRow("YubiKey 4.3.1") << yubiKey(Version(4, 3, 1)) << READER << true << true;
-        QTest::newRow("YubiKey 4 FIPS") << yubiKey(Version(4, 4, 5)) << READER << true << false;
-        QTest::newRow("YubiKey 5") << yubiKey(Version(5, 4, 3)) << READER << true << true;
-        QTest::newRow("Nitrokey 3") << nitrokey() << NITROKEY_READER << true << false;
+        QTest::newRow("YubiKey NEO") << Key(neo) << false << false;
+        QTest::newRow("YubiKey 4.2.5") << yubiKey(Version(4, 2, 5)) << false << false;
+        QTest::newRow("YubiKey 4.2.6") << yubiKey(Version(4, 2, 6)) << true << false;
+        QTest::newRow("YubiKey 4.3.1") << yubiKey(Version(4, 3, 1)) << true << true;
+        QTest::newRow("YubiKey 4 FIPS") << yubiKey(Version(4, 4, 5)) << true << false;
+        QTest::newRow("YubiKey 5") << yubiKey(Version(5, 4, 3)) << true << true;
+        QTest::newRow("Nitrokey 3") << nitrokey() << true << false;
     }
 
     void testOffersOnlyWhatKeyCanDo()
     {
         QFETCH(const Key, key);
-        QFETCH(const QString, reader);
-        VirtualPcsc::plugIn(reader, key);
-        QTRY_VERIFY(isReady());
+        const QString path = plugIn(key);
 
-        add({}, {});
+        call(path, DEVICE, "AddCredential", {"", "", "", "", 0, 0, 0, false});
 
+        QTRY_VERIFY(openDialog());
         const AddCredentialDialog *const dialog = openDialog();
-        QVERIFY(dialog);
         QTEST(dialog->findChild<QCheckBox *>()->isEnabled(), "touch");
         const auto [list, sha512] = entry(dialog, "SHA512");
         QTEST(list->model()->flags(list->model()->index(sha512, 0)).testFlag(Qt::ItemIsEnabled), "sha512");
@@ -394,12 +392,11 @@ private Q_SLOTS:
     void testRefusesScannedAccountThatKeyCannotUse()
     {
         const Key key = nitrokey();
-        VirtualPcsc::plugIn(NITROKEY_READER, key);
-        QTRY_VERIFY(isReady());
+        const QString path = plugIn(key);
         m_kwin->setScreen(FakeKWin::screenWithQrCode("otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP&algorithm=SHA512"));
-        add({}, {});
+        call(path, DEVICE, "AddCredential", {"", "", "", "", 0, 0, 0, false});
+        QTRY_VERIFY(openDialog());
         const AddCredentialDialog *const dialog = openDialog();
-        QVERIFY(dialog);
         scanButton(dialog)->click();
         QTRY_VERIFY2(messageText(dialog).contains(QStringLiteral("scanned successfully")), qPrintable(messageText(dialog)));
 
@@ -413,25 +410,22 @@ private Q_SLOTS:
     void testRefusesAccountThatKeyCannotUse_data()
     {
         QTest::addColumn<Key>("key");
-        QTest::addColumn<QString>("reader");
         QTest::addColumn<QString>("algorithm");
         QTest::addColumn<bool>("touch");
-        QTest::newRow("SHA512 on a Nitrokey") << nitrokey() << NITROKEY_READER << "SHA512" << false;
+        QTest::newRow("SHA512 on a Nitrokey") << nitrokey() << "SHA512" << false;
         QTest::newRow("touch on an old YubiKey")
-            << Key(std::make_shared<VirtualYubiKey>(KEY_ID, Version(4, 2, 5))) << READER << "SHA1" << true;
+            << Key(std::make_shared<VirtualYubiKey>(KEY_ID, Version(4, 2, 5))) << "SHA1" << true;
     }
 
     void testRefusesAccountThatKeyCannotUse()
     {
         QFETCH(const Key, key);
-        QFETCH(const QString, reader);
         QFETCH(const QString, algorithm);
         QFETCH(const bool, touch);
-        VirtualPcsc::plugIn(reader, key);
-        QTRY_VERIFY(isReady());
+        const QString path = plugIn(key);
 
         const QDBusPendingReply<AddCredentialResult> reply =
-            call(DEVICE_PATH, DEVICE, "AddCredential", {NAME, SECRET, QString("TOTP"), algorithm, 0, 0, 0, touch});
+            call(path, DEVICE, "AddCredential", {NAME, SECRET, QString("TOTP"), algorithm, 0, 0, 0, touch});
 
         QTRY_VERIFY(reply.isFinished());
         QCOMPARE(reply.value().message, QStringLiteral("The device does not support this"));
@@ -519,6 +513,59 @@ private Q_SLOTS:
     }
 
     /// Many services show the secret in groups
+    void testKeepsAccountsWithLongerNames_data()
+    {
+        QTest::addColumn<Version>("firmware");
+        QTest::addColumn<bool>("canAdd");
+        QTest::newRow("before the fault") << Version(4, 0, 0) << true;
+        QTest::newRow("first version with the fault") << Version(4, 0, 1) << false;
+        QTest::newRow("last version with the fault") << Version(4, 3, 4) << false;
+        QTest::newRow("first version without the fault") << Version(4, 3, 5) << true;
+        QTest::newRow("today") << Version(5, 4, 3) << true;
+    }
+
+    /// Some versions overwrite an account whose name only begins like the new one
+    void testKeepsAccountsWithLongerNames()
+    {
+        QFETCH(const Version, firmware);
+        QFETCH(const bool, canAdd);
+        const QByteArray longerName = NAME.toUtf8() + '2';
+        m_key = std::make_shared<VirtualYubiKey>(KEY_ID, firmware);
+        m_key->addAccount({.name = longerName});
+        plugIn(m_key);
+
+        const AddCredentialResult result = add(NAME, SECRET);
+
+        QCOMPARE(result.status, canAdd ? "Success" : "Error");
+        QCOMPARE(m_key->account(NAME.toUtf8()).has_value(), canAdd);
+        QVERIFY(m_key->account(longerName));
+        if (!canAdd) {
+            QCOMPARE(result.message, "This device would overwrite another credential whose name begins in the same way. "
+                                     "Choose a different name.");
+        }
+    }
+
+    void testReplacesAccountOfSameNameOnly_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("canReplace");
+        QTest::newRow("same name") << LONGEST_NAME << true;
+        QTest::newRow("the same only after the key has cut it off") << LONGEST_NAME + QLatin1Char('y') << false;
+    }
+
+    /// Nobody can know that this name is taken before it is cut off
+    void testReplacesAccountOfSameNameOnly()
+    {
+        QFETCH(const QString, name);
+        QFETCH(const bool, canReplace);
+        connectKey({{.name = LONGEST_NAME.toUtf8(), .type = OathType::HOTP}});
+
+        const AddCredentialResult result = add(name, SECRET);
+
+        QCOMPARE(result.status, canReplace ? "Success" : "Error");
+        QCOMPARE(m_key->account(LONGEST_NAME.toUtf8())->type, canReplace ? OathType::TOTP : OathType::HOTP);
+    }
+
     void testAcceptsSecretInGroups_data()
     {
         QTest::addColumn<QString>("secret");
@@ -575,10 +622,17 @@ private Q_SLOTS:
     }
 
 private:
-    /// An older one that has the same ID as the other keys here, because it does not tell its serial number
-    static Key nitrokey()
+    static Key nitrokey() { return std::make_shared<VirtualNitrokey>(KEY_ID); }
+
+    /// Plugs in a key of any brand and waits until the daemon has read its accounts
+    /// @return The path of its object
+    static QString plugIn(const Key &key)
     {
-        return std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 10, 0));
+        const bool isNitrokey = std::dynamic_pointer_cast<VirtualNitrokey>(key) != nullptr;
+        const QString path = isNitrokey ? NITROKEY_PATH : DEVICE_PATH;
+        VirtualPcsc::plugIn(isNitrokey ? NITROKEY_READER : READER, key);
+        [&path] { QTRY_COMPARE(state(path), DeviceState::Ready); }();
+        return path;
     }
 
     /// Calls AddCredential the way KRunner does: parameters left out here have their default values

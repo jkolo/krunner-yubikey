@@ -28,6 +28,9 @@ public:
     /// @return Whether this is the password of the key. An empty one stands for a key without a password.
     [[nodiscard]] bool hasPassword(const QString &password) const;
 
+    /// Deletes all accounts and the password. The key then has another ID, as after "ykman oath reset".
+    void resetOath(const QString &newId);
+
     /// Enables the Management application
     /// @param pages Fields that describe the key, without the length in front of each page
     void setManagementPages(const QList<QByteArray> &pages);
@@ -55,7 +58,7 @@ private:
 
     [[nodiscard]] QByteArray passwordKey(const QString &password) const;
 
-    const QByteArray m_id;
+    QByteArray m_id;
     const YubiKeyOath::Shared::Version m_firmware;
     QByteArray m_passwordKey;
     QByteArray m_challenge;

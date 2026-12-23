@@ -21,8 +21,8 @@ constexpr quint16 UNKNOWN_COMMAND = 0x6D00;
 
 } // namespace
 
-VirtualNitrokey::VirtualNitrokey(const QString &id, const Version &application, quint32 serialNumber)
-    : m_id(QByteArray::fromHex(id.toLatin1()))
+VirtualNitrokey::VirtualNitrokey(const QString &salt, const Version &application, quint32 serialNumber)
+    : m_salt(QByteArray::fromHex(salt.toLatin1()))
     , m_application(application)
     , m_serialNumber(serialNumber)
 {
@@ -71,9 +71,10 @@ VirtualNitrokey::Answer VirtualNitrokey::answerTo(const Command &command, Locker
     }
 }
 
-VirtualNitrokey::Answer VirtualNitrokey::select() const
+VirtualNitrokey::Answer VirtualNitrokey::select()
 {
-    const QByteArray answer = versionField(m_application) + field(0x71, m_id);
+    const QByteArray answer = versionField(m_application) + field(0x71, m_salt);
+    ++m_salt.back();
     if (m_application < Version(4, 11, 0)) {
         return answer;
     }

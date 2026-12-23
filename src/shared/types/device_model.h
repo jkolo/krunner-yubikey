@@ -55,6 +55,8 @@ public:
     [[nodiscard]] bool supportsTouch(const Version &firmware) const;
     /// @return Whether the key can calculate codes with SHA-512
     [[nodiscard]] bool supportsSha512(const Version &firmware) const;
+    /// @return Whether the key also overwrites accounts whose names only begin like the one of a new account
+    [[nodiscard]] bool overwritesLongerNames(const Version &firmware) const;
 
     bool operator==(const DeviceModel &) const = default;
 

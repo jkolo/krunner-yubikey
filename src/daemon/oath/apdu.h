@@ -14,14 +14,19 @@ namespace Daemon {
 
 /// A command to the selected application of a card (ISO 7816-4)
 struct CommandApdu {
+    static constexpr qsizetype MAX_DATA = 0xFF;
+
     quint8 instruction = 0;
     quint8 p1 = 0;
     quint8 p2 = 0;
-    QByteArray data = {};      ///< at most 255 bytes
+    QByteArray data = {};      ///< at most MAX_DATA bytes
     bool expectsData = false;  ///< tells the card that it may answer with data. Without data of their own, commands always do.
 
     /// Command that selects the application with this identifier
     [[nodiscard]] static CommandApdu select(const QByteArray &application);
+
+    /// @return Whether it selects an application. The OATH application has a command with the same instruction.
+    [[nodiscard]] bool isSelect() const { return instruction == 0xA4 && p1 == 0x04; }
 
     [[nodiscard]] QByteArray toBytes() const;
 };

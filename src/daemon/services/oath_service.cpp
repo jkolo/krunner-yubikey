@@ -213,7 +213,7 @@ void OathService::applyRateLimit()
     for (const QString &deviceId : deviceIds) {
         OathDevice *device = m_deviceManager->getDevice(deviceId);
         if (device) {
-            device->setSessionRateLimitMs(rateLimitMs);
+            device->setRateLimitMs(rateLimitMs);
         }
     }
 }

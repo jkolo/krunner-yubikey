@@ -12,7 +12,6 @@
 #include <QCryptographicHash>
 #include <QMessageAuthenticationCode>
 #include <QRandomGenerator>
-#include <QThread>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -54,16 +53,15 @@ YkOathSession::YkOathSession(CardConnection &card, const Dialect &dialect)
 
 OathResult<ResponseApdu> YkOathSession::send(const CommandApdu &command)
 {
+    if (command.data.size() > CommandApdu::MAX_DATA) {
+        return std::unexpected(OathError{.kind = OathError::Kind::InvalidData});
+    }
     QByteArray bytes = command.toBytes();
     qCDebug(YubiKeyOathDeviceLog) << "Sending to device" << m_selected.deviceId << SecureLogging::safeApduInfo(bytes);
 
     QByteArray data;
     for (int part = 0; part < MAX_PARTS; ++part) {
-        if (const qint64 pause = m_sinceLastCommand.isValid() ? m_rateLimitMs - m_sinceLastCommand.elapsed() : 0; pause > 0) {
-            QThread::msleep(pause);
-        }
         const OathResult<QByteArray> answer = m_card.transmit(bytes);
-        m_sinceLastCommand.start();
         if (!answer) {
             return std::unexpected(answer.error());
         }
@@ -89,8 +87,12 @@ OathResult<QByteArray> YkOathSession::ask(const CommandApdu &command)
     }
     if (!response->isSuccess()) {
         const OathError error = OathProtocol::errorOf(command, response->statusWord);
-        qCWarning(YubiKeyOathDeviceLog) << "Device" << m_selected.deviceId << "refuses" << SecureLogging::safeApduInfo(command.toBytes())
-                                        << "with" << Qt::hex << response->statusWord << "-" << error;
+        if (command.isSelect() && error.kind == OathError::Kind::NotSupported) {
+            qCDebug(YubiKeyOathDeviceLog) << "The card has no OATH application";
+        } else {
+            qCWarning(YubiKeyOathDeviceLog) << "Device" << m_selected.deviceId << "refuses" << SecureLogging::safeApduInfo(command.toBytes())
+                                            << "with" << Qt::hex << response->statusWord << "-" << error;
+        }
         return std::unexpected(error);
     }
     return response->data;
@@ -100,14 +102,14 @@ OathResult<OathProtocol::SelectResponse> YkOathSession::select()
 {
     return ask(OathProtocol::createSelectCommand())
         .and_then([](const QByteArray &answer) { return understood(OathProtocol::parseSelectResponse(answer)); })
-        .transform([this](const OathProtocol::SelectResponse &selected) { return m_selected = selected; });
+        .transform([this](OathProtocol::SelectResponse selected) {
+            selected.deviceId = idOf(selected);
+            return m_selected = selected;
+        });
 }
 
 OathResult<void> YkOathSession::unlock(const QString &password)
 {
-    if (const OathResult<OathProtocol::SelectResponse> selected = select(); !selected) {
-        return std::unexpected(selected.error());
-    }
     if (!requiresPassword()) {
         return {};
     }
@@ -165,7 +167,12 @@ OathResult<void> YkOathSession::putCredential(const OathCredentialData &data)
     if (!command) {
         return std::unexpected(OathError{.kind = OathError::Kind::InvalidData});
     }
-    return ask(*command).transform([](const QByteArray &) {});
+    return ask(*command).transform([](const QByteArray &) {}).transform_error([this](const OathError &error) {
+        // Some NEOs know no other word for a lack of space (ykman)
+        const bool isNeo = m_selected.version < Version(3, 0, 0);
+        const bool isFull = isNeo && error == OathError{.kind = OathError::Kind::Protocol, .code = 0x6F00};
+        return isFull ? OathError{.kind = OathError::Kind::KeyFull} : error;
+    });
 }
 
 OathResult<void> YkOathSession::deleteCredential(const QString &name)

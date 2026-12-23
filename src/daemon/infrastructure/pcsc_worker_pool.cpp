@@ -25,7 +25,7 @@ PcscOperation::PcscOperation(QString deviceId,
 
 void PcscOperation::run()
 {
-    // Rate limiting is now handled at YkOathSession level (configurable via PcscRateLimitMs).
+    // Rate limiting is handled in CardConnection (configurable via PcscRateLimitMs).
     // This eliminates redundant delays and centralizes rate limit configuration.
 
     // Execute the operation

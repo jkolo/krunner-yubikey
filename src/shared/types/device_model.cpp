@@ -206,6 +206,12 @@ bool DeviceModel::supportsSha512(const Version &firmware) const
     return m_code != NITROKEY_3 && firmware >= Version(4, 3, 1) && !isYubiKey4Fips;
 }
 
+bool DeviceModel::overwritesLongerNames(const Version &firmware) const
+{
+    // Nobody but ykman tells about this (_add_cred() in ykman/_cli/oath.py)
+    return m_code != NITROKEY_3 && firmware > Version(4, 0, 0) && firmware < Version(4, 3, 5);
+}
+
 QString formFactorToString(quint8 formFactor)
 {
     switch (formFactor) {

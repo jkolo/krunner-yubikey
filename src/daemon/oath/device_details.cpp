@@ -10,6 +10,7 @@
 #include <QtEndian>
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 namespace YubiKeyOath {
@@ -29,13 +30,8 @@ constexpr quint8 TAG_VERSION = 0x05;
 constexpr quint8 TAG_NFC_SUPPORTED = 0x0D;
 constexpr quint8 TAG_MORE_PAGES = 0x10;
 
-/// @return The data that the key answers, or nothing if it refuses the command
-OathResult<std::optional<QByteArray>> ask(const CommandSender &send, const CommandApdu &command)
-{
-    return send(command).transform([](const ResponseApdu &response) {
-        return response.isSuccess() ? std::optional(response.data) : std::nullopt;
-    });
-}
+/// @return The data that the key answers, or nothing if it refuses the command or if the answer gets lost
+using Question = std::function<std::optional<QByteArray>(const CommandApdu &command)>;
 
 quint32 toSerialNumber(const QByteArray &bytes)
 {
@@ -52,21 +48,13 @@ std::optional<Version> toVersion(const QByteArray &bytes)
 }
 
 /// @return What the Management application tells, or nothing if it is disabled or too old for that
-OathResult<QList<Tlv>> readManagementFields(const CommandSender &send)
+QList<Tlv> readManagementFields(const Question &ask)
 {
-    const auto selected = ask(send, CommandApdu::select(QByteArray::fromHex("a000000527471117")));
-    if (!selected) {
-        return std::unexpected(selected.error());
-    }
-
     QList<Tlv> fields;
-    for (quint8 page = 0; *selected && page < MAX_PAGES; ++page) {
-        const auto answer = ask(send, {.instruction = 0x1D, .p1 = page});
-        if (!answer) {
-            return std::unexpected(answer.error());
-        }
+    const bool isSelected = ask(CommandApdu::select(QByteArray::fromHex("a000000527471117"))).has_value();
+    for (quint8 page = 0; isSelected && page < MAX_PAGES; ++page) {
         // The first byte is the number of the others
-        const QByteArray data = answer->value_or(QByteArray());
+        const QByteArray data = ask({.instruction = 0x1D, .p1 = page}).value_or(QByteArray());
         const auto fieldsOfPage = !data.isEmpty() && data.size() - 1 == static_cast<quint8>(data.front())
             ? parseTlvs(data.sliced(1)) : std::nullopt;
         if (!fieldsOfPage) {
@@ -86,20 +74,14 @@ struct OtpDetails {
 };
 
 /// @return Nothing but zeros if the OTP application is disabled
-OathResult<OtpDetails> readOtpDetails(const CommandSender &send)
+OtpDetails readOtpDetails(const Question &ask)
 {
-    const auto selected = ask(send, CommandApdu::select(QByteArray::fromHex("a0000005272001")));
+    const std::optional<QByteArray> selected = ask(CommandApdu::select(QByteArray::fromHex("a0000005272001")));
     if (!selected) {
-        return std::unexpected(selected.error());
+        return {};
     }
-    if (!*selected) {
-        return OtpDetails();
-    }
-    const auto serialNumber = ask(send, {.instruction = 0x01, .p1 = 0x10});
-    if (!serialNumber) {
-        return std::unexpected(serialNumber.error());
-    }
-    return OtpDetails{.version = toVersion(**selected), .serialNumber = toSerialNumber(serialNumber->value_or(QByteArray()))};
+    const QByteArray serialNumber = ask({.instruction = 0x01, .p1 = 0x10}).value_or(QByteArray());
+    return {.version = toVersion(*selected), .serialNumber = toSerialNumber(serialNumber)};
 }
 
 } // namespace
@@ -112,14 +94,22 @@ OathResult<DeviceDetails> readYubiKeyDetails(const CommandSender &send, const Ve
     details.firmwareVersion = isNeo ? Version(3, 0, 0) : oathVersion;
     quint8 formFactor = 0;
     bool hasNfc = false;
+    bool isGone = false;
+
+    const Question ask = [&](const CommandApdu &command) -> std::optional<QByteArray> {
+        const OathResult<ResponseApdu> response = send(command);
+        if (!response) {
+            details.isComplete = false;
+            isGone |= response.error().kind == OathError::Kind::CardGone;
+            return std::nullopt;
+        }
+        return response->isSuccess() ? std::optional(response->data) : std::nullopt;
+    };
 
     // Older keys do not know the command, and a NEO would not find its other applications after this SELECT
     if (oathVersion >= Version(4, 1, 0)) {
-        const OathResult<QList<Tlv>> fields = readManagementFields(send);
-        if (!fields) {
-            return std::unexpected(fields.error());
-        }
-        const auto valueOf = [&fields](quint8 tag) { return findTlv(*fields, tag).value_or(QByteArray()); };
+        const QList<Tlv> fields = readManagementFields(ask);
+        const auto valueOf = [&fields](quint8 tag) { return findTlv(fields, tag).value_or(QByteArray()); };
         details.firmwareVersion = toVersion(valueOf(TAG_VERSION)).value_or(oathVersion);
         details.serialNumber = toSerialNumber(valueOf(TAG_SERIAL_NUMBER));
         const QByteArray shape = valueOf(TAG_FORM_FACTOR);
@@ -128,21 +118,22 @@ OathResult<DeviceDetails> readYubiKeyDetails(const CommandSender &send, const Ve
     }
 
     if (details.serialNumber == 0) {
-        const OathResult<OtpDetails> otp = readOtpDetails(send);
-        if (!otp) {
-            return std::unexpected(otp.error());
+        const OtpDetails otp = readOtpDetails(ask);
+        details.serialNumber = otp.serialNumber;
+        if (isNeo && otp.version) {
+            details.firmwareVersion = *otp.version;
         }
-        details.serialNumber = otp->serialNumber;
-        if (isNeo && otp->version) {
-            details.firmwareVersion = *otp->version;
-        }
+    }
+    if (isGone) {
+        return std::unexpected(OathError{.kind = OathError::Kind::CardGone});
     }
 
     details.model = DeviceModel::yubiKey(details.firmwareVersion, formFactor, hasNfc);
     details.formFactor = formFactor & 0x0F;
     qCDebug(YubiKeyOathDeviceLog) << "The key is a" << details.model.name() << "with firmware" << details.firmwareVersion.toString()
                                   << "- form factor:" << formFactor << "NFC:" << hasNfc
-                                  << "serial number known:" << (details.serialNumber != 0);
+                                  << "serial number known:" << (details.serialNumber != 0)
+                                  << "answered everything:" << details.isComplete;
     return details;
 }
 

@@ -12,7 +12,9 @@
 #include <QtConcurrent>
 
 #include <atomic>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 
 #include "daemon/oath/oath_device.h"
@@ -28,7 +30,11 @@ using namespace YubiKeyOath::Shared;
 namespace {
 
 const QString DEVICE_ID = QStringLiteral("1234567890ABCDEF");
+const QString OTHER_DEVICE_ID = QStringLiteral("FEDCBA0987654321");
 const QString NAME = QStringLiteral("GitHub:user");
+
+/// @return What has come out of it
+using Request = std::function<QString(OathDevice &)>;
 
 /// Nitrokeys also list saved passwords and other entries that give no codes
 constexpr std::initializer_list<OathType> OTHER_ENTRIES = {OathType{0x3}, OathType{0x4}, OathType{0xF}};
@@ -93,7 +99,7 @@ private Q_SLOTS:
             yubiKey->setPassword(password);
             connectKey(yubiKey);
         }
-        m_device->setPassword(password);
+        m_device->suggestPassword(password);
     }
 
     void cleanup()
@@ -233,7 +239,7 @@ private Q_SLOTS:
         if (password.isEmpty()) {
             QSKIP("only for keys with a password");
         }
-        m_device->setPassword(QString());
+        openDevice();  // which has not been told the password
 
         QCOMPARE(outcome(m_device->addCredential(credential(), OathDevice::IfExists::Refuse)), "PasswordRequired");
     }
@@ -337,8 +343,8 @@ private Q_SLOTS:
         std::atomic<bool> done = false;
         const QFuture<void> setting = QtConcurrent::run([&] {
             while (!done) {
-                m_device->setPassword(password);
-                QThread::yieldCurrentThread();
+                m_device->suggestPassword(password);
+                std::ignore = m_device->authenticateWithPassword(password);
             }
         });
         int failed = 0;
@@ -438,6 +444,38 @@ private Q_SLOTS:
         QCOMPARE(code(), QStringLiteral("287082"));
     }
 
+    void testTellsThatKeyIsFull_data()
+    {
+        QTest::addColumn<Version>("version");
+        QTest::addColumn<QByteArray>("answer");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("NEO") << Version(0, 2, 1) << QByteArray::fromHex("6f00") << "KeyFull";
+        QTest::newRow("YubiKey 5") << Version(5, 4, 3) << QByteArray::fromHex("6a84") << "KeyFull";
+        QTest::newRow("another problem") << Version(5, 4, 3) << QByteArray::fromHex("6f00") << "Protocol (0x6f00)";
+    }
+
+    /// Some NEOs do not know the status word that says so
+    void testTellsThatKeyIsFull()
+    {
+        QFETCH(const Version, version);
+        QFETCH(const QByteArray, answer);
+        connectKey(std::make_shared<VirtualYubiKey>(DEVICE_ID, version));
+        VirtualPcsc::setAnswerHook([answer](const QByteArray &command, QByteArray &answerOfKey) {
+            if (command.at(1) == 0x01) {
+                answerOfKey = answer;
+            }
+        });
+
+        QTEST(outcome(m_device->addCredential(credential())), "error");
+    }
+
+    /// The length of the data is a single byte in a command
+    void testSendsNoBrokenCommands()
+    {
+        QCOMPARE(outcome(m_device->deleteCredential(QString(250, u'x'))), "NoSuchCredential");
+        QCOMPARE(outcome(m_device->deleteCredential(QString(500, u'x'))), "InvalidData");
+    }
+
     /// People send logs around when something does not work
     void testLogsNoSecrets()
     {
@@ -517,10 +555,78 @@ private Q_SLOTS:
 
         openDevice();
         QVERIFY(m_device);
-        m_device->setPassword(password);
+        m_device->suggestPassword(password);
 
         QCOMPARE(listedNames(), QStringList(NAME));
         QCOMPARE(VirtualPcsc::openHandles(), 1);
+    }
+
+    void testNeverUsesOtherKey_data()
+    {
+        QTest::addColumn<Request>("request");
+        const auto addRequest = [](const char *name, const Request &request) { QTest::newRow(name) << request; };
+        addRequest("list", [](OathDevice &device) { return outcome(device.fetchCredentials()); });
+        addRequest("calculate", [](OathDevice &device) { return outcome(device.generateCode(NAME)); });
+        addRequest("add", [](OathDevice &device) { return outcome(device.addCredential(credential())); });
+        addRequest("delete", [](OathDevice &device) { return outcome(device.deleteCredential(NAME)); });
+        addRequest("set password", [](OathDevice &device) {
+            QFETCH_GLOBAL(const QString, password);
+            return outcome(device.changePassword(password, QStringLiteral("new")));
+        });
+    }
+
+    /// If another program resets the new card, PC/SC does not tell any more that the old one is gone
+    void testNeverUsesOtherKey()
+    {
+        QFETCH(const Request, request);
+        putExistingCredentialOnKey();
+        readAccounts();
+        const auto otherKey = std::make_shared<VirtualYubiKey>(OTHER_DEVICE_ID);
+        otherKey->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
+
+        VirtualPcsc::placeCard(reader(), otherKey);
+        VirtualPcsc::resetCard(reader(), VirtualPcsc::Reset::Warm);
+
+        QCOMPARE(request(*m_device), "CardGone");
+        QCOMPARE(request(*m_device), "CardGone");
+        const std::optional<VirtualAccount> account = otherKey->account(NAME.toUtf8());
+        QVERIFY(account);
+        QCOMPARE(account->type, OathType::HOTP);
+        QCOMPARE(account->counter, 0U);
+        QVERIFY(otherKey->hasPassword(QString()));
+    }
+
+    void testOtherKeyTellsNothingAboutPassword()
+    {
+        const auto otherKey = std::make_shared<VirtualYubiKey>(OTHER_DEVICE_ID);
+        otherKey->setPassword(QStringLiteral("other"));
+        VirtualPcsc::placeCard(reader(), otherKey);
+        VirtualPcsc::resetCard(reader(), VirtualPcsc::Reset::Warm);
+
+        QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
+
+        QCOMPARE(m_device->hasValidPassword(), true);
+        QCOMPARE(otherKey->commands(0xA3).size(), 0);
+    }
+
+    void testTellsThatKeyIsGone()
+    {
+        VirtualPcsc::unplug(reader());
+
+        QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
+        QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
+    }
+
+    void testTellsThatServiceStopsMeanwhile()
+    {
+        VirtualPcsc::setCardsInUse(true);
+        const QFuture<QString> request = QtConcurrent::run([this] { return outcome(m_device->fetchCredentials()); });
+        QTRY_VERIFY(VirtualPcsc::isCardAwaited());
+
+        VirtualPcsc::setServiceRunning(false);
+
+        QCOMPARE(request.result(), "CardGone");
+        QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
     }
 
     void testTriesAgainIfKeyDoesNotStart()

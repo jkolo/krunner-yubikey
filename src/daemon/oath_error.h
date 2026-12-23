@@ -29,6 +29,7 @@ public:
         TouchTimeout,      ///< Nobody has touched the key in time
         NoSuchCredential,
         AlreadyExists,
+        NameConflict,      ///< The key would overwrite a credential whose name only begins like the new one
         KeyFull,
         NotSupported,      ///< This key cannot do it
         InvalidData,       ///< The key does not accept the data of a credential

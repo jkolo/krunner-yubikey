@@ -30,14 +30,27 @@ std::unique_ptr<YkOathSession> createSession(bool isNitrokey, CardConnection &ca
     return std::make_unique<YkOathSession>(card);
 }
 
+/// Recognizes a Nitrokey on an NFC reader. Otherwise, the name of its reader tells what it is.
+/// @param selected The first answer of the key in this session
+bool isNitrokey(const OathProtocol::SelectResponse &selected, YkOathSession &session)
+{
+    if (selected.serialNumber != 0) {
+        return true;  // YubiKeys do not tell it here
+    }
+    // Before firmware 1.5, Nitrokeys did not tell it either, but made up another ID for every answer
+    const OathResult<OathProtocol::SelectResponse> selectedAgain = session.select();
+    return selectedAgain && selectedAgain->deviceId != selected.deviceId;
+}
+
 } // namespace
 
-OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerName)
+OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerName, int rateLimitMs)
 {
     OathResult<std::unique_ptr<CardConnection>> card = CardConnection::open(readerName);
     if (!card) {
         return std::unexpected(card.error());
     }
+    (*card)->setRateLimitMs(rateLimitMs);
     // Other applications notice a new key as well. None of them may select its applet in between.
     const CardTransaction transaction(**card);
     if (!transaction.begun()) {
@@ -47,8 +60,7 @@ OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerNa
     const bool hasNitrokeyName = readerName.contains(QStringLiteral("nitrokey"), Qt::CaseInsensitive);
     std::unique_ptr<YkOathSession> session = createSession(hasNitrokeyName, **card);
     OathResult<OathProtocol::SelectResponse> selected = session->select();
-    // Through NFC, the reader has another name, but YubiKeys do not tell a serial number here
-    if (selected && selected->serialNumber != 0 && !hasNitrokeyName) {
+    if (selected && !hasNitrokeyName && isNitrokey(*selected, *session)) {
         session = createSession(true, **card);
         selected = session->select();
     }
@@ -149,6 +161,14 @@ void OathDevice::setErrorState(const OathError &error)
 // Password Management
 // =============================================================================
 
+void OathDevice::suggestPassword(const QString &password)
+{
+    const QMutexLocker locker(&m_passwordMutex);
+    if (m_password.data().isEmpty()) {
+        m_password = SecureMemory::SecureString(password);
+    }
+}
+
 void OathDevice::setPassword(const QString &password)
 {
     const QMutexLocker locker(&m_passwordMutex);
@@ -179,6 +199,16 @@ std::invoke_result_t<Operation> OathDevice::withCard(const std::optional<QString
     const CardTransaction transaction(*m_card);
     if (!transaction.begun()) {
         return std::unexpected(transaction.begun().error());
+    }
+
+    const OathResult<OathProtocol::SelectResponse> selected = m_session->select();
+    if (!selected) {
+        return std::unexpected(selected.error());
+    }
+    if (selected->deviceId != m_deviceId) {
+        qCWarning(YubiKeyOathDeviceLog) << "Device" << selected->deviceId << "is now in the reader of device" << m_deviceId;
+        Q_EMIT cardReplaced();
+        return std::unexpected(OathError{.kind = OathError::Kind::CardGone});
     }
 
     const SecureMemory::SecureString password = enteredPassword ? SecureMemory::SecureString(*enteredPassword) : this->password();
@@ -227,15 +257,24 @@ OathResult<void> OathDevice::addCredential(const OathCredentialData &data, IfExi
         return std::unexpected(OathError{.kind = OathError::Kind::NotSupported});
     }
 
+    // If the name has to be cut off, the user cannot know that it is taken
+    const QString name = QString::fromUtf8(OathProtocol::storedName(data.name));
+    const bool mayOverwrite = ifExists == IfExists::Overwrite && name == data.name;
+    const bool endangersOthers = model.overwritesLongerNames(firmwareVersion());
+
     const OathResult<void> added = withCard(std::nullopt, [&] -> OathResult<void> {
-        if (ifExists == IfExists::Refuse) {
+        if (!mayOverwrite || endangersOthers) {
             // Not credentials(), because another program can have changed them
             const OathResult<QStringList> storedNames = m_session->storedNames();
             if (!storedNames) {
                 return std::unexpected(storedNames.error());
             }
-            if (storedNames->contains(QString::fromUtf8(OathProtocol::storedName(data.name)))) {
+            if (!mayOverwrite && storedNames->contains(name)) {
                 return std::unexpected(OathError{.kind = OathError::Kind::AlreadyExists});
+            }
+            const auto beginsWithName = [&name](const QString &other) { return other != name && other.startsWith(name); };
+            if (endangersOthers && std::ranges::any_of(*storedNames, beginsWithName)) {
+                return std::unexpected(OathError{.kind = OathError::Kind::NameConflict});
             }
         }
         if (cancelled.stop_requested()) {
@@ -315,10 +354,10 @@ OathResult<QList<OathCredential>> OathDevice::fetchCredentials()
     return credentials;
 }
 
-void OathDevice::setSessionRateLimitMs(qint64 intervalMs)
+void OathDevice::setRateLimitMs(int intervalMs)
 {
-    if (m_session) {
-        m_session->setRateLimitMs(intervalMs);
+    if (m_card) {
+        m_card->setRateLimitMs(intervalMs);
     }
 }
 

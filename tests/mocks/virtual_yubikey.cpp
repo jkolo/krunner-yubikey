@@ -10,6 +10,7 @@
 #include <QRandomGenerator>
 #include <QtEndian>
 
+#include <algorithm>
 #include <utility>
 
 using namespace YubiKeyOath::Shared;
@@ -48,6 +49,15 @@ bool VirtualYubiKey::hasPassword(const QString &password) const
 {
     const QMutexLocker locker(&m_mutex);
     return m_passwordKey == passwordKey(password);
+}
+
+void VirtualYubiKey::resetOath(const QString &newId)
+{
+    const QMutexLocker locker(&m_mutex);
+    m_id = QByteArray::fromHex(newId.toLatin1());
+    m_accounts.clear();
+    m_passwordKey.clear();
+    m_selected = false;
 }
 
 void VirtualYubiKey::setManagementPages(const QList<QByteArray> &pages)
@@ -213,8 +223,13 @@ VirtualYubiKey::Answer VirtualYubiKey::put(const QByteArray &data)
         || account->secret.size() < 14 || account->secret.size() > blockSize) {
         return std::unexpected(WRONG_DATA);
     }
-    // A YubiKey does not ask before it overwrites an account
-    if (VirtualAccount *existing = find(account->name)) {
+    // A YubiKey does not ask before it overwrites an account. With firmware 4.0.1 to 4.3.4, the new name can also be
+    // just the beginning of the old one. This is what ykman takes care of; nobody has tried it with a real key.
+    const bool comparesBeginning = m_firmware > Version(4, 0, 0) && m_firmware < Version(4, 3, 5);
+    const auto existing = std::ranges::find_if(m_accounts, [&account, comparesBeginning](const VirtualAccount &other) {
+        return comparesBeginning ? other.name.startsWith(account->name) : other.name == account->name;
+    });
+    if (existing != m_accounts.end()) {
         *existing = *account;
     } else {
         m_accounts.append(*account);

@@ -16,9 +16,25 @@
 #include <QMetaObject>
 #include <QtConcurrent>
 
+#include <algorithm>
+
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
+
+namespace {
+
+/// Compares what a key has told earlier with what it tells now. This can be less, because the owner has disabled an
+/// application of the key, or because an answer got lost.
+bool knowsMore(const OathDatabase::DeviceRecord &record, const OathDevice &device)
+{
+    if ((record.serialNumber != 0) != (device.serialNumber() != 0)) {
+        return record.serialNumber != 0;
+    }
+    return !device.hasCompleteDetails() && record.deviceModel != 0;
+}
+
+} // namespace
 
 DeviceLifecycleService::DeviceLifecycleService(OathDeviceManager *deviceManager,
                                              OathDatabase *database,
@@ -87,8 +103,7 @@ DeviceInfo DeviceLifecycleService::deviceInfo(const QString &deviceId)
         if (!device) {
             info.requiresPassword = record->requiresPassword;
         }
-        // updateRecord() keeps what the key has told at a time when it could be read better
-        if (!device || (info.serialNumber == 0 && record->serialNumber != 0)) {
+        if (!device || knowsMore(*record, *device)) {
             info.serialNumber = record->serialNumber;
             info.firmwareVersion = record->firmwareVersion;
             info.model = DeviceModel(record->deviceModel);
@@ -220,7 +235,8 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
     device->setState(Shared::DeviceState::Connecting);
 
     if (!m_database->hasDevice(deviceId)) {
-        m_database->addDevice(deviceId, generateDefaultDeviceName(deviceId), device->requiresPassword());
+        const QString oldName = forgetOldId(*device);
+        m_database->addDevice(deviceId, oldName.isEmpty() ? generateDefaultDeviceName(deviceId) : oldName, device->requiresPassword());
     }
     onPasswordStateChanged(deviceId);  // by another program, while the key was not here
     updateRecord(*device);
@@ -251,7 +267,7 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
                 if (password.isEmpty()) {
                     qCDebug(OathDaemonLog) << "DeviceLifecycleService: No password in KWallet for device:" << deviceId;
                 } else {
-                    dev->setPassword(password);
+                    dev->suggestPassword(password);
                 }
                 dev->updateCredentialCacheAsync();
             }, Qt::QueuedConnection);
@@ -270,14 +286,37 @@ void DeviceLifecycleService::onPasswordStateChanged(const QString &deviceId)
     }
 }
 
+QString DeviceLifecycleService::forgetOldId(const OathDevice &device)
+{
+    const QList<OathDatabase::DeviceRecord> records = m_database->getAllDevices();
+    const auto old = std::ranges::find_if(records, [&device](const OathDatabase::DeviceRecord &record) {
+        return record.serialNumber != 0 && record.serialNumber == device.serialNumber()
+            && DeviceModel(record.deviceModel).brand() == device.deviceModel().brand();
+    });
+    if (old == records.end()) {
+        return {};
+    }
+    qCInfo(OathDaemonLog) << "Device" << old->deviceId << "was reset. Its ID is now" << device.deviceId();
+    if (old->requiresPassword) {
+        // In the background, because KWallet can ask the user to unlock the wallet
+        [[maybe_unused]] const auto future = QtConcurrent::run([storage = m_secretStorage, deviceId = old->deviceId] {
+            storage->removePassword(deviceId);
+        });
+    }
+    m_database->removeDevice(old->deviceId);
+    clearDeviceFromMemory(old->deviceId);
+    const bool isDefault = DeviceNameFormatter::isDefaultName(old->deviceName, old->deviceId, old->deviceModel, old->serialNumber);
+    return isDefault ? QString() : old->deviceName;
+}
+
 void DeviceLifecycleService::updateRecord(const OathDevice &device)
 {
     const QString deviceId = device.deviceId();
     const DeviceModel model = device.deviceModel();
     const quint32 serialNumber = device.serialNumber();
     const std::optional<OathDatabase::DeviceRecord> old = m_database->getDevice(deviceId);
-    if (old && old->serialNumber != 0 && serialNumber == 0) {
-        return;  // It could not be read this time, and without it the model is only a guess
+    if (old && knowsMore(*old, device)) {
+        return;
     }
     if (!old || !m_database->updateDeviceInfo(deviceId, device.firmwareVersion(), model.code(), serialNumber, device.formFactor())) {
         qCWarning(OathDaemonLog) << "DeviceLifecycleService: Failed to update device info in database for:" << deviceId;

@@ -14,13 +14,11 @@
 #include "shared/utils/version.h"
 
 #include <QByteArray>
-#include <QElapsedTimer>
 #include <QList>
 #include <QString>
 #include <QStringList>
 #include <QtClassHelperMacros>
 
-#include <atomic>
 #include <optional>
 
 namespace YubiKeyOath {
@@ -34,7 +32,7 @@ class CardConnection;
  *
  * Works as it is for a YubiKey. NitrokeyOathSession adapts it to a Nitrokey.
  *
- * Needs a CardTransaction, in which select() or unlock() come first. All methods wait for the key. NOT
+ * Needs a CardTransaction, in which select() and unlock() come first. All methods wait for the key. NOT
  * thread-safe: the caller must take care that only one thread at a time uses the session.
  */
 class YkOathSession
@@ -45,9 +43,10 @@ public:
     virtual ~YkOathSession() = default;
     Q_DISABLE_COPY_MOVE(YkOathSession)
 
-    /// Selects the OATH application. This locks a key that has a password.
+    /// Selects the OATH application, which locks a key that has a password
+    /// @return What the key tells about itself. Another ID means that it is another key.
     OathResult<OathProtocol::SelectResponse> select();
-    /// Selects the OATH application and unlocks the key if it has a password
+    /// Does nothing if the key has no password
     OathResult<void> unlock(const QString &password);
     /// @return Whether the key had a password when the application was selected
     [[nodiscard]] bool requiresPassword() const { return !m_selected.challenge.isEmpty(); }
@@ -66,9 +65,6 @@ public:
     /// Also asks other applications of the key, so the OATH application has to be selected again afterwards
     virtual OathResult<DeviceDetails> readDetails();
 
-    /// Some readers need a pause between two commands
-    void setRateLimitMs(qint64 intervalMs) { m_rateLimitMs = intervalMs; }
-
 protected:
     /// How the brands differ in the commands that both know
     struct Dialect {
@@ -86,6 +82,8 @@ protected:
     template<class T>
     static OathResult<T> understood(std::optional<T> parsed);
 
+    /// @return The ID of the key that has answered so
+    [[nodiscard]] virtual QString idOf(const OathProtocol::SelectResponse &answer) const { return answer.deviceId; }
     /// @return What the key has answered when the application was selected
     [[nodiscard]] const OathProtocol::SelectResponse &selected() const { return m_selected; }
 
@@ -95,8 +93,6 @@ private:
     CardConnection &m_card;
     const Dialect m_dialect;
     OathProtocol::SelectResponse m_selected;
-    QElapsedTimer m_sinceLastCommand;
-    std::atomic<qint64> m_rateLimitMs = 0;  ///< Another thread can change it.
 };
 
 template<class T>

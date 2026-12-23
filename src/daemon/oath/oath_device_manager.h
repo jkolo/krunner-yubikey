@@ -101,7 +101,7 @@ public:
      * @brief Sets the settings that devices need
      * @param config Settings (not owned, must outlive manager)
      *
-     * Used to configure session rate limiting for newly created devices.
+     * Used for the pause between two commands.
      * Must be called before startMonitoring() for settings to apply.
      */
     void setConfiguration(const Shared::OathSettings *config);
@@ -229,6 +229,8 @@ private:
     void connectToReader(const QString &readerName);
     void onConnected(const QString &readerName, OathResult<std::unique_ptr<OathDevice>> device);
     void addDevice(std::unique_ptr<OathDevice> newDevice);
+    /// @return see OathDevice::setRateLimitMs()
+    [[nodiscard]] int rateLimitMs() const;
     void disconnectDevice(const QString &deviceId);
 
     /// @return False if there is no such device

@@ -30,6 +30,13 @@ OathResult<QStringList> NitrokeyOathSession::storedNames()
     });
 }
 
+QString NitrokeyOathSession::idOf(const OathProtocol::SelectResponse &answer) const
+{
+    // The version is that of the OATH application, 4.8 to 4.10. On an NFC reader, another key can take its place.
+    const bool isOldNitrokey = answer.serialNumber == 0 && answer.version.major() == 4;
+    return isOldNitrokey ? QStringLiteral("4e6974726f6b6579") : answer.deviceId;  // "Nitrokey" in ASCII
+}
+
 OathResult<DeviceDetails> NitrokeyOathSession::readDetails()
 {
     return DeviceDetails{

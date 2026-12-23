@@ -33,7 +33,7 @@ enum class PcscOperationPriority {
  * - Thread pool size control (max 4 workers)
  * - Device-safe operation serialization
  *
- * NOTE: Rate limiting is handled at YkOathSession level (configurable via
+ * NOTE: Rate limiting is handled in CardConnection (configurable via
  * PcscRateLimitMs setting), not in this worker pool. This eliminates
  * redundant delays and centralizes rate limit configuration.
  *

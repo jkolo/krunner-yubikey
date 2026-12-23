@@ -8,9 +8,11 @@
 #include "../oath_error.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QString>
 #include <QtClassHelperMacros>
 
+#include <atomic>
 #include <memory>
 
 // PC/SC types
@@ -30,7 +32,8 @@ namespace Daemon {
  * It has a PC/SC context of its own: PC/SC locks a context during every call, and a call can last until
  * somebody touches the key.
  *
- * All calls can take long, because they wait for other applications. NOT thread-safe, except readerName().
+ * All calls can take long, because they wait for other applications. NOT thread-safe, except readerName()
+ * and setRateLimitMs().
  */
 class CardConnection
 {
@@ -54,6 +57,9 @@ public:
     /// @return The answer of the card, which ends with a status word
     [[nodiscard]] OathResult<QByteArray> transmit(const QByteArray &command);
 
+    /// Some readers need a pause between two commands
+    void setRateLimitMs(int intervalMs) { m_rateLimitMs = intervalMs; }
+
 private:
     CardConnection(SCARDCONTEXT context, SCARDHANDLE card, QString readerName);
 
@@ -65,6 +71,8 @@ private:
     const SCARDCONTEXT m_context;
     SCARDHANDLE m_card;
     const QString m_readerName;
+    QElapsedTimer m_sinceLastCommand;
+    std::atomic<int> m_rateLimitMs = 0;
 };
 
 } // namespace Daemon

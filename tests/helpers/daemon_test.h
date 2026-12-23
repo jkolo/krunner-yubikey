@@ -22,6 +22,7 @@
 #include "helpers/private_session.h"
 #include "mocks/virtual_yubikey.h"
 #include "oath_settings.h"
+#include "shared/types/device_state.h"
 
 namespace YubiKeyOath::Daemon {
 class OathDBusService;
@@ -50,6 +51,7 @@ protected:
     static inline const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
     static inline const QString NITROKEY_READER = QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00");
     static inline const QString DEVICE_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_") + KEY_ID;
+    static inline const QString NITROKEY_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/562721119");  ///< of a VirtualNitrokey
 
     static inline const QString DEVICE = QStringLiteral("pl.jkolo.yubikey.oath.Device");
     static inline const QString DEVICE_SESSION = QStringLiteral("pl.jkolo.yubikey.oath.DeviceSession");
@@ -85,7 +87,8 @@ protected:
     /// Sends the call from another connection, like a client of the daemon
     static QDBusPendingCall call(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments);
     /// @return Value of a property as clients see it
-    static QVariant property(const QString &interface, const QString &name);
+    static QVariant property(const QString &interface, const QString &name, const QString &path = DEVICE_PATH);
+    static YubiKeyOath::Shared::DeviceState state(const QString &path = DEVICE_PATH);
 
     std::shared_ptr<VirtualYubiKey> m_key;
     std::unique_ptr<FakeNotifications> m_notifications;

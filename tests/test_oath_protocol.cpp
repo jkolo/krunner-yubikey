@@ -463,6 +463,9 @@ void TestOathProtocol::testErrors_data()
         QTest::newRow(name) << command << statusWord << error;
     };
     row("no OATH application", select, 0x6A82, {Kind::NotSupported});
+    row("no applications at all", select, 0x6D00, {Kind::NotSupported});
+    row("no applications at all, as some cards tell it", select, 0x6999, {Kind::NotSupported});
+    row("no applications at all, as other cards tell it", select, 0x6B00, {Kind::NotSupported});
     row("wrong password", validate, 0x6A80, {Kind::WrongPassword});
     row("Nitrokey has no passwords", setCode, 0x6D00, {Kind::NotSupported});
     row("password was not understood", setCode, 0x6984, {Kind::Protocol, 0x6984});
@@ -484,6 +487,7 @@ void TestOathProtocol::testErrors_data()
     row("code: Nitrokey does not know SHA-512", calculate, 0x6A81, {Kind::NotSupported});
 
     row("memory failure", calculateAll, 0x6581, {Kind::Protocol, 0x6581});
+    row("not SELECT, but the same instruction", calculateAll, 0x6B00, {Kind::Protocol, 0x6B00});
     row("wrong data, but not ours", calculateAll, 0x6A80, {Kind::Protocol, 0x6A80});
 }
 

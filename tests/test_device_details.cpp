@@ -140,6 +140,7 @@ private Q_SLOTS:
         const OathResult<DeviceDetails> details = readDetails(key, Version(5, 4, 3));
 
         QCOMPARE(outcome(details), "success");
+        QCOMPARE(details->isComplete, true);
         QCOMPARE(details->firmwareVersion, Version(5, 4, 3));
         QCOMPARE(details->serialNumber, 0U);
         QCOMPARE(details->formFactor, quint8(0));
@@ -156,6 +157,40 @@ private Q_SLOTS:
         QCOMPARE(details->serialNumber, SERIAL_NUMBER);
         QCOMPARE(details->model.name(), "YubiKey 5C");
         QVERIFY(key.commands(READ_CONFIG).size() < 20);
+    }
+
+    void testLostAnswer_data()
+    {
+        QTest::addColumn<Version>("oathVersion");
+        QTest::addColumn<int>("lost");
+        QTest::addColumn<bool>("knowsModel");
+        QTest::newRow("5: Management") << Version(5, 4, 3) << 0 << false;
+        QTest::newRow("5: READ CONFIG") << Version(5, 4, 3) << 1 << false;
+        QTest::newRow("NEO: OTP") << Version(0, 2, 1) << 0 << true;
+        QTest::newRow("NEO: serial number") << Version(0, 2, 1) << 1 << true;
+    }
+
+    /// One bad exchange must not hide a key whose OATH application works
+    void testLostAnswer()
+    {
+        QFETCH(const Version, oathVersion);
+        QFETCH(int, lost);
+        QFETCH(const bool, knowsModel);
+        VirtualYubiKey key = makeKey(oathVersion);
+        key.setManagementPages({QByteArray::fromHex(SERIAL + "040103")});
+        key.setOtp(Version(3, 4, 0), SERIAL_NUMBER);
+        const auto send = [&](const CommandApdu &command) -> OathResult<ResponseApdu> {
+            if (lost-- == 0) {
+                return std::unexpected(OathError{.kind = OathError::Kind::Pcsc, .code = 0x80100016});  // not transacted
+            }
+            return *ResponseApdu::fromBytes(key.processApdu(command.toBytes()));
+        };
+
+        const OathResult<DeviceDetails> details = readYubiKeyDetails(send, oathVersion);
+
+        QCOMPARE(outcome(details), "success");
+        QCOMPARE(details->isComplete, false);
+        QCOMPARE(details->model.name(), knowsModel ? "YubiKey NEO" : "YubiKey 5 NFC");  // a guess without the form factor
     }
 
     void testKeyThatDisappears_data()

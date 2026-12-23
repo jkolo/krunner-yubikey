@@ -18,6 +18,7 @@ namespace Daemon {
  * - It has no passwords.
  * - It also waits for a touch to delete a credential, or to add one that needs a touch.
  * - It has no Management application, but tells its serial number when the OATH application is selected.
+ *   Before firmware 1.5, it did not do that either, and its salt was another one in every answer.
  *
  * NOT thread-safe, like YkOathSession.
  */
@@ -36,6 +37,10 @@ public:
     OathResult<QStringList> storedNames() override;
     /// The version is the one of the OATH application, because no command tells that of the firmware
     OathResult<DeviceDetails> readDetails() override;
+
+protected:
+    /// @return The same for all keys with firmware before 1.5, because nothing in their answers tells them apart
+    [[nodiscard]] QString idOf(const OathProtocol::SelectResponse &answer) const override;
 };
 
 } // namespace Daemon

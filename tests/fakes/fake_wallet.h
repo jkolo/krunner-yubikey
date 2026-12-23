@@ -38,6 +38,7 @@ public:
         m_locked = true;
         ++validHandle;
     }
+    void unlock() { m_locked = false; }
 
     [[nodiscard]] QString password(const QString &entry) const
     {

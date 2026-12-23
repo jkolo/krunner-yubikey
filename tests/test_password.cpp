@@ -218,13 +218,57 @@ private Q_SLOTS:
         QTRY_COMPARE(QApplication::clipboard()->text(), FIRST_CODE);
     }
 
+    void testKeepsPasswordEnteredMeanwhile_data()
+    {
+        QTest::addColumn<QString>("inWallet");
+        QTest::addColumn<QString>("interface");
+        QTest::addColumn<QString>("method");
+        QTest::addColumn<QVariantList>("arguments");
+        QTest::addColumn<quint8>("lastCommand");
+        QTest::addColumn<QString>("password");
+        QTest::newRow("saved") << "outdated" << DEVICE_SESSION << "SavePassword" << QVariantList{PASSWORD}
+                               << quint8{0xA3} << PASSWORD;
+        QTest::newRow("changed") << PASSWORD << DEVICE << "ChangePassword" << QVariantList{PASSWORD, "new"}
+                                 << quint8{0x03} << "new";
+    }
+
+    /// KWallet can wait long for its own password. What the user enters for the key in the meantime is newer.
+    void testKeepsPasswordEnteredMeanwhile()
+    {
+        QFETCH(const QString, interface);
+        QFETCH(const QString, method);
+        QFETCH(const QVariantList, arguments);
+        QFETCH(const quint8, lastCommand);
+        QFETCH(const QString, password);
+        m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        m_key->setPassword(PASSWORD);
+        m_key->addAccount(ACCOUNT);
+        QFETCH(const QString, inWallet);
+        m_wallet->setPassword(WALLET_ENTRY, inWallet);
+        m_wallet->lock();
+        plugInKey();
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
+        QTRY_COMPARE(state(), DeviceState::Authenticating);
+
+        const QDBusPendingCall reply = call(DEVICE_PATH, interface, method, arguments);
+        QTRY_VERIFY(!m_key->commands(lastCommand).isEmpty());
+        m_wallet->unlock();
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(errorOf(reply), QString());
+        QTRY_VERIFY(hasObject(ACCOUNT_NAME));
+        QCOMPARE(hasValidPassword(), true);
+        QCOMPARE(m_wallet->password(WALLET_ENTRY), password);
+        copyCode();
+        QTRY_COMPARE(QApplication::clipboard()->text(), FIRST_CODE);
+    }
+
     void testSaysThatNitrokeyHasNoPasswords()
     {
         VirtualPcsc::plugIn(NITROKEY_READER, std::make_shared<VirtualNitrokey>(KEY_ID));
-        const QString path = QStringLiteral("/pl/jkolo/yubikey/oath/devices/%1").arg(0x218A715F);
-        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(NITROKEY_PATH));
 
-        const QDBusPendingCall reply = call(path, DEVICE, "ChangePassword", {"", PASSWORD});
+        const QDBusPendingCall reply = call(NITROKEY_PATH, DEVICE, "ChangePassword", {"", PASSWORD});
 
         QTRY_VERIFY(reply.isFinished());
         QCOMPARE(errorOf(reply), QStringLiteral("NotSupported"));
@@ -331,8 +375,6 @@ private:
 
     static bool requiresPassword() { return property(DEVICE, "RequiresPassword").toBool(); }
     static bool hasValidPassword() { return property(DEVICE_SESSION, "HasValidPassword").toBool(); }
-    static DeviceState state() { return static_cast<DeviceState>(property(DEVICE_SESSION, "State").toInt()); }
-
     /// @return The last part of the name of the error, and nothing if the call has succeeded
     static QString errorOf(const QDBusPendingCall &reply)
     {

@@ -18,13 +18,15 @@
  *   saved passwords. Such an entry can be added with a type that is not in OathType.
  * - It waits for a touch before it deletes an account or adds one that needs a touch.
  * - An answer that is longer than the command allows has to be fetched with GET RESPONSE.
+ * - It does not store its salt, so every SELECT gets another one. Only the serial number tells which key it is, and
+ *   there is none before firmware 1.5 (version 4.11.0).
  */
 class VirtualNitrokey : public VirtualOathDevice
 {
 public:
-    /// @param id Eight bytes in hex that SELECT tells. The daemon uses the serial number instead.
+    /// @param salt Eight bytes in hex for the first SELECT
     /// @param application Version of the application, which is 4.x.y in SELECT for 0.x.y
-    explicit VirtualNitrokey(const QString &id,
+    explicit VirtualNitrokey(const QString &salt,
                              const YubiKeyOath::Shared::Version &application = YubiKeyOath::Shared::Version(4, 13, 0),
                              quint32 serialNumber = 0x218A715F);
 
@@ -33,13 +35,13 @@ protected:
 
 private:
     Answer answerTo(const Command &command, Locker &locker);
-    Answer select() const;
+    Answer select();
     Answer put(const QByteArray &data, Locker &locker);
     Answer remove(const QByteArray &data, Locker &locker);
     Answer list(const QByteArray &data) const;
     Answer calculateOne(const QByteArray &data, Locker &locker);
 
-    const QByteArray m_id;
+    QByteArray m_salt;
     const YubiKeyOath::Shared::Version m_application;
     const quint32 m_serialNumber;
 };

@@ -7,6 +7,7 @@
 #include "../logging_categories.h"
 
 #include <QScopeGuard>
+#include <QThread>
 
 #include <utility>
 
@@ -50,7 +51,9 @@ OathError toOathError(LONG error)
     case SCARD_E_UNKNOWN_READER:
     case SCARD_E_NO_SERVICE:
     case SCARD_E_SERVICE_STOPPED:
+    case SCARD_F_COMM_ERROR:      // the service has stopped during the call
     case SCARD_E_INVALID_HANDLE:  // from before the service was restarted
+    case SCARD_E_INVALID_VALUE:   // the reader of a USB key has disappeared together with the key
         return {.kind = OathError::Kind::CardGone};
     case SCARD_E_SHARING_VIOLATION:
         return {.kind = OathError::Kind::CardBusy};
@@ -146,12 +149,17 @@ void CardConnection::endTransaction()
 
 OathResult<QByteArray> CardConnection::transmit(const QByteArray &command)
 {
+    if (const qint64 pause = m_sinceLastCommand.isValid() ? m_rateLimitMs - m_sinceLastCommand.elapsed() : 0; pause > 0) {
+        QThread::msleep(pause);
+    }
+
     const SCARD_IO_REQUEST protocol{.dwProtocol = SCARD_PROTOCOL_T1, .cbPciLength = sizeof(SCARD_IO_REQUEST)};
     QByteArray answer(MAX_ANSWER, Qt::Uninitialized);
     auto length = static_cast<DWORD>(answer.size());
     const LONG error = SCardTransmit(m_card, &protocol,
                                      reinterpret_cast<const BYTE *>(command.constData()), static_cast<DWORD>(command.size()),
                                      nullptr, reinterpret_cast<BYTE *>(answer.data()), &length);
+    m_sinceLastCommand.start();
     if (error != SCARD_S_SUCCESS) {
         return std::unexpected(toOathError(error));
     }

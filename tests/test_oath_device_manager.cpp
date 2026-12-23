@@ -9,6 +9,7 @@
 #include <QSignalSpy>
 #include <QTest>
 #include <QThreadPool>
+#include <QtConcurrent>
 
 #include <atomic>
 #include <functional>
@@ -22,6 +23,8 @@
 #include "daemon/services/credential_service.h"
 #include "daemon/services/password_service.h"
 #include "shared/config/live_settings.h"
+#include "helpers/log_capture.h"
+#include "helpers/outcome.h"
 #include "mocks/mock_oath_database.h"
 #include "mocks/mock_secret_storage.h"
 #include "mocks/virtual_nitrokey.h"
@@ -164,6 +167,57 @@ private Q_SLOTS:
         QCOMPARE(device->deviceModel().brand(), DeviceBrand::Nitrokey);
     }
 
+    void testDoesNotComplainAboutOtherCards()
+    {
+        const LogCapture log;
+        VirtualPcsc::plugIn(OTHER_READER, std::make_shared<OtherCard>());
+
+        m_manager->startMonitoring();
+
+        QTRY_VERIFY(!log.messagesWith("No key in").isEmpty());
+        QCOMPARE(log.warnings(), QStringList());
+    }
+
+    void testPausesBetweenCommands_data()
+    {
+        QTest::addColumn<int>("pause");
+        QTest::newRow("full speed") << 0;
+        QTest::newRow("with pauses") << 30;
+    }
+
+    /// For readers that make mistakes otherwise. The first commands of a key are as important as the later ones.
+    void testPausesBetweenCommands()
+    {
+        QFETCH(const int, pause);
+        OathSettings settings;
+        settings.setPcscRateLimitMs(pause);
+        m_manager->setConfiguration(&settings);
+        QMutex mutex;
+        QList<qint64> times;
+        QElapsedTimer timer;
+        timer.start();
+        VirtualPcsc::setCommandHook([&] {
+            const QMutexLocker locker(&mutex);
+            times.append(timer.elapsed());
+        });
+        // Recognized as a Nitrokey only by its answers, for which it gets another kind of session
+        VirtualPcsc::plugIn(QStringLiteral("Some NFC reader 00 00"), std::make_shared<VirtualNitrokey>(KEY_ID));
+
+        m_manager->startMonitoring();
+        QTRY_COMPARE(m_connected->count(), 1);
+        m_manager->getDevice(m_connected->first().first().toString())->updateCredentialCacheAsync();
+        finishWork();
+
+        const QMutexLocker locker(&mutex);
+        QCOMPARE_GE(times.size(), 4);
+        for (qsizetype i = 1; i < times.size(); ++i) {
+            QCOMPARE_GE(times.at(i) - times.at(i - 1), pause);
+        }
+        if (pause == 0) {
+            QCOMPARE_LT(times.last() - times.first(), 30 * times.size());
+        }
+    }
+
     void testConnectsEachKeyOnce()
     {
         HeldCommand connecting;
@@ -259,6 +313,74 @@ private Q_SLOTS:
 
         QTRY_COMPARE(m_connected->count(), 2);
         QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
+    }
+
+    /// If another program resets the new card at once, the old connection does not tell any more that its card is gone
+    void testNoticesReplacementDuringRequest()
+    {
+        VirtualPcsc::placeCard(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_COMPARE(m_connected->count(), 1);
+        const DeviceLease lease = m_manager->acquireDevice(KEY_ID);
+
+        VirtualPcsc::placeCard(READER, makeKey(OTHER_KEY_ID));
+        VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::Warm);
+        const QFuture<QString> request = QtConcurrent::run([&lease] { return outcome(lease->fetchCredentials()); });
+
+        QCOMPARE(request.result(), "CardGone");
+        QTRY_COMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
+        finishWork();
+        QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
+    }
+
+    /// After "ykman oath reset". PC/SC only tells that somebody has reset the card, as after every use of ykman.
+    void testNoticesNewIdOfKey()
+    {
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        m_key = key;
+        connectKey();
+        key->resetOath(OTHER_KEY_ID);
+        VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::PowerCut);
+
+        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+
+        QTRY_COMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
+        finishWork();
+        QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
+        QCOMPARE(m_disconnected->count(), 1);
+    }
+
+    void testKnowsOldNitrokeyAgain_data()
+    {
+        QTest::addColumn<QString>("reader");
+        QTest::newRow("in a USB port") << QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00");
+        QTest::newRow("on an NFC reader") << QStringLiteral("Some NFC reader 00 00");
+    }
+
+    /// Before firmware 1.5, a Nitrokey has no ID: it makes up another one every time that somebody asks
+    void testKnowsOldNitrokeyAgain()
+    {
+        QFETCH(const QString, reader);
+        m_key = std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 10, 0));
+        m_key->addAccount({.name = NAME.toUtf8()});
+        VirtualPcsc::plugIn(reader, m_key);
+        m_manager->startMonitoring();
+        QTRY_COMPARE(m_connected->count(), 1);
+        const QString deviceId = m_connected->first().first().toString();
+
+        for (int i = 0; i < 2; ++i) {
+            m_manager->getDevice(deviceId)->updateCredentialCacheAsync();
+            finishWork();
+            QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(deviceId));
+        }
+        QCOMPARE(m_manager->getDevice(deviceId)->credentials().size(), 1);
+        QCOMPARE(m_disconnected->count(), 0);
+
+        VirtualPcsc::unplug(reader);
+        QTRY_COMPARE(m_disconnected->count(), 1);
+        VirtualPcsc::plugIn(reader, m_key);
+        QTRY_COMPARE(m_connected->count(), 2);
+        QCOMPARE(m_connected->last().first().toString(), deviceId);
     }
 
     void testWaitsForKeyThatStartsUp()

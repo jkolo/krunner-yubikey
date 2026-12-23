@@ -29,6 +29,7 @@ public:
         qInstallMessageHandler(m_previousHandler);
         const QMutexLocker locker(&s_mutex);
         s_messages.clear();
+        s_warnings.clear();
     }
     Q_DISABLE_COPY_MOVE(LogCapture)
 
@@ -38,17 +39,28 @@ public:
         return s_messages;
     }
 
+    /// @return The messages that ask for attention
+    [[nodiscard]] static QStringList warnings()
+    {
+        const QMutexLocker locker(&s_mutex);
+        return s_warnings;
+    }
+
     [[nodiscard]] static QStringList messagesWith(const QString &text) { return messages().filter(text); }
     [[nodiscard]] static QStringList messagesWith(const QRegularExpression &pattern) { return messages().filter(pattern); }
 
 private:
-    static void collect(QtMsgType, const QMessageLogContext &, const QString &message)
+    static void collect(QtMsgType type, const QMessageLogContext &, const QString &message)
     {
         const QMutexLocker locker(&s_mutex);
         s_messages.append(message);
+        if (type != QtDebugMsg && type != QtInfoMsg) {
+            s_warnings.append(message);
+        }
     }
 
     static inline QMutex s_mutex;
     static inline QStringList s_messages;
+    static inline QStringList s_warnings;
     const QtMessageHandler m_previousHandler;
 };

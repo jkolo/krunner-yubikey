@@ -143,6 +143,16 @@ private:
     void clearDeviceFromMemory(const QString &deviceId);
 
     /**
+     * @brief Forgets the ID that a key had before its OATH application was reset
+     *
+     * A reset gives the key a new ID, and deletes its accounts and its password.
+     *
+     * @param device A key whose ID is new
+     * @return The name that the user has given to the key, or nothing if there is none
+     */
+    QString forgetOldId(const OathDevice &device);
+
+    /**
      * @brief Stores what a connected key tells about itself, and gives it a better name if the user has not chosen one
      */
     void updateRecord(const OathDevice &device);

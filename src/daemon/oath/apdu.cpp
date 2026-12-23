@@ -17,7 +17,7 @@ CommandApdu CommandApdu::select(const QByteArray &application)
 
 QByteArray CommandApdu::toBytes() const
 {
-    Q_ASSERT(data.size() <= 0xFF);
+    Q_ASSERT(data.size() <= MAX_DATA);
     QByteArray bytes(1, '\0');  // class of commands without secure messaging
     bytes += static_cast<char>(instruction);
     bytes += static_cast<char>(p1);

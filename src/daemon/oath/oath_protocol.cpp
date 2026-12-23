@@ -376,6 +376,12 @@ OathError errorOf(const CommandApdu &command, quint16 statusWord)
         return {.kind = usesCredential ? OathError::Kind::NoSuchCredential : OathError::Kind::NotSupported};
     case 0x6A84:
         return {.kind = OathError::Kind::KeyFull};
+    case 0x6999:  // Some cards refuse to select an application that they do not have with one of these
+    case 0x6B00:
+        if (command.isSelect()) {
+            return {.kind = OathError::Kind::NotSupported};
+        }
+        break;
     case 0x6A81:  // from a Nitrokey for SHA-512
     case 0x6D00:
     case 0x6E00:

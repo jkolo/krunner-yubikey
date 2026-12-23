@@ -486,7 +486,7 @@ private Q_SLOTS:
         QTest::addColumn<QString>("path");
         QTest::newRow("YubiKey") << READER << std::shared_ptr<VirtualOathDevice>(std::make_shared<VirtualYubiKey>(KEY_ID)) << DEVICE_PATH;
         QTest::newRow("Nitrokey") << NITROKEY_READER << std::shared_ptr<VirtualOathDevice>(std::make_shared<VirtualNitrokey>(KEY_ID))
-                                  << QStringLiteral("/pl/jkolo/yubikey/oath/devices/%1").arg(0x218A715F);
+                                  << NITROKEY_PATH;
     }
 
     void testTellsThatKeyWasNotTouched()

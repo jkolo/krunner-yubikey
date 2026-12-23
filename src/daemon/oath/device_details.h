@@ -21,6 +21,7 @@ struct DeviceDetails {
     Shared::Version firmwareVersion;
     quint32 serialNumber = 0;  ///< 0 if the key does not tell it
     quint8 formFactor = 0;     ///< see formFactorToString(), 0 if the key does not tell it
+    bool isComplete = true;    ///< False if an answer of the key got lost, so that some of this is only a guess
 };
 
 using CommandSender = std::function<OathResult<ResponseApdu>(const CommandApdu &command)>;
@@ -31,7 +32,7 @@ using CommandSender = std::function<OathResult<ResponseApdu>(const CommandApdu &
  * The owner can have disabled each of them. The answer then contains what is known nevertheless.
  *
  * @param oathVersion What the OATH application tells. It is the version of the firmware, except for a YubiKey NEO.
- * @return An error only if the key cannot be asked at all
+ * @return CardGone if the key is gone. No other error matters, because the OATH application may work nevertheless.
  */
 OathResult<DeviceDetails> readYubiKeyDetails(const CommandSender &send, const Shared::Version &oathVersion);
 

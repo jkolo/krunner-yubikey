@@ -163,10 +163,15 @@ QDBusPendingCall DaemonTest::call(const QString &path, const QString &interface,
     return QDBusConnection("client").asyncCall(message(path, interface, method, arguments));
 }
 
-QVariant DaemonTest::property(const QString &interface, const QString &name)
+QVariant DaemonTest::property(const QString &interface, const QString &name, const QString &path)
 {
-    const QDBusPendingReply<QDBusVariant> value = call(DEVICE_PATH, PROPERTIES, "Get", {interface, name});
+    const QDBusPendingReply<QDBusVariant> value = call(path, PROPERTIES, "Get", {interface, name});
     return QTest::qWaitFor([&value] { return value.isFinished(); }) ? value.value().variant() : QVariant();
+}
+
+DeviceState DaemonTest::state(const QString &path)
+{
+    return static_cast<DeviceState>(property(DEVICE_SESSION, "State", path).toUInt());
 }
 
 HeldAnswers::HeldAnswers(const QByteArray &command)

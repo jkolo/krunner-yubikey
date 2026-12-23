@@ -103,4 +103,13 @@ cmake --build build-asan -j$JOBS
 ctest --test-dir build-asan --output-on-failure -j4
 ```
 
-Coverage: see [COVERAGE.md](COVERAGE.md).
+## Coverage
+
+Which lines of `src/` the tests run (needs `gcovr`):
+
+```bash
+cmake --preset clang-debug -B build-coverage -DENABLE_COVERAGE=ON
+cmake --build build-coverage -j$JOBS
+ctest --test-dir build-coverage --output-on-failure -j4
+scripts/generate-coverage.sh build-coverage    # prints a summary, details in coverage-report/index.html
+```

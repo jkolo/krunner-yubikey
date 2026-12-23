@@ -1,0 +1,8 @@
+# Only what the build needs gets into the image
+*
+!CMakeLists.txt
+!CMakePresets.json
+!icons/hicolor
+!po
+!src
+!tests

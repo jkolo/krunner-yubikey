@@ -11,11 +11,11 @@ This directory contains Kubernetes manifests for running builds and tests in a c
 | File | Purpose | Resources |
 |------|---------|-----------|
 | `namespace.yaml` | Isolated namespace for CI/CD | 1 Namespace |
-| `configmap.yaml` | Build/test configuration | 3 ConfigMaps |
+| `configmap.yaml` | Build/test configuration | 2 ConfigMaps |
 | `secret.yaml.example` | Template for credentials | 3 Secrets (template) |
 | `pvc.yaml` | Persistent storage for build cache | 2 PVCs (7Gi total) |
 | `build-job.yaml` | Kubernetes Job for building project | 1 Job |
-| `test-job.yaml` | Kubernetes Job for running tests | 1 Job (3 containers) |
+| `test-job.yaml` | Kubernetes Job for running tests | 1 Job |
 
 ## Quick Start
 
@@ -116,8 +116,8 @@ POD=$(kubectl get pods -n krunner-yubikey-ci -l app.kubernetes.io/component=test
 # View test logs
 kubectl logs -n krunner-yubikey-ci $POD -c test-runner
 
-# Copy coverage report
-kubectl cp krunner-yubikey-ci/$POD:/artifacts/coverage-report ./coverage-report -c test-runner
+# Copy test results (JUnit XML)
+kubectl cp krunner-yubikey-ci/$POD:/artifacts/ ./k8s-test-results -c test-runner
 ```
 
 **7. Cleanup:**
@@ -149,14 +149,7 @@ Creates isolated namespace `krunner-yubikey-ci` with labels:
 - `CCACHE_MAXSIZE=2G`
 
 **test-config:**
-- `QT_QPA_PLATFORM=offscreen` - Headless Qt
-- `DISPLAY=:99` - Xvfb display
-- `DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-session`
 - `CTEST_PARALLEL_LEVEL=4` - Parallel test execution
-
-**dbus-config:**
-- D-Bus session configuration file
-- Mounted at `/etc/dbus-1/session.conf`
 
 ### Secrets
 
@@ -216,7 +209,7 @@ kubectl create secret generic aur-ssh-key \
 **test-artifacts-pvc:**
 - Size: 2Gi
 - Access: ReadWriteOnce
-- Purpose: Coverage reports, JUnit XML
+- Purpose: JUnit XML
 - Persists test results across job runs
 
 **Storage class:**
@@ -263,59 +256,20 @@ kubectl create secret generic aur-ssh-key \
 
 **File:** `test-job.yaml`
 
-**Architecture:**
-```
-┌────────────────────────────────────────────┐
-│  InitContainer: copy-build-artifacts       │
-│  Wait for build completion                 │
-└────────────────────────────────────────────┘
-           │
-           ▼
-┌────────────────────────────────────────────┐
-│  Pod with 3 containers (shared namespace)  │
-│                                            │
-│  ┌──────────────────────────────────────┐ │
-│  │  Sidecar: dbus-daemon                │ │
-│  │  Runs D-Bus session bus              │ │
-│  │  Socket: /tmp/dbus-session           │ │
-│  └──────────────────────────────────────┘ │
-│                                            │
-│  ┌──────────────────────────────────────┐ │
-│  │  Sidecar: xvfb                       │ │
-│  │  Virtual X11 server                  │ │
-│  │  Display: :99                        │ │
-│  └──────────────────────────────────────┘ │
-│                                            │
-│  ┌──────────────────────────────────────┐ │
-│  │  Main: test-runner                   │ │
-│  │  - Wait for sidecars ready           │ │
-│  │  - Run CTest with parallel=4         │ │
-│  │  - Generate coverage report          │ │
-│  │  - Copy artifacts to PVC             │ │
-│  └──────────────────────────────────────┘ │
-│                                            │
-└────────────────────────────────────────────┘
+Runs CTest in the image `test-latest`, which contains the program with its tests, and stores the results. Nothing else puts this
+image into the registry, so build and push it first:
+
+```bash
+scripts/build-container.sh test
+podman push registry.kolosowscy.pl/krunner-yubikey-oath:test-latest
 ```
 
-**Main container resources:**
+**Resources:**
 - Request: 2 CPUs, 4Gi RAM
 - Limit: 4 CPUs, 8Gi RAM
 
-**Sidecar resources (each):**
-- Request: 100m CPU, 128Mi RAM
-- Limit: 200-500m CPU, 256-512Mi RAM
-
 **Volumes:**
-- `workspace` (emptyDir) - Source code
-- `build-cache` (PVC) - Build artifacts
-- `test-artifacts` (PVC) - Coverage reports, JUnit XML
-- `dbus-socket` (emptyDir) - D-Bus session socket
-- `dbus-config` (ConfigMap) - D-Bus configuration
-- `x11-socket` (emptyDir) - X11 socket
-
-**Process namespace sharing:**
-- `shareProcessNamespace: true`
-- Allows sidecars to coordinate lifecycle
+- `test-artifacts` (PVC) - JUnit XML
 
 **Timeout:** 10 minutes (via `kubectl wait`)
 
@@ -355,30 +309,7 @@ cd /workspace/build-clang-release
 ctest --output-on-failure --verbose
 ```
 
-### Viewing Sidecar Logs
-
-**D-Bus daemon:**
-```bash
-POD=$(kubectl get pods -n krunner-yubikey-ci -l app.kubernetes.io/component=test -o jsonpath='{.items[0].metadata.name}')
-kubectl logs $POD -n krunner-yubikey-ci -c dbus-daemon
-```
-
-**Xvfb:**
-```bash
-kubectl logs $POD -n krunner-yubikey-ci -c xvfb
-```
-
 ### Extracting Artifacts
-
-**Coverage report:**
-```bash
-POD=$(kubectl get pods -n krunner-yubikey-ci -l app.kubernetes.io/component=test --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}')
-
-kubectl cp krunner-yubikey-ci/$POD:/artifacts/coverage-report ./coverage-report -c test-runner
-
-# View locally
-xdg-open coverage-report/index.html
-```
 
 **Test results (JUnit XML):**
 ```bash
@@ -406,7 +337,7 @@ test:k8s:
     - kubectl delete namespace krunner-yubikey-ci
 ```
 
-**Note:** Current pipeline uses Docker executor with podman. Kubernetes executor is optional.
+**Note:** The [pipeline](../docs/CI_CD.md) does not use these manifests.
 
 ## Customization
 
@@ -469,24 +400,6 @@ kubectl get secret registry-credentials -n krunner-yubikey-ci -o yaml
 
 # Test login manually
 podman login registry.kolosowscy.pl
-```
-
-**Issue: D-Bus socket not found**
-```bash
-# Check dbus-daemon sidecar is running
-kubectl logs $POD -n krunner-yubikey-ci -c dbus-daemon
-
-# Verify socket exists
-kubectl exec $POD -n krunner-yubikey-ci -c test-runner -- ls -la /tmp/dbus-session
-```
-
-**Issue: Xvfb connection refused**
-```bash
-# Check Xvfb sidecar logs
-kubectl logs $POD -n krunner-yubikey-ci -c xvfb
-
-# Verify display variable
-kubectl exec $POD -n krunner-yubikey-ci -c test-runner -- env | grep DISPLAY
 ```
 
 **Issue: Tests timeout**

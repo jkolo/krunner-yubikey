@@ -23,27 +23,14 @@ krunner --replace  # restart (NEVER killall)
 
 > Naming note: classes/files use the `Oath*` prefix (post-v2.0.0 rename). The `YubiKey*` prefix survives only in: installed `.so`/binary names, the D-Bus service `pl.jkolo.yubikey.oath.*`, config file `yubikey-oathrc`, `YubiKeyIconResolver`, `YubiKeyOathDevice` (brand subclass), and `yubikey_model.h` types.
 
-## Containerized Testing (Recommended)
+## Containerized Testing
 
 ```bash
-./scripts/build-container.sh test  # builds builder + test stages
+scripts/run-tests-podman.sh                   # builds the image "test" on a clean Arch Linux and runs all tests in it
+scripts/run-tests-podman.sh -R test_settings  # the arguments are for ctest
 ```
 
-Image tag produced: `registry.kolosowscy.pl/krunner-yubikey-oath:test-latest`.
-
-**Run all / single test:**
-```bash
-podman run --rm registry.kolosowscy.pl/krunner-yubikey-oath:test-latest sh -c "
-Xvfb :99 -screen 0 1024x768x24 &
-sleep 1
-dbus-daemon --session --address=unix:path=/tmp/dbus-test-socket --fork
-export DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-test-socket
-ctest --test-dir build-clang-release --output-on-failure        # all
-# ctest --test-dir build-clang-release -R test_result --output-on-failure  # single
-"
-```
-
-**Alternative (podman-compose):** `./scripts/run-tests-podman.sh [all|unit|e2e|<filter>]`
+Shows whether the dependencies are complete. For everything else the tests are just as good outside, because they are isolated (see Testing). The pipeline uses the stage `builder` of the same `Containerfile`: `docs/CONTAINERS.md`, `docs/CI_CD.md`.
 
 ## Repository & Release
 
@@ -51,11 +38,11 @@ ctest --test-dir build-clang-release --output-on-failure        # all
 - **Public mirror:** GitHub `github.com/jkolo/yubikey-oath-krunner` (auto-mirrored from GitLab; releases feed the AUR package `krunner-yubikey-oath`)
 - **Tags:** `v{MAJOR}.{MINOR}.{PATCH}`
 
-**Release steps:** bump version in `CMakeLists.txt`, `yubikeyrunner.json`, `plasma-runner-yubikey.desktop`, `README.md` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
+**Release steps:** bump version in `CMakeLists.txt`, `yubikeyrunner.json`, `README.md` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
 
 ## Architecture
 
-**Source layout:** `src/shared/` (types, dbus proxies, ui, utils, formatting, config, resources), `src/daemon/` (services, oath, storage, pcsc, dbus objects, actions, workflows, notification, input, clipboard, infrastructure), `src/krunner/` (plugin), `src/config/` (KCM), `po/` (translations).
+**Source layout:** `src/shared/` (types, dbus proxies, ui, utils, formatting, config), `src/daemon/` (services, oath, storage, pcsc, dbus objects, actions, workflows, notification, input, clipboard, infrastructure), `src/krunner/` (plugin), `src/config/` (KCM), `po/` (translations), `icons/`.
 
 **Libraries** (all static): `yubikey_oath_shared` (what all parts have in common) ← `yubikey_dbus_client` (proxies, for the plugin and the KCM) and `yubikey_oath_core` (the whole daemon except `main.cpp`, for the daemon and the tests). `yubikey_oath_core` leaves the PC/SC functions undefined: the daemon links `libpcsclite`, the tests bring their own.
 
@@ -291,11 +278,9 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 
 > `CMakeLists.txt` sets these minimum versions (`QT_MIN_VERSION`, `KF_MIN_VERSION`). What was deprecated up to them is not declared, so code that uses it does not compile.
 
-**Build-time only:** ImageMagick 7 (`magick`, icon generation), optipng (optional optimization).
-
 ## Icon System
 
-Icons follow the freedesktop.org hicolor theme. `scripts/generate-icon-sizes.sh` converts source 1000px PNGs (`src/shared/resources/models/`, 12 models) into 7 sizes (16/22/32/48/64/128/256) via the CMake `generate-icons` target; installed to `/usr/share/icons/hicolor/{SIZE}x{SIZE}/devices/`. No Qt resources — everything loads via `QIcon::fromTheme()`.
+`icons/hicolor/` is installed as it is, into the theme hicolor. No Qt resources — everything loads via `QIcon::fromTheme()`. `scripts/generate-icon-sizes.sh` (needs ImageMagick 7) makes the 7 sizes from the pictures in `icons/source/` (1000 px, 12 models): run it after a change there and commit both.
 
 - **Naming:** `{brand}-{series}[{usb}][-{variant}][-nfc]` (no extension), e.g. `yubikey-5c-nfc`, `nitrokey-3c`; generic fallback `yubikey-oath`.
 - **API:** `YubiKeyIconResolver::getIconName(deviceModel)` returns the theme name (FIPS shares the non-FIPS icon).
@@ -305,6 +290,6 @@ Icons follow the freedesktop.org hicolor theme. `scripts/generate-icon-sizes.sh`
 
 - **C++26** (`CMAKE_CXX_STANDARD 26`), modern Qt6/KF6, SOLID.
 - **`QStringLiteral()` mandatory** — `QT_NO_CAST_FROM_ASCII` is enabled via `KDECompilerSettings` (`include(KDECompilerSettings)`), so bare ASCII→QString casts won't compile.
-- **clang-tidy must pass with zero errors** (config in `.clang-tidy`): `bugprone-branch-clone` → use fallthrough for identical branches; `misc-const-correctness` → `const` if never modified.
+- **clang-tidy must pass with zero errors** for `src/`: `cmake --preset clang-tidy && cmake --build --preset clang-tidy -j$(nproc)`; the pipeline checks it, too. `.clang-tidy` says why a check is switched off. No `NOLINT` without a reason next to it.
 - **`[[nodiscard]]`** required on `Result<T>` methods and critical getters.
 - **CMake only**, absolute paths (no raw make/ninja invocation). `Result<T>` error handling, smart pointers.

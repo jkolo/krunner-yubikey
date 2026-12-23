@@ -19,7 +19,7 @@ spec:
   storageClassName: standard
 
 ---
-# Persistent Volume Claim for test artifacts (coverage reports, JUnit XML)
+# Persistent Volume Claim for test results (JUnit XML)
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

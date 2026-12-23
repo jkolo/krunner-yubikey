@@ -95,17 +95,12 @@ run_tests() {
     if [ -n "$POD_NAME" ]; then
         echo "→ Pod: $POD_NAME"
 
-        # Copy coverage report
-        echo "→ Copying coverage report..."
-        kubectl cp $NAMESPACE/$POD_NAME:/artifacts/coverage-report ./coverage-report -c test-runner || echo "  (no coverage report found)"
-
         # Copy test results XML
         echo "→ Copying test results..."
         kubectl cp $NAMESPACE/$POD_NAME:/artifacts/ ./k8s-test-results -c test-runner || echo "  (no test results found)"
 
         echo ""
         echo -e "${GREEN}✓ Artifacts extracted${NC}"
-        echo "  Coverage report: ./coverage-report/index.html"
         echo "  Test results: ./k8s-test-results/"
     fi
 }
@@ -131,16 +126,7 @@ show_logs() {
     if [ "$job_name" == "build-job" ]; then
         kubectl logs -n $NAMESPACE $POD_NAME -c builder
     elif [ "$job_name" == "test-job" ]; then
-        echo -e "${BLUE}=== Test Runner Logs ===${NC}"
         kubectl logs -n $NAMESPACE $POD_NAME -c test-runner
-
-        echo ""
-        echo -e "${BLUE}=== D-Bus Daemon Logs ===${NC}"
-        kubectl logs -n $NAMESPACE $POD_NAME -c dbus-daemon || true
-
-        echo ""
-        echo -e "${BLUE}=== Xvfb Logs ===${NC}"
-        kubectl logs -n $NAMESPACE $POD_NAME -c xvfb || true
     fi
 }
 

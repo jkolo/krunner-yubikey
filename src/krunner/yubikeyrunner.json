@@ -2,8 +2,7 @@
     "KPlugin": {
         "Authors": [
             {
-                "Email": "dev@example.com",
-                "Name": "YubiKey Runner Developer"
+                "Name": "Jerzy Kołosowski"
             }
         ],
         "Category": "Security",
@@ -12,11 +11,11 @@
         "EnabledByDefault": true,
         "Icon": "security-high",
         "Id": "yubikey-oath",
-        "License": "GPL-3.0",
+        "License": "GPL-3.0-or-later",
         "Name": "YubiKey OATH",
         "Name[pl]": "YubiKey OATH",
         "Version": "2.6.0",
-        "Website": "https://github.com/yourusername/krunner-yoath.cpp"
+        "Website": "https://github.com/jkolo/yubikey-oath-krunner"
     },
     "X-Plasma-Runner-Min-Letter-Count": 2,
     "X-Plasma-Runner-Unique-Results": true,

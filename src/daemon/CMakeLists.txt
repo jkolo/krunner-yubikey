@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-configure_file(version.h.in version.h @ONLY)
+ecm_setup_version(PROJECT VARIABLE_PREFIX YUBIKEY_OATH VERSION_HEADER yubikey_oath_version.h)
 
 qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/pl.jkolo.yubikey.oath.Manager.xml
     dbus/oath_manager_object.h YubiKeyOath::Daemon::OathManagerObject)

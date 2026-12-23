@@ -8,7 +8,7 @@
 #include "services/oath_service.h"
 #include "logging_categories.h"
 #include "manageradaptor.h"  // Auto-generated D-Bus adaptor
-#include "version.h"          // Generated version header
+#include "yubikey_oath_version.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -100,7 +100,7 @@ namespace Daemon {
 
         QString OathManagerObject::version() const
         {
-            return QString::fromLatin1(DAEMON_VERSION);
+            return QStringLiteral(YUBIKEY_OATH_VERSION_STRING);
         }
 
         ManagedObjectMap OathManagerObject::GetManagedObjects()

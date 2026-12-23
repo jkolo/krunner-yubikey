@@ -56,7 +56,7 @@ private Q_SLOTS:
 
         const auto credential = OtpauthUriParser::parse(uri);
 
-        QVERIFY2(credential, qPrintable(credential.error()));
+        QCOMPARE(problemOf(credential), QString());
         QTEST(credential->issuer, "issuer");
         QTEST(credential->account, "account");
         QCOMPARE(credential->name, credential->issuer + ":" + credential->account);
@@ -79,28 +79,28 @@ private Q_SLOTS:
 
         const auto credential = OtpauthUriParser::parse("otpauth://totp/Shop:alice?secret=" + secret);
 
-        QVERIFY2(credential, qPrintable(credential.error()));
+        QCOMPARE(problemOf(credential), QString());
         QTEST(decodeBase32(credential->secret), "bytes");
     }
 
     void testParameters()
     {
         const auto usual = OtpauthUriParser::parse("otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP");
-        QVERIFY2(usual, qPrintable(usual.error()));
+        QCOMPARE(problemOf(usual), QString());
         QCOMPARE(usual->type, OathType::TOTP);
         QCOMPARE(usual->algorithm, OathAlgorithm::SHA1);
         QCOMPARE(usual->digits, 6);
         QCOMPARE(usual->period, 30);
 
         const auto totp = OtpauthUriParser::parse("otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP&period=60&algorithm=SHA512&digits=7");
-        QVERIFY2(totp, qPrintable(totp.error()));
+        QCOMPARE(problemOf(totp), QString());
         QCOMPARE(totp->type, OathType::TOTP);
         QCOMPARE(totp->algorithm, OathAlgorithm::SHA512);
         QCOMPARE(totp->digits, 7);
         QCOMPARE(totp->period, 60);
 
         const auto hotp = OtpauthUriParser::parse("otpauth://hotp/Shop:alice?secret=JBSWY3DPEHPK3PXP&digits=8&counter=5&algorithm=sha256");
-        QVERIFY2(hotp, qPrintable(hotp.error()));
+        QCOMPARE(problemOf(hotp), QString());
         QCOMPARE(hotp->type, OathType::HOTP);
         QCOMPARE(hotp->algorithm, OathAlgorithm::SHA256);
         QCOMPARE(hotp->digits, 8);
@@ -130,8 +130,13 @@ private Q_SLOTS:
 
         const auto credential = OtpauthUriParser::parse(uri);
 
-        QVERIFY(!credential);
-        QTEST(credential.error(), "problem");
+        QTEST(problemOf(credential), "problem");
+    }
+
+private:
+    static QString problemOf(const std::expected<OathCredentialData, QString> &credential)
+    {
+        return credential ? QString() : credential.error();
     }
 };
 

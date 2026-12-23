@@ -81,7 +81,7 @@ private Q_SLOTS:
     {
         m_wallet->call("removeFolder", handle(), FOLDER, APPLICATION);
 
-        QCOMPARE(QDBusReply<bool>(savePassword("wrong")).value(), false);
+        QCOMPARE(savePassword("wrong").errorName(), "pl.jkolo.yubikey.oath.Error.WrongPassword");
 
         QVERIFY(!isPasswordInWallet());
     }

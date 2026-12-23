@@ -32,9 +32,9 @@ namespace {
 std::unique_ptr<YkOathSession> createSession(DeviceBrand brand, CardConnection &card)
 {
     if (brand == DeviceBrand::Nitrokey) {
-        return std::make_unique<NitrokeyOathSession>(card, QString());
+        return std::make_unique<NitrokeyOathSession>(card);
     }
-    return std::make_unique<YkOathSession>(card, QString());
+    return std::make_unique<YkOathSession>(card);
 }
 
 /**
@@ -47,32 +47,30 @@ std::unique_ptr<OathDevice> connectToDevice(const QString &readerName)
 {
     auto card = CardConnection::open(readerName);
     if (!card) {
-        qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "- error" << Qt::hex << card.error();
+        qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "-" << card.error();
         return nullptr;
     }
 
     // Other applications notice a new key as well. None of them may select its applet in between.
-    const CardTransaction transaction(**card, nullptr, true);
-    if (!transaction.isValid()) {
+    const CardTransaction transaction(**card);
+    if (!transaction.begun()) {
         return nullptr;
     }
 
     // The name of the reader is enough to tell the brands apart, the SELECT response is more precise
     const auto session = createSession(detectBrand(readerName, Version(), false), **card);
-    QByteArray challenge;
-    Version firmwareVersion;
-    const auto selectResult = session->selectOathApplication(challenge, firmwareVersion);
-    if (selectResult.isError() || session->deviceId().isEmpty()) {
+    const auto selected = session->select();
+    if (!selected || selected->deviceId.isEmpty()) {
         qCDebug(OathDeviceManagerLog) << "No OATH application on the card in" << readerName;
         return nullptr;
     }
-    const DeviceBrand brand = detectBrand(readerName, firmwareVersion, session->selectSerialNumber() != 0);
-    qCDebug(OathDeviceManagerLog) << "Found" << brandName(brand) << "device" << session->deviceId() << "in" << readerName;
+    const DeviceBrand brand = detectBrand(readerName, selected->version, selected->serialNumber != 0);
+    qCDebug(OathDeviceManagerLog) << "Found" << brandName(brand) << "device" << selected->deviceId << "in" << readerName;
 
     if (brand == DeviceBrand::Nitrokey) {
-        return std::make_unique<NitrokeyOathDevice>(session->deviceId(), std::move(*card), session->requiresPassword());
+        return std::make_unique<NitrokeyOathDevice>(selected->deviceId, std::move(*card), session->requiresPassword());
     }
-    return std::make_unique<YubiKeyOathDevice>(session->deviceId(), std::move(*card), session->requiresPassword());
+    return std::make_unique<YubiKeyOathDevice>(selected->deviceId, std::move(*card), session->requiresPassword());
 }
 
 } // namespace
@@ -195,11 +193,16 @@ void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
     device->setKeepAlive([this, device] {
         return keepAlive(device);
     });
+    // The signals come from workers, so the device can be retired by now
     connect(device, &OathDevice::credentialCacheFetched,
-            this, [this, device, deviceId](const QList<OathCredential> &credentials) {
-        // The signal comes from a worker, so the device can be retired by now
+            this, [this, device, deviceId](const OathResult<QList<OathCredential>> &credentials) {
         if (getDevice(deviceId) == device) {
             Q_EMIT credentialCacheFetchedForDevice(deviceId, credentials);
+        }
+    });
+    connect(device, &OathDevice::passwordStateChanged, this, [this, device, deviceId] {
+        if (getDevice(deviceId) == device) {
+            Q_EMIT passwordStateChanged(deviceId);
         }
     });
 

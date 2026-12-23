@@ -11,7 +11,9 @@
 #include <QDBusConnection>
 #include <QDBusContext>
 #include <QVariant>
+#include <functional>
 #include <memory>
+#include "oath_error.h"
 #include "types/oath_credential.h"
 #include "types/yubikey_value_types.h"
 #include "shared/types/yubikey_model.h"
@@ -132,19 +134,14 @@ public:
 
 public Q_SLOTS:
     /**
-     * @brief Saves password for this device
-     * @param password Password to save
-     * @return true if valid and saved
-     *
-     * Tests password first, then saves to KWallet if valid.
+     * @brief Uses and saves a password if the key accepts it
+     * @return true, or one of the D-Bus errors of errorName()
      */
     bool SavePassword(const QString &password);
 
     /**
-     * @brief Changes password on YubiKey
-     * @param oldPassword Current password
-     * @param newPassword New password
-     * @return true on success
+     * @param newPassword is empty to remove the password
+     * @return true, or one of the D-Bus errors of errorName()
      */
     bool ChangePassword(const QString &oldPassword, const QString &newPassword);
 
@@ -234,6 +231,9 @@ public:
     QVariantMap getManagedCredentialObjects() const;
 
 private:
+    /// Replies to the current D-Bus call when the operation is over. It runs in a worker, because the key can take long.
+    bool runPasswordOperation(const std::function<OathResult<void>()> &operation);
+
     void setRequiresPassword(bool requiresPassword);
     void setHasValidPassword(bool hasValidPassword);
 

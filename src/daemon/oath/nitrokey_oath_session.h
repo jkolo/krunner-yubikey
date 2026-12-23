@@ -15,7 +15,8 @@ namespace Daemon {
  *
  * Differences from a YubiKey:
  * - It has no CALCULATE ALL.
- * - It answers 0x6982 instead of 0x6985 if nobody touched it in time.
+ * - It has no passwords.
+ * - It also waits for a touch to delete a credential, or to add one that needs a touch.
  * - It tells its serial number in the answer to SELECT, and has no Management application.
  *
  * NOT thread-safe, like YkOathSession.
@@ -23,29 +24,16 @@ namespace Daemon {
 class NitrokeyOathSession : public YkOathSession
 {
 public:
-    /**
-     * @brief Constructs OATH session for Nitrokey device
-     * @param card Connection to the card. It must outlive the session.
-     * @param deviceId Device ID (hex string) for logging/debugging
-     */
-    NitrokeyOathSession(CardConnection &card, const QString &deviceId);
-
-    /**
-     * @brief Destructor
-     */
-    ~NitrokeyOathSession() override;
+    /// @param card has to outlive the session
+    explicit NitrokeyOathSession(CardConnection &card);
 
     /**
      * @brief Lists the credentials without calculating any codes
      *
      * Without CALCULATE ALL, every code takes a command of its own, and some of them a touch.
      */
-    Result<QList<OathCredential>> calculateAll() override;
-    Result<QStringList> storedNames() override;
-
-private:
-    /// @return What the key answers to LIST
-    Result<QByteArray> list(bool withProperties);
+    OathResult<QList<OathCredential>> calculateAll() override;
+    OathResult<QStringList> storedNames() override;
 };
 
 } // namespace Daemon

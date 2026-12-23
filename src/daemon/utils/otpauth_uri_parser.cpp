@@ -13,24 +13,24 @@ namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
-Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
+std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString &uri)
 {
     // Parse URI
     const QUrl url(uri);
 
     if (!url.isValid()) {
-        return Result<OathCredentialData>::error(i18n("Invalid URI format"));
+        return std::unexpected(i18n("Invalid URI format"));
     }
 
     // Check scheme
     if (url.scheme().toLower() != QStringLiteral("otpauth")) {
-        return Result<OathCredentialData>::error(i18n("URI must start with otpauth://"));
+        return std::unexpected(i18n("URI must start with otpauth://"));
     }
 
     // Parse type (host in URL)
     const QString type = url.host().toLower();
     if (type != QStringLiteral("totp") && type != QStringLiteral("hotp")) {
-        return Result<OathCredentialData>::error(i18n("Type must be 'totp' or 'hotp'"));
+        return std::unexpected(i18n("Type must be 'totp' or 'hotp'"));
     }
 
     // Parse label from path (remove leading /)
@@ -43,7 +43,7 @@ Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
     label = QUrl::fromPercentEncoding(label.toUtf8());
 
     if (label.isEmpty()) {
-        return Result<OathCredentialData>::error(i18n("Label (account name) is required"));
+        return std::unexpected(i18n("Label (account name) is required"));
     }
 
     // Parse query parameters
@@ -52,7 +52,7 @@ Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
     // Extract secret (required)
     const QString secret = query.queryItemValue(QStringLiteral("secret"));
     if (secret.isEmpty()) {
-        return Result<OathCredentialData>::error(i18n("Secret parameter is required"));
+        return std::unexpected(i18n("Secret parameter is required"));
     }
 
     // Build credential data
@@ -93,8 +93,7 @@ Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
         } else if (algo == QStringLiteral("SHA512")) {
             data.algorithm = OathAlgorithm::SHA512;
         } else {
-            return Result<OathCredentialData>::error(
-                i18n("Invalid algorithm (must be SHA1, SHA256, or SHA512)"));
+            return std::unexpected(i18n("Invalid algorithm (must be SHA1, SHA256, or SHA512)"));
         }
     } else {
         data.algorithm = OathAlgorithm::SHA1; // Default
@@ -105,8 +104,7 @@ Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
         bool ok = false;
         const int digits = query.queryItemValue(QStringLiteral("digits")).toInt(&ok);
         if (!ok || digits < 6 || digits > 8) {
-            return Result<OathCredentialData>::error(
-                i18n("Invalid digits (must be 6, 7, or 8)"));
+            return std::unexpected(i18n("Invalid digits (must be 6, 7, or 8)"));
         }
         data.digits = digits;
     } else {
@@ -119,8 +117,7 @@ Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
             bool ok = false;
             const int period = query.queryItemValue(QStringLiteral("period")).toInt(&ok);
             if (!ok || period <= 0) {
-                return Result<OathCredentialData>::error(
-                    i18n("Invalid period (must be positive integer)"));
+                return std::unexpected(i18n("Invalid period (must be positive integer)"));
             }
             data.period = period;
         } else {
@@ -131,14 +128,12 @@ Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
     // Parse counter for HOTP (required)
     if (data.type == OathType::HOTP) {
         if (!query.hasQueryItem(QStringLiteral("counter"))) {
-            return Result<OathCredentialData>::error(
-                i18n("Counter parameter is required for HOTP"));
+            return std::unexpected(i18n("Counter parameter is required for HOTP"));
         }
         bool ok = false;
         const quint32 counter = query.queryItemValue(QStringLiteral("counter")).toUInt(&ok);
         if (!ok) {
-            return Result<OathCredentialData>::error(
-                i18n("Invalid counter value"));
+            return std::unexpected(i18n("Invalid counter value"));
         }
         data.counter = counter;
     }
@@ -146,10 +141,10 @@ Result<OathCredentialData> OtpauthUriParser::parse(const QString &uri)
     // Validate final data
     const QString validationError = data.validate();
     if (!validationError.isEmpty()) {
-        return Result<OathCredentialData>::error(validationError);
+        return std::unexpected(validationError);
     }
 
-    return Result<OathCredentialData>::success(data);
+    return data;
 }
 
 } // namespace Daemon

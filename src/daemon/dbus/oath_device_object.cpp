@@ -10,6 +10,7 @@
 #include "services/oath_service.h"
 #include "oath/oath_device.h"
 #include "../infrastructure/pcsc_worker_pool.h" // off-thread PC/SC for password ops (TASK-031)
+#include "../ui/error_text.h"
 #include "types/device_state.h"
 #include "utils/credential_id_encoder.h"
 #include "logging_categories.h"
@@ -301,80 +302,32 @@ void OathDeviceObject::setHasValidPassword(bool hasValidPassword)
 
 bool OathDeviceObject::SavePassword(const QString &password)
 {
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: SavePassword for device:" << m_deviceId;
-
-    if (!m_service->getDevice(m_deviceId)) {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: SavePassword - device unavailable:" << m_deviceId;
-        return false;  // synchronous reply
-    }
-
-    // Run the blocking PC/SC verification off the D-Bus thread and reply when done (TASK-031),
-    // so other D-Bus calls / notification timers are not blocked. The KCM still receives a
-    // (delayed) bool reply, so its synchronous API is unchanged.
-    const QDBusMessage replyMsg = message().createReply();
-    setDelayedReply(true);
-    const QDBusConnection conn = connection();
-    OathService *const service = m_service;
-    const QString deviceId = m_deviceId;
-
-    PcscWorkerPool::instance().submit(deviceId,
-        [self = QPointer(this), conn, replyMsg, password, service, deviceId] {
-            const bool success = service->savePassword(deviceId, password);
-
-            // Property update on the main thread, unless Forget() has deleted the object meanwhile
-            QMetaObject::invokeMethod(service, [self, success] {
-                if (self && success) {
-                    self->setHasValidPassword(true);
-                }
-            }, Qt::QueuedConnection);
-
-            // Always send the delayed reply from the worker (the client is waiting); QDBusConnection
-            // is thread-safe for send().
-            QDBusMessage r = replyMsg;
-            r << success;
-            conn.send(r);
-            qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: SavePassword completed for" << deviceId << "success:" << success;
-        },
-        PcscOperationPriority::UserInteraction);
-
-    return {};  // ignored — reply is delayed
+    return runPasswordOperation([service = m_service, deviceId = m_deviceId, password] {
+        return service->savePassword(deviceId, password);
+    });
 }
 
 bool OathDeviceObject::ChangePassword(const QString &oldPassword, const QString &newPassword)
 {
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: ChangePassword for device:" << m_deviceId;
+    return runPasswordOperation([service = m_service, deviceId = m_deviceId, oldPassword, newPassword] {
+        return service->changePassword(deviceId, oldPassword, newPassword);
+    });
+}
 
-    if (!m_service->getDevice(m_deviceId)) {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: ChangePassword - device unavailable:" << m_deviceId;
-        return false;
-    }
-
-    const QDBusMessage replyMsg = message().createReply();
+bool OathDeviceObject::runPasswordOperation(const std::function<OathResult<void>()> &operation)
+{
     setDelayedReply(true);
-    const QDBusConnection conn = connection();
-    OathService *const service = m_service;
-    const QString deviceId = m_deviceId;
-
-    PcscWorkerPool::instance().submit(deviceId,
-        [self = QPointer(this), conn, replyMsg, oldPassword, newPassword, service, deviceId] {
-            const bool success = service->changePassword(deviceId, oldPassword, newPassword);
-
-            // Property updates on the main thread, unless Forget() has deleted the object meanwhile
-            QMetaObject::invokeMethod(service, [self, success, hasPassword = !newPassword.isEmpty()] {
-                if (self && success) {
-                    self->setRequiresPassword(hasPassword);
-                    self->setHasValidPassword(hasPassword);
-                }
-            }, Qt::QueuedConnection);
-
-            QDBusMessage r = replyMsg;
-            r << success;
-            conn.send(r);
-            qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: ChangePassword completed for" << deviceId << "success:" << success;
-        },
-        PcscOperationPriority::UserInteraction);
-
-    return {};  // ignored — reply is delayed
+    PcscWorkerPool::instance().submit(m_deviceId, [operation, request = message(), client = connection()] {
+        const OathResult<void> done = operation();
+        if (done) {
+            client.send(request.createReply(true));
+            return;
+        }
+        const QString text = done.error().kind == OathError::Kind::NotSupported
+            ? i18n("The device does not support OATH passwords") : errorText(done.error());
+        client.send(request.createErrorReply(errorName(done.error()), text));
+    }, PcscOperationPriority::UserInteraction);
+    return {};  // ignored, because the reply is delayed
 }
 
 void OathDeviceObject::Forget()
@@ -408,7 +361,7 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
 
     if (!m_service->getDevice(m_deviceId)) {
         qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential - device unavailable:" << m_deviceId;
-        return {.status = QStringLiteral("Error"), .message = i18n("Device not found")};
+        return {.status = QStringLiteral("Error"), .message = errorText({.kind = OathError::Kind::CardGone})};
     }
 
     const QDBusMessage replyMsg = message().createReply();
@@ -466,17 +419,18 @@ void OathDeviceObject::connectToDevice()
     // (Qt's connect with lambda creates new connection each time)
     disconnect(device, nullptr, this, nullptr);
 
-    // Connect to device state signals
-    connect(device, &OathDevice::stateChanged,
-            this, [this, device](Shared::DeviceState newState) {
-                // The signal comes from a worker, so the key can be unplugged by now
-                if (m_service->getDevice(m_deviceId) == device) {
-                    setState(static_cast<quint8>(newState), device->lastError());
-                }
-            });
-
-    // Update current state from device
-    setState(static_cast<quint8>(device->state()), device->lastError());
+    const auto update = [this, device] {
+        // The signals come from a worker, so the key can be unplugged by now
+        if (m_service->getDevice(m_deviceId) == device) {
+            const std::optional<OathError> error = device->lastError();
+            setRequiresPassword(device->requiresPassword());
+            setHasValidPassword(device->hasValidPassword());
+            setState(static_cast<quint8>(device->state()), error ? errorText(*error) : QString());
+        }
+    };
+    connect(device, &OathDevice::passwordStateChanged, this, update);
+    connect(device, &OathDevice::stateChanged, this, update);
+    update();
 
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Connected to device:" << m_deviceId
                               << "state:" << static_cast<int>(device->state());

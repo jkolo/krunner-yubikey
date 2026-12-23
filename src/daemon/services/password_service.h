@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "../oath_error.h"
+
 #include <QObject>
 #include <QString>
 
@@ -12,30 +14,21 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 // Forward declarations
-class OathDeviceManager;
 class OathDatabase;
+class OathDevice;
+class OathDeviceManager;
 class SecretStorage;
 
 /**
- * @brief Service responsible for YubiKey password management operations
+ * @brief Changes the passwords of keys and keeps them in KWallet
  *
- * Handles password validation, storage, and modification for YubiKey devices.
- * Coordinates between device authentication, KWallet storage, and database state.
- *
- * Extracted from OathService to follow Single Responsibility Principle.
+ * The methods wait for the key and for the wallet, so they are called in workers.
  */
 class PasswordService : public QObject
 {
     Q_OBJECT
 
 public:
-    /**
-     * @brief Construct PasswordService
-     * @param deviceManager Device manager for accessing YubiKey devices
-     * @param database Database for storing device metadata
-     * @param secretStorage KWallet storage for secure password persistence
-     * @param parent Parent QObject
-     */
     explicit PasswordService(OathDeviceManager *deviceManager,
                             OathDatabase *database,
                             SecretStorage *secretStorage,
@@ -44,33 +37,23 @@ public:
     ~PasswordService() override = default;
 
     /**
-     * @brief Save password for device
-     *
-     * Validates password by attempting authentication, then saves to KWallet and database.
-     * Also handles devices that don't require passwords.
-     *
-     * @param deviceId Device ID (hex string)
-     * @param password Password to save
-     * @return true if password saved successfully or device doesn't require password
+     * @brief Uses and stores a password if the key accepts it
+     * @return Success also if the key has no password. With PasswordNotSaved, the key works until it is unplugged.
      */
-    bool savePassword(const QString &deviceId, const QString &password);
+    [[nodiscard]] OathResult<void> savePassword(const QString &deviceId, const QString &password);
 
     /**
-     * @brief Change device password
-     *
-     * Changes password on YubiKey hardware, updates KWallet and database.
-     * Handles password removal (empty new password).
-     *
-     * @param deviceId Device ID (hex string)
-     * @param oldPassword Current password
-     * @param newPassword New password (empty to remove password)
-     * @return true if password changed successfully
+     * @param newPassword is empty to remove the password
+     * @return With PasswordNotSaved, the key has the new password nevertheless.
      */
-    bool changePassword(const QString &deviceId,
-                       const QString &oldPassword,
-                       const QString &newPassword);
+    [[nodiscard]] OathResult<void> changePassword(const QString &deviceId,
+                                                  const QString &oldPassword,
+                                                  const QString &newPassword);
 
 private:
+    /// Stores the password that the key has now, and reads its credentials with it
+    OathResult<void> storePassword(OathDevice &device, const QString &password);
+
     /**
      * @brief Stores whether the device has a password, or forgets that password if the device was forgotten
      *

@@ -87,6 +87,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   account gave no codes and could not be deleted. On a Nitrokey, accounts with names of 128 bytes or more gave no codes.
 - **Names of HOTP accounts that begin with a number and a slash** were shown without them.
 - **Damaged key whose answer never ends** no longer keeps a thread of the daemon busy for good.
+- **"Password required" for keys that had accepted the password** but hold no accounts.
+- **Right password forgotten** after somebody had entered a wrong one.
+- **Password set, changed or removed by another program** was not noticed, and the key then showed no accounts.
+- **Refusal of KWallet to save a password** was reported as a wrong password. The daemon now uses the password until
+  the key is unplugged, and tells that it could not be saved.
+- **Deleted account came back** if it was the only one of a key and the accounts were remembered on the disk. An
+  account that was added in the first five seconds after the key had been plugged in was not remembered.
+- **Errors without a reason**: a key that nobody had touched, a missing password or an account that another program had
+  deleted gave messages such as "OATH_ERROR_PASSWORD_REQUIRED". A Nitrokey 3 now says that it knows no passwords.
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.
@@ -98,6 +107,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Qt 6.12 and KDE Frameworks 6.33 are the oldest versions that work now.
 - The code is licensed under GPL-3.0-or-later. The source files used to say GPL-2.0-or-later, the package 3.0.
+- `SavePassword` and `ChangePassword` answer with a D-Bus error `pl.jkolo.yubikey.oath.Error.*` that tells the reason, and
+  no longer with `false`.
+- `CredentialSaveRateLimit` in `yubikey-oathrc` has no effect any more.
 - Values in `yubikey-oathrc` that the settings window does not offer, such as a touch timeout of 100 seconds, count as the
   nearest possible one.
 - KConfigWidgets, KWayland, Qt Declarative, libxkbcommon and libXtst are no direct dependencies any more.

@@ -19,7 +19,8 @@
       <arg direction="in" type="s" name="password"/>
       <arg direction="out" type="b" name="success"/>
       <annotation name="org.freedesktop.DBus.Method.NoReply" value="false"/>
-      <!-- Tests the password by attempting connection, then saves to KWallet if valid -->
+      <!-- Uses the password from now on and saves it in KWallet if the device accepts it. The result is always true. -->
+      <!-- Errors: pl.jkolo.yubikey.oath.Error.WrongPassword, .PasswordNotSaved (it works until the device is removed), .CardGone and others -->
     </method>
 
     <!-- Properties -->
@@ -36,7 +37,7 @@
 
     <property name="HasValidPassword" type="b" access="read">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
-      <!-- Whether the daemon has a valid password stored in KWallet for this session -->
+      <!-- False if the user has to enter the password. True if the device has none, or has not been asked yet. -->
     </property>
 
     <property name="LastSeen" type="x" access="read">

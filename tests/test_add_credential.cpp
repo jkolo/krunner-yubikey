@@ -123,6 +123,25 @@ private Q_SLOTS:
         QTRY_COMPARE(m_notifications->texts(), SAVED);
     }
 
+    /// The user can enter the password in the meantime and try again
+    void testDialogTellsThatPasswordIsMissing()
+    {
+        const AddCredentialDialog *const dialog = openWaitingDialog();
+        QVERIFY(dialog);
+        m_key->setPassword(PASSWORD);
+
+        plugInKey();
+
+        QTRY_COMPARE(messageText(dialog), QStringLiteral("Password required but not available"));
+        QCOMPARE(writes(), 0);
+
+        call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {PASSWORD});
+        QTRY_COMPARE(m_wallet->password(QStringLiteral("yubikey_") + KEY_ID), PASSWORD);
+        pressEnter(dialog);
+        QTRY_VERIFY(!openDialog());
+        QCOMPARE(writes(), 1);
+    }
+
     void testDialogKeepsWaitingIfKeyIsUnplugged_data()
     {
         QTest::addColumn<bool>("pluggedInAgain");

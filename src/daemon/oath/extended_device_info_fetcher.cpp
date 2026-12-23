@@ -23,7 +23,7 @@ ExtendedDeviceInfoFetcher::ExtendedDeviceInfoFetcher(
 {
 }
 
-Result<ExtendedDeviceInfo> ExtendedDeviceInfoFetcher::fetch(const QString &readerName)
+std::optional<ExtendedDeviceInfo> ExtendedDeviceInfoFetcher::fetch(const QString &readerName)
 {
     qCDebug(YubiKeyOathDeviceLog) << "ExtendedDeviceInfoFetcher::fetch() for device" << m_deviceId;
 
@@ -40,15 +40,14 @@ Result<ExtendedDeviceInfo> ExtendedDeviceInfoFetcher::fetch(const QString &reade
 
     // Strategy 1: Try Management GET DEVICE INFO (YubiKey 4.1+)
     if (tryManagementApi(info)) {
-        return Result<ExtendedDeviceInfo>::success(info);
+        return info;
     }
 
     // Early return for Nitrokey: If we have serial from Strategy #0, skip OTP/PIV
     // (those strategies ONLY provide serial number, which we already have)
     if (m_selectSerialNumber != 0) {
         if (!reselectOath()) {
-            return Result<ExtendedDeviceInfo>::error(
-                QStringLiteral("Failed to re-select OATH application"));
+            return std::nullopt;
         }
 
         info.firmwareVersion = m_firmwareVersion;  // From SELECT
@@ -60,26 +59,25 @@ Result<ExtendedDeviceInfo> ExtendedDeviceInfoFetcher::fetch(const QString &reade
                                      << "firmware=" << info.firmwareVersion.toString()
                                      << "(skipping OTP/PIV fallbacks - not needed)";
 
-        return Result<ExtendedDeviceInfo>::success(info);
+        return info;
     }
 
     // Strategy 2: Fallback to OTP GET_SERIAL (YubiKey NEO 3.x.x)
     if (tryOtpApi(readerName, info)) {
-        return Result<ExtendedDeviceInfo>::success(info);
+        return info;
     }
 
     // Strategy 3: Fallback to PIV GET SERIAL (YubiKey NEO, 4, 5)
     if (tryPivApi(info)) {
-        return Result<ExtendedDeviceInfo>::success(info);
+        return info;
     }
 
     // Strategy 4: Final fallback - use OATH SELECT data only
     if (tryOathSelectOnly(info)) {
-        return Result<ExtendedDeviceInfo>::success(info);
+        return info;
     }
 
-    return Result<ExtendedDeviceInfo>::error(
-        QStringLiteral("Failed to get extended device info"));
+    return std::nullopt;
 }
 
 bool ExtendedDeviceInfoFetcher::tryManagementApi(ExtendedDeviceInfo &info)
@@ -226,17 +224,17 @@ bool ExtendedDeviceInfoFetcher::tryOathSelectOnly(ExtendedDeviceInfo &info)
 
 std::optional<QByteArray> ExtendedDeviceInfoFetcher::ask(const CommandApdu &select, const CommandApdu &command)
 {
-    const std::optional<ResponseApdu> selected = m_sendApdu(select);
+    const OathResult<ResponseApdu> selected = m_sendApdu(select);
     if (!selected || !selected->isSuccess()) {
         return std::nullopt;
     }
-    const std::optional<ResponseApdu> answer = m_sendApdu(command);
+    const OathResult<ResponseApdu> answer = m_sendApdu(command);
     return answer && answer->isSuccess() ? std::optional(answer->data) : std::nullopt;
 }
 
 std::optional<Version> ExtendedDeviceInfoFetcher::reselectOath()
 {
-    const std::optional<ResponseApdu> answer = m_sendApdu(OathProtocol::createSelectCommand());
+    const OathResult<ResponseApdu> answer = m_sendApdu(OathProtocol::createSelectCommand());
     const auto selected = answer && answer->isSuccess() ? OathProtocol::parseSelectResponse(answer->data) : std::nullopt;
     if (!selected) {
         qCWarning(YubiKeyOathDeviceLog) << "Failed to re-select OATH application";

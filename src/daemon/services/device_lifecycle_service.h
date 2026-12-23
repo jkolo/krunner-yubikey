@@ -123,6 +123,8 @@ public Q_SLOTS:
      */
     void onDeviceConnected(const QString &deviceId);
 
+    void onPasswordStateChanged(const QString &deviceId);
+
     /**
      * @brief Handles device disconnection events
      * @param deviceId Device ID

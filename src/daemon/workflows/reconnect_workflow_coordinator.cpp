@@ -41,17 +41,10 @@ ReconnectWorkflowCoordinator::ReconnectWorkflowCoordinator(OathService *service,
 void ReconnectWorkflowCoordinator::init()
 {
     // Connect authentication success signal - emitted when device connected and authenticated successfully
-    // This is the definitive "ready" signal - device is connected with valid credentials
+    // This is the definitive "ready" signal - device is connected with valid credentials.
+    // If it cannot be used, for example because its password is not known, the timeout ends the workflow.
     connect(m_service, &OathService::deviceConnectedAndAuthenticated,
             this, &ReconnectWorkflowCoordinator::onDeviceAuthenticationSuccess);
-
-    // NOTE: We DO NOT connect to deviceConnectedAuthenticationFailed for reconnect workflow!
-    // Reason: During reconnect, OathService may emit this signal during first attempt
-    // before it retries with password from KWallet. If we react too early, we show
-    // "Wrong password" error when authentication is still in progress.
-    // Instead, we rely on:
-    // 1. deviceConnectedAndAuthenticated - success case
-    // 2. timeout - failure case (shows timeout message, not "wrong password")
 
     // Connect notification cancel signal
     connect(m_notificationOrchestrator, &NotificationOrchestrator::reconnectCancelled,

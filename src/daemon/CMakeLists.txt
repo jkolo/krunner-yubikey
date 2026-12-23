@@ -44,9 +44,9 @@ add_library(yubikey_oath_core STATIC
     oath/yk_oath_session.cpp
     oath/yubikey_oath_device.cpp
     oath_dbus_service.cpp
+    oath_error.cpp
     pcsc/card_connection.cpp
     pcsc/card_reader_monitor.cpp
-    pcsc/card_transaction.cpp
     services/credential_service.cpp
     services/device_lifecycle_service.cpp
     services/oath_service.cpp
@@ -55,6 +55,7 @@ add_library(yubikey_oath_core STATIC
     storage/secret_storage.cpp
     storage/transaction_guard.cpp
     ui/add_credential_dialog.cpp
+    ui/error_text.cpp
     ui/processing_overlay.cpp
     utils/credential_id_encoder.cpp
     utils/device_name_formatter.cpp

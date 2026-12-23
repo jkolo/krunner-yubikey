@@ -7,11 +7,10 @@
 
 #include <QString>
 #include <QImage>
-#include "common/result.h"
+#include <optional>
 
 namespace YubiKeyOath {
 namespace Daemon {
-using Shared::Result;
 
 /**
  * @brief Parser for QR codes in images
@@ -27,18 +26,13 @@ public:
     /**
      * @brief Decodes QR code from in-memory image
      * @param image QImage to decode
-     * @return Result with decoded string on success, error message on failure
+     * @return Its text, or nothing if there is no readable QR code in the image
      *
      * Preferred method for security-sensitive screenshots (no disk I/O).
      * The decoded string is typically an otpauth:// URI but could be any text.
      * Use OtpauthUriParser to parse the result if it's an OATH URI.
-     *
-     * Possible errors:
-     * - Image is null
-     * - No QR code found in image
-     * - Failed to decode QR code
      */
-    static Result<QString> parse(const QImage &image);
+    [[nodiscard]] static std::optional<QString> parse(const QImage &image);
 };
 
 } // namespace Daemon

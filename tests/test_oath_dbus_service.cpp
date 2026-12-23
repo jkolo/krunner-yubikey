@@ -20,14 +20,20 @@
 #include <QtEndian>
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 #include <thread>
 
+#include "daemon/dbus/oath_credential_object.h"
 #include "daemon/oath/oath_device.h"
+#include "daemon/oath_error.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
+#include "daemon/ui/error_text.h"
 #include "helpers/daemon_test.h"
 #include "helpers/log_capture.h"
+#include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 
 using namespace YubiKeyOath::Daemon;
@@ -279,6 +285,33 @@ private Q_SLOTS:
         QVERIFY(database.getCredentials(KEY_ID).isEmpty());
     }
 
+    /// The user can add and delete accounts right after plugging in the key
+    void testRemembersAccountsOfKey()
+    {
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
+        connectKey({{.name = "GitHub:user"}});
+        OathDatabase database;
+        QVERIFY(database.initialize());
+        const auto remembered = [&database] {
+            QStringList names;
+            for (const OathCredential &account : database.getCredentials(KEY_ID)) {
+                names.append(account.originalName);
+            }
+            return names;
+        };
+        QTRY_COMPARE(remembered(), QStringList("GitHub:user"));
+
+        call(CREDENTIAL_PATH, CREDENTIAL, "Delete", {});
+
+        QTRY_VERIFY(!hasObject("GitHub:user"));
+        QCOMPARE(remembered(), QStringList());
+
+        call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
+
+        QTRY_COMPARE(remembered(), QStringList("new"));
+        QTRY_VERIFY(hasObject("new"));
+    }
+
     void testKeyKeepsItsName_data()
     {
         QTest::addColumn<QString>("ownName");
@@ -446,6 +479,58 @@ private Q_SLOTS:
         QTEST(static_cast<int>(m_key->commands(0xA2).size()), "calculations");
     }
 
+    void testTellsThatKeyWasNotTouched_data()
+    {
+        QTest::addColumn<QString>("reader");
+        QTest::addColumn<std::shared_ptr<VirtualOathDevice>>("key");
+        QTest::addColumn<QString>("path");
+        QTest::newRow("YubiKey") << READER << std::shared_ptr<VirtualOathDevice>(std::make_shared<VirtualYubiKey>(KEY_ID)) << DEVICE_PATH;
+        QTest::newRow("Nitrokey") << NITROKEY_READER << std::shared_ptr<VirtualOathDevice>(std::make_shared<VirtualNitrokey>(KEY_ID))
+                                  << QStringLiteral("/pl/jkolo/yubikey/oath/devices/%1").arg(0x218A715F);
+    }
+
+    void testTellsThatKeyWasNotTouched()
+    {
+        QFETCH(const QString, reader);
+        QFETCH(const std::shared_ptr<VirtualOathDevice>, key);
+        QFETCH(const QString, path);
+        key->addAccount({.name = "GitHub:user", .touch = true});
+        key->setTouch([] { return false; });
+        VirtualPcsc::plugIn(reader, key);
+        const QString account = path + QStringLiteral("/credentials/github_colon_user");
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(account));
+
+        QCOMPARE(reasonForNoCode(account), errorText({OathError::Kind::TouchTimeout}));
+    }
+
+    void testTellsWhyThereIsNoCode_data()
+    {
+        QTest::addColumn<QString>("password");
+        QTest::addColumn<std::function<void(VirtualYubiKey &)>>("otherProgram");
+        QTest::addColumn<OathError>("reason");
+        const std::function<void(VirtualYubiKey &)> setPassword = [](VirtualYubiKey &key) { key.setPassword("other"); };
+        const std::function<void(VirtualYubiKey &)> deleteAccount = [](VirtualYubiKey &key) {
+            key.processApdu(QByteArray::fromHex("00a4040007a0000005272101"));
+            key.processApdu(QByteArray::fromHex("000200000d710b") + "GitHub:user");
+            QVERIFY(!key.account("GitHub:user"));
+        };
+        QTest::newRow("password set") << QString() << setPassword << OathError{OathError::Kind::PasswordRequired};
+        QTest::newRow("password changed") << QStringLiteral("password") << setPassword << OathError{OathError::Kind::WrongPassword};
+        QTest::newRow("account deleted") << QString() << deleteAccount << OathError{OathError::Kind::NoSuchCredential};
+    }
+
+    void testTellsWhyThereIsNoCode()
+    {
+        QFETCH(const QString, password);
+        QFETCH(const std::function<void(VirtualYubiKey &)>, otherProgram);
+        QFETCH(const OathError, reason);
+        connectKey({{.name = "GitHub:user"}}, password);
+
+        otherProgram(*m_key);
+
+        QCOMPARE(reasonForNoCode(CREDENTIAL_PATH), errorText(reason));
+    }
+
     /// A key can wait for a touch much longer than a code is valid
     void testCodeIsAsOldAsTheQuestion()
     {
@@ -465,6 +550,15 @@ private Q_SLOTS:
     }
 
 private:
+    /// @return What clients read when they ask for a code
+    static QString reasonForNoCode(const QString &path)
+    {
+        const auto *const account = qobject_cast<OathCredentialObject *>(QDBusConnection::sessionBus().objectRegisteredAt(path));
+        QSignalSpy codes(account, &OathCredentialObject::CodeGenerated);
+        call(path, CREDENTIAL, "GenerateCode", {});
+        return codes.wait() && codes.first().at(0).toString().isEmpty() ? codes.first().at(2).toString() : QString();
+    }
+
     static bool hasOpenWindow() { return std::ranges::any_of(QApplication::topLevelWidgets(), &QWidget::isVisible); }
 };
 

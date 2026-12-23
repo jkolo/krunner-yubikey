@@ -70,6 +70,8 @@ private Q_SLOTS:
     void testRefusesWrongFields_data();
     void testRefusesWrongFields();
     void testAnswersCutOff();
+    void testErrors_data();
+    void testErrors();
 };
 
 void TestOathProtocol::testFormatCode_data()
@@ -455,6 +457,56 @@ void TestOathProtocol::testAnswersCutOff()
         const auto response = OathProtocol::parseSelectResponse(selected.first(size));
         QVERIFY(!response || (response->deviceId == QStringLiteral("0102030405060708") && response->challenge.isEmpty()));
     }
+}
+
+void TestOathProtocol::testErrors_data()
+{
+    using Kind = OathError::Kind;
+    const CommandApdu select = OathProtocol::createSelectCommand();
+    const CommandApdu validate = OathProtocol::createValidateCommand({}, {});
+    const CommandApdu setCode = OathProtocol::createSetCodeCommand({}, {}, {});
+    const CommandApdu calculate = OathProtocol::createCalculateCommand({}, {});
+    const CommandApdu calculateAll = OathProtocol::createCalculateAllCommand({});
+    const CommandApdu put{.instruction = 0x01};
+    const CommandApdu remove = OathProtocol::createDeleteCommand({});
+
+    QTest::addColumn<CommandApdu>("command");
+    QTest::addColumn<quint16>("statusWord");
+    QTest::addColumn<OathError>("error");
+    const auto row = [](const char *name, const CommandApdu &command, quint16 statusWord, const OathError &error) {
+        QTest::newRow(name) << command << statusWord << error;
+    };
+    row("no OATH application", select, 0x6A82, {Kind::NotSupported});
+    row("wrong password", validate, 0x6A80, {Kind::WrongPassword});
+    row("Nitrokey has no passwords", setCode, 0x6D00, {Kind::NotSupported});
+    row("password was not understood", setCode, 0x6984, {Kind::Protocol, 0x6984});
+
+    // A YubiKey only waits for a touch at CALCULATE, a Nitrokey also at the others
+    row("code: not touched", calculate, 0x6982, {Kind::TouchTimeout});
+    row("code: not touched, as U2F says it", calculate, 0x6985, {Kind::TouchTimeout});
+    row("add: not touched", put, 0x6982, {Kind::TouchTimeout});
+    row("delete: not touched", remove, 0x6982, {Kind::TouchTimeout});
+
+    row("code: YubiKey does not have it", calculate, 0x6984, {Kind::NoSuchCredential});
+    row("code: Nitrokey does not have it", calculate, 0x6A82, {Kind::NoSuchCredential});
+    row("delete: YubiKey does not have it", remove, 0x6984, {Kind::NoSuchCredential});
+    row("delete: Nitrokey does not have it", remove, 0x6A82, {Kind::NoSuchCredential});
+
+    row("add: Nitrokey has it already", put, 0x6983, {Kind::AlreadyExists});
+    row("add: full", put, 0x6A84, {Kind::KeyFull});
+    row("add: wrong data", put, 0x6A80, {Kind::InvalidData});
+    row("code: Nitrokey does not know SHA-512", calculate, 0x6A81, {Kind::NotSupported});
+
+    row("memory failure", calculateAll, 0x6581, {Kind::Protocol, 0x6581});
+    row("wrong data, but not ours", calculateAll, 0x6A80, {Kind::Protocol, 0x6A80});
+}
+
+void TestOathProtocol::testErrors()
+{
+    QFETCH(const CommandApdu, command);
+    QFETCH(const quint16, statusWord);
+
+    QTEST(OathProtocol::errorOf(command, statusWord), "error");
 }
 
 QTEST_GUILESS_MAIN(TestOathProtocol)

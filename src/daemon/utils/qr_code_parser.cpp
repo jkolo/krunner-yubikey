@@ -5,21 +5,17 @@
 
 #include "qr_code_parser.h"
 #include "../logging_categories.h"
-#include <QFile>
 #include <QImage>
-#include <QDebug>
-#include <KLocalizedString>
 #include <ZXing/ReadBarcode.h>
 
 namespace YubiKeyOath {
 namespace Daemon {
-using namespace YubiKeyOath::Shared;
 
-Result<QString> QrCodeParser::parse(const QImage &image)
+std::optional<QString> QrCodeParser::parse(const QImage &image)
 {
     // Check if image is valid
     if (image.isNull()) {
-        return Result<QString>::error(i18n("Image is null or invalid"));
+        return std::nullopt;
     }
 
     qCDebug(QrCodeParserLog) << "Processing in-memory image"
@@ -62,15 +58,12 @@ Result<QString> QrCodeParser::parse(const QImage &image)
         result = ZXing::ReadBarcode(grayZxingImage, options);
 
         if (!result.isValid()) {
-            return Result<QString>::error(i18n("No QR code found in image or failed to decode"));
+            return std::nullopt;
         }
     }
 
-    const QString decodedText = QString::fromStdString(result.text());
-
     qCDebug(QrCodeParserLog) << "Successfully decoded QR code";
-
-    return Result<QString>::success(decodedText);
+    return QString::fromStdString(result.text());
 }
 
 } // namespace Daemon

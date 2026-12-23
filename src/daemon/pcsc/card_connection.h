@@ -5,11 +5,12 @@
 
 #pragma once
 
+#include "../oath_error.h"
+
 #include <QByteArray>
 #include <QString>
 #include <QtClassHelperMacros>
 
-#include <expected>
 #include <memory>
 
 // PC/SC types
@@ -34,8 +35,7 @@ namespace Daemon {
 class CardConnection
 {
 public:
-    /// @return The connection or the PC/SC error
-    static std::expected<std::unique_ptr<CardConnection>, LONG> open(const QString &readerName);
+    static OathResult<std::unique_ptr<CardConnection>> open(const QString &readerName);
 
     ~CardConnection();
     Q_DISABLE_COPY_MOVE(CardConnection)
@@ -44,16 +44,15 @@ public:
 
     /**
      * @brief Keeps other applications off the card until endTransaction()
-     * @return SCARD_S_SUCCESS or the PC/SC error
      *
      * If another application has reset the card, this gets a new connection first. The card has then forgotten
      * which application was selected on it, and the password.
      */
-    [[nodiscard]] LONG beginTransaction();
+    [[nodiscard]] OathResult<void> beginTransaction();
     void endTransaction();
 
-    /// @return The answer of the card, which ends with a status word, or the PC/SC error
-    [[nodiscard]] std::expected<QByteArray, LONG> transmit(const QByteArray &command);
+    /// @return The answer of the card, which ends with a status word
+    [[nodiscard]] OathResult<QByteArray> transmit(const QByteArray &command);
 
 private:
     CardConnection(SCARDCONTEXT context, SCARDHANDLE card, QString readerName);

@@ -99,15 +99,10 @@ public:
     // ========== D-Bus Methods ==========
 
     /**
-     * @brief Saves password for device session
-     * @param password Password to test and save to KWallet
-     * @return true on success (password valid and saved), false on failure
-     *
-     * Synchronous D-Bus call to SavePassword().
-     * Tests the password by attempting connection to device.
-     * Only saves to KWallet if password is valid.
+     * @brief Saves a password if the device accepts it, and waits for that
+     * @param errorMessage Tells the user why it failed. Empty if the daemon gives no reason.
      */
-    bool savePassword(const QString &password);
+    bool savePassword(const QString &password, QString &errorMessage);
 
     /// Takes over properties that the daemon has reported
     void update(const QVariantMap &properties);

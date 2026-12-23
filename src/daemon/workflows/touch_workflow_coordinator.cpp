@@ -116,13 +116,13 @@ void TouchWorkflowCoordinator::startTouchWorkflow(const QString &credentialName,
 
     // The lease (captured by value) keeps the device alive for the whole worker.
     QtConcurrent::run([lease, credentialName] { return (*lease)->generateCode(credentialName); })
-        .then(this, [this, credentialName](const Result<GenerateCodeResult> &code) {
-            if (code.isError()) {
+        .then(this, [this, credentialName](const OathResult<GenerateCodeResult> &code) {
+            if (!code) {
                 qCWarning(TouchWorkflowCoordinatorLog) << "Code generation failed:" << code.error();
                 onCodeGenerationFailed(credentialName, i18n("Failed to generate code"));
                 return;
             }
-            onCodeGenerated(credentialName, code.value());
+            onCodeGenerated(credentialName, *code);
         });
 }
 

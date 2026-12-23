@@ -27,7 +27,6 @@
 
 namespace YubiKeyOath {
 namespace Daemon {
-using namespace YubiKeyOath::Shared;
 
 // =============================================================================
 // ScopedFileDescriptor implementation

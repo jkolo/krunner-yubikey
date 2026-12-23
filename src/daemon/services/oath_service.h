@@ -8,13 +8,11 @@
 #include <QObject>
 #include <QString>
 #include <QList>
-#include <QHash>
-#include <QMutex>
 #include <QDateTime>
 #include <memory>
+#include "../oath_error.h"
 #include "types/yubikey_value_types.h"
 #include "types/oath_credential.h"
-#include "types/oath_credential_data.h"
 
 // Forward declarations
 namespace YubiKeyOath {
@@ -79,17 +77,8 @@ public:
      */
     QList<DeviceInfo> listDevices();
 
-    /**
-     * @brief Gets credentials from specific device or all devices
-     * @param deviceId Device ID (empty = all devices)
-     * @return List of credentials
-     */
+    /// Works like CredentialService::getCredentials()
     QList<OathCredential> getCredentials(const QString &deviceId);
-
-    /**
-     * @brief Gets all credentials from all connected devices
-     * @return List of credentials from all devices
-     */
     QList<OathCredential> getCredentials();
 
     /**
@@ -135,32 +124,13 @@ public:
      */
     QDateTime getDeviceLastSeen(const QString &deviceId) const;
 
-    /**
-     * @brief Saves and validates password for device
-     * @param deviceId Device ID
-     * @param password Password to save
-     * @return true if password valid and saved
-     */
-    bool savePassword(const QString &deviceId, const QString &password);
+    /// Works like PasswordService::savePassword()
+    [[nodiscard]] OathResult<void> savePassword(const QString &deviceId, const QString &password);
 
-    /**
-     * @brief Changes password on YubiKey
-     * @param deviceId Device ID
-     * @param oldPassword Current password
-     * @param newPassword New password (empty string removes password)
-     * @return true on success, false on failure
-     *
-     * Flow:
-     * 1. Authenticates with old password
-     * 2. Sets new password via SET_CODE (or removes if newPassword empty)
-     * 3. Updates KWallet with new password (or removes entry)
-     * 4. Updates database and emits signals
-     *
-     * If newPassword is empty, password protection is removed from YubiKey.
-     */
-    bool changePassword(const QString &deviceId,
-                       const QString &oldPassword,
-                       const QString &newPassword);
+    /// Works like PasswordService::changePassword()
+    [[nodiscard]] OathResult<void> changePassword(const QString &deviceId,
+                                                  const QString &oldPassword,
+                                                  const QString &newPassword);
 
     /**
      * @brief Forgets device - removes from database and memory
@@ -230,15 +200,6 @@ Q_SIGNALS:
      */
     void deviceConnectedAndAuthenticated(const QString &deviceId);
 
-    /**
-     * @brief Emitted when device connected but authentication failed
-     * @param deviceId Device ID that failed authentication
-     * @param error Error message describing authentication failure
-     *
-     * This signal is emitted when authentication fails (wrong password or no password available).
-     */
-    void deviceConnectedAuthenticationFailed(const QString &deviceId, const QString &error);
-
     // ========================================================================
     // IMPLEMENTATION-SPECIFIC SIGNALS (not in interface)
     // ========================================================================
@@ -261,54 +222,11 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void onCredentialCacheFetched(const QString &deviceId,
-                                 const QList<OathCredential> &credentials);
+                                  const OathResult<QList<OathCredential>> &credentials);
 
 private:
     void clearCredentialsCacheIfDisabled();
     void applyRateLimit();
-
-    /**
-     * @brief Checks authentication state based on credentials and password
-     * @param deviceId Device ID
-     * @param device Device instance
-     * @param credentials Fetched credentials list
-     * @param authenticationFailed Output parameter set to true if auth failed
-     * @param authError Output parameter set to error message if auth failed
-     */
-    void checkAuthenticationState(const QString &deviceId,
-                                  OathDevice *device,
-                                  const QList<OathCredential> &credentials,
-                                  bool &authenticationFailed,
-                                  QString &authError);
-
-    /**
-     * @brief Handles authentication failure - emits signals
-     * @param deviceId Device ID
-     * @param authError Error message
-     */
-    void handleAuthenticationFailure(const QString &deviceId,
-                                     const QString &authError);
-
-    /**
-     * @brief Handles authentication success - saves credentials and emits signals
-     * @param deviceId Device ID
-     * @param device Device instance
-     * @param credentials Fetched credentials list
-     */
-    void handleAuthenticationSuccess(const QString &deviceId,
-                                     OathDevice *device,
-                                     const QList<OathCredential> &credentials);
-
-    /**
-     * @brief Determines if credentials should be saved to cache with rate limiting
-     * @param deviceId Device ID
-     * @return true if credentials should be saved
-     */
-    bool shouldSaveCredentialsToCache(const QString &deviceId);
-
-    // Rate limiting for credential saves (per device)
-    QHash<QString, qint64> m_lastCredentialSave;
-    mutable QMutex m_lastCredentialSaveMutex;
 
     std::unique_ptr<OathDeviceManager> m_deviceManager;
     std::unique_ptr<OathDatabase> m_database;

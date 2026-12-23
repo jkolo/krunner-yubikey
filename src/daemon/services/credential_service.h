@@ -56,17 +56,10 @@ public:
 
     ~CredentialService() override;
 
-    /**
-     * @brief Gets credentials from specific device or all devices
-     * @param deviceId Device ID (empty = all devices)
-     * @return List of credentials (includes cached for offline devices)
-     */
+    /// @return What the device had when it was last read. For that the cache must be enabled, unless the device is connected.
     QList<Shared::OathCredential> getCredentials(const QString &deviceId);
 
-    /**
-     * @brief Gets all credentials from all connected devices
-     * @return List of credentials from all devices
-     */
+    /// @return The credentials of all connected and all known devices
     QList<Shared::OathCredential> getCredentials();
 
     /**
@@ -190,17 +183,6 @@ Q_SIGNALS:
                   const QString &error);
 
 private:
-    /**
-     * @brief Appends cached credentials for offline device to list
-     * @param deviceId Device ID to check
-     * @param credentialsList List to append to (modified in-place)
-     *
-     * If cache is enabled and device is offline, appends cached credentials.
-     * Skips if device is currently connected (already in list).
-     */
-    void appendCachedCredentialsForOfflineDevice(const QString &deviceId,
-                                                  QList<Shared::OathCredential> &credentialsList);
-
     /**
      * @brief Shows add credential dialog asynchronously (non-blocking)
      * @param deviceId Preselected device ID

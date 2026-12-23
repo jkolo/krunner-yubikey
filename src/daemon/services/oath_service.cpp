@@ -8,26 +8,14 @@
 #include "device_lifecycle_service.h"
 #include "credential_service.h"
 #include "../oath/oath_device_manager.h"
-#include "types/oath_credential_data.h"
 #include "../storage/oath_database.h"
 #include "../storage/secret_storage.h"
 #include "config/live_settings.h"
 #include "../actions/oath_action_coordinator.h"
-#include "../workflows/notification_orchestrator.h"
 #include "../logging_categories.h"
-#include "../utils/qr_code_parser.h"
-#include "../utils/otpauth_uri_parser.h"
-#include "../ui/add_credential_dialog.h"
-#include "utils/device_name_formatter.h"
 
-#include <QDateTime>
-#include <QDebug>
 #include <QCoreApplication>
-#include <QVariantMap>
 #include <QTimer>
-#include <QtConcurrent/QtConcurrent>
-#include <QFutureWatcher>
-#include <KLocalizedString>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -60,6 +48,8 @@ OathService::OathService(QObject *parent)
             m_deviceLifecycleService.get(), &DeviceLifecycleService::onDeviceConnected);
     connect(m_deviceManager.get(), &OathDeviceManager::deviceDisconnected,
             m_deviceLifecycleService.get(), &DeviceLifecycleService::onDeviceDisconnected);
+    connect(m_deviceManager.get(), &OathDeviceManager::passwordStateChanged,
+            m_deviceLifecycleService.get(), &DeviceLifecycleService::onPasswordStateChanged);
 
     // Forward device lifecycle signals from service
     connect(m_deviceLifecycleService.get(), &DeviceLifecycleService::deviceConnected,
@@ -146,17 +136,15 @@ QDateTime OathService::getDeviceLastSeen(const QString &deviceId) const
     return m_deviceLifecycleService->getDeviceLastSeen(deviceId);
 }
 
-bool OathService::savePassword(const QString &deviceId, const QString &password)
+OathResult<void> OathService::savePassword(const QString &deviceId, const QString &password)
 {
-    qCDebug(OathDaemonLog) << "OathService: Delegating savePassword to PasswordService";
     return m_passwordService->savePassword(deviceId, password);
 }
 
-bool OathService::changePassword(const QString &deviceId,
-                                    const QString &oldPassword,
-                                    const QString &newPassword)
+OathResult<void> OathService::changePassword(const QString &deviceId,
+                                             const QString &oldPassword,
+                                             const QString &newPassword)
 {
-    qCDebug(OathDaemonLog) << "OathService: Delegating changePassword to PasswordService";
     return m_passwordService->changePassword(deviceId, oldPassword, newPassword);
 }
 
@@ -187,34 +175,17 @@ AddCredentialResult OathService::addCredential(const QString &deviceId,
 }
 
 void OathService::onCredentialCacheFetched(const QString &deviceId,
-                                             const QList<OathCredential> &credentials)
+                                             const OathResult<QList<OathCredential>> &credentials)
 {
-    // Get device instance to check authentication state
-    auto *device = m_deviceManager->getDevice(deviceId);
-    if (!device) {
-        qCWarning(OathDaemonLog) << "OathService: Device disappeared during credential fetch:" << deviceId;
+    if (!credentials) {
+        qCWarning(OathDaemonLog) << "OathService: Could not read the credentials of" << deviceId << "-" << credentials.error();
         return;
     }
-
-    // Check authentication state (helper extracts authentication logic)
-    bool authenticationFailed = false;
-    QString authError;
-    checkAuthenticationState(deviceId, device, credentials, authenticationFailed, authError);
-
-    // Handle authentication result - delegates to appropriate handler
-    if (authenticationFailed) {
-        handleAuthenticationFailure(deviceId, authError);
-    } else {
-        // If rate-limited, still emit signals but skip database save
-        if (!shouldSaveCredentialsToCache(deviceId)) {
-            qCDebug(OathDaemonLog) << "OathService: Too soon to save the credentials of" << deviceId << "again";
-            Q_EMIT credentialsUpdated(deviceId);
-            Q_EMIT deviceConnectedAndAuthenticated(deviceId);
-            return;
-        }
-
-        handleAuthenticationSuccess(deviceId, device, credentials);
+    if (m_config->enableCredentialsCache() && !m_database->saveCredentials(deviceId, *credentials)) {
+        qCWarning(OathDaemonLog) << "OathService: Failed to save credentials to cache";
     }
+    Q_EMIT credentialsUpdated(deviceId);
+    Q_EMIT deviceConnectedAndAuthenticated(deviceId);
 }
 
 void OathService::clearCredentialsCacheIfDisabled()
@@ -240,118 +211,6 @@ void OathService::applyRateLimit()
             device->setSessionRateLimitMs(rateLimitMs);
         }
     }
-}
-
-void OathService::checkAuthenticationState(const QString &deviceId,
-                                               OathDevice *device,
-                                               const QList<OathCredential> &credentials,
-                                               bool &authenticationFailed,
-                                               QString &authError)
-{
-    // Check if device requires password from database
-    bool requiresPassword = false;
-    auto dbRecord = m_database->getDevice(deviceId);
-    if (dbRecord.has_value()) {
-        requiresPassword = dbRecord->requiresPassword;
-    }
-
-    qCDebug(OathDaemonLog) << "OathService: Authentication state check:";
-    qCDebug(OathDaemonLog) << "  - credentials.isEmpty():" << credentials.isEmpty();
-    qCDebug(OathDaemonLog) << "  - requiresPassword:" << requiresPassword;
-    qCDebug(OathDaemonLog) << "  - device->hasPassword():" << device->hasPassword();
-
-    // AUTHENTICATION DETECTION LOGIC:
-    // Empty credentials + requires password + has password = authentication failed (wrong password)
-    // Empty credentials + requires password + no password = authentication failed (no password available)
-    // Empty credentials + !requires password = device has no credentials (success)
-    // Non-empty credentials = authentication succeeded (or not required)
-
-    authenticationFailed = false;
-    authError.clear();
-
-    if (credentials.isEmpty() && requiresPassword) {
-        qCDebug(OathDaemonLog) << "OathService: Empty credentials for password-protected device - authentication failed";
-        authenticationFailed = true;
-
-        if (device->hasPassword()) {
-            qCWarning(OathDaemonLog) << "OathService: MARKING AS WRONG PASSWORD - device has password but returned empty credentials";
-            authError = i18n("Wrong password");
-        } else {
-            qCWarning(OathDaemonLog) << "OathService: MARKING AS NO PASSWORD - device requires password but none available";
-            authError = i18n("Password required but not available");
-        }
-    } else {
-        qCDebug(OathDaemonLog) << "OathService: Authentication check passed - proceeding";
-    }
-
-    // AUTO-DETECT: If credentials were fetched successfully without password, device doesn't require password
-    if (!authenticationFailed && !device->hasPassword() && !credentials.isEmpty()) {
-        qCDebug(OathDaemonLog) << "OathService: Auto-detected - device doesn't require password";
-        m_database->setRequiresPassword(deviceId, false);
-    }
-}
-
-void OathService::handleAuthenticationFailure(const QString &deviceId,
-                                                 const QString &authError)
-{
-    qCWarning(OathDaemonLog) << "OathService: Authentication failed for device:" << deviceId
-                                 << "error:" << authError;
-
-    // DO NOT emit credentialsUpdated for auth failures
-    // Emit authentication failure signal instead
-    Q_EMIT deviceConnectedAuthenticationFailed(deviceId, authError);
-}
-
-void OathService::handleAuthenticationSuccess(const QString &deviceId,
-                                                 OathDevice *device,
-                                                 const QList<OathCredential> &credentials)
-{
-    Q_UNUSED(device)  // device parameter not used yet, but may be needed for future extensions
-
-    // Save credentials to cache if enabled and rate limit allows
-    if (m_config->enableCredentialsCache() && shouldSaveCredentialsToCache(deviceId)) {
-        qCDebug(OathDaemonLog) << "OathService: Credentials cache enabled, saving" << credentials.size() << "credentials";
-        if (!m_database->saveCredentials(deviceId, credentials)) {
-            qCWarning(OathDaemonLog) << "OathService: Failed to save credentials to cache";
-        } else {
-            qCDebug(OathDaemonLog) << "OathService: Credentials saved to cache successfully";
-            const QMutexLocker locker(&m_lastCredentialSaveMutex);
-            m_lastCredentialSave[deviceId] = QDateTime::currentMSecsSinceEpoch();
-        }
-    } else if (!m_config->enableCredentialsCache()) {
-        qCDebug(OathDaemonLog) << "OathService: Credentials cache disabled, NOT saving to database";
-    }
-
-    qCDebug(OathDaemonLog) << "OathService: Authentication successful for device:" << deviceId;
-
-    // Emit both signals: credentialsUpdated (for backward compat) and deviceConnectedAndAuthenticated (new)
-    Q_EMIT credentialsUpdated(deviceId);
-
-    qCDebug(OathDaemonLog) << "OathService: this=" << this << "thread=" << QThread::currentThreadId()
-                              << "about to emit deviceConnectedAndAuthenticated for device:" << deviceId;
-    Q_EMIT deviceConnectedAndAuthenticated(deviceId);
-    qCDebug(OathDaemonLog) << "OathService: deviceConnectedAndAuthenticated signal emitted successfully";
-}
-
-bool OathService::shouldSaveCredentialsToCache(const QString &deviceId)
-{
-    // Rate limiting check - prevent excessive database writes
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    const int rateLimitMs = m_config->credentialSaveRateLimit();
-
-    // Thread-safe access to m_lastCredentialSave
-    const QMutexLocker locker(&m_lastCredentialSaveMutex);
-    if (m_lastCredentialSave.contains(deviceId)) {
-        const qint64 timeSinceLastSave = now - m_lastCredentialSave[deviceId];
-        if (timeSinceLastSave < rateLimitMs) {
-            qCDebug(OathDaemonLog)
-                << "OathService: Rate limited credential save for" << deviceId
-                << "- last save" << timeSinceLastSave << "ms ago"
-                << "(limit:" << rateLimitMs << "ms)";
-            return false;
-        }
-    }
-    return true;
 }
 
 } // namespace Daemon

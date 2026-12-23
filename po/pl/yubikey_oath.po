@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 00:08+0100\n"
+"POT-Creation-Date: 2026-12-23 11:55+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -165,12 +165,9 @@ msgid "Failed to type code"
 msgstr "Nie udało się wpisać kodu"
 
 #: src/daemon/dbus/oath_device_object.cpp
-#: src/daemon/services/credential_service.cpp
-#: src/shared/ui/change_password_dialog_helper.cpp
-#: src/shared/ui/password_dialog_helper.cpp
 #, kde-format
-msgid "Device not found"
-msgstr "Nie znaleziono urządzenia"
+msgid "The device does not support OATH passwords"
+msgstr "Urządzenie nie obsługuje haseł OATH"
 
 #: src/daemon/input/modifier_key_checker.cpp
 #, kde-format
@@ -192,207 +189,6 @@ msgstr "Alt"
 msgid "AltGr"
 msgstr "AltGr"
 
-#: src/daemon/oath/nitrokey_oath_session.cpp
-#, kde-format
-msgid "Failed to list credentials"
-msgstr "Nie udało się pobrać listy danych"
-
-#: src/daemon/oath/nitrokey_oath_session.cpp
-#, kde-format
-msgid "Session lost"
-msgstr "Utracono sesję"
-
-#: src/daemon/oath/nitrokey_oath_session.cpp
-#, kde-format
-msgid "Failed to list credentials (SW: %1)"
-msgstr "Nie udało się pobrać listy danych (SW: %1)"
-
-#: src/daemon/oath/oath_device.cpp src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Authentication failed"
-msgstr "Uwierzytelnienie nie powiodło się"
-
-#: src/daemon/oath/oath_device.cpp src/daemon/services/oath_service.cpp
-#, kde-format
-msgid "Password required but not available"
-msgstr "Wymagane hasło, ale niedostępne"
-
-#: src/daemon/oath/oath_device.cpp
-#, kde-format
-msgid "Could not check whether a credential with this name already exists"
-msgstr "Nie udało się sprawdzić, czy dane o tej nazwie już istnieją"
-
-#: src/daemon/oath/oath_device.cpp src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Credential with this name already exists on the YubiKey"
-msgstr "Dane o tej nazwie już istnieją na YubiKey"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to select OATH application"
-msgstr "Nie udało się wybrać aplikacji OATH"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to parse SELECT response"
-msgstr "Nie udało się odczytać odpowiedzi na polecenie SELECT"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to communicate with device"
-msgstr "Nie udało się skomunikować z urządzeniem"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Touch required"
-msgstr "Wymagane dotknięcie"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to parse TOTP code from response"
-msgstr "Nie udało się odczytać kodu TOTP z odpowiedzi"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to calculate codes"
-msgstr "Nie udało się obliczyć kodów"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "No challenge received from YubiKey"
-msgstr "YubiKey nie przysłał wyzwania"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Authentication failed - no response"
-msgstr "Uwierzytelnienie nie powiodło się - brak odpowiedzi"
-
-#: src/daemon/oath/yk_oath_session.cpp src/daemon/services/oath_service.cpp
-#, kde-format
-msgid "Wrong password"
-msgstr "Błędne hasło"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to encode credential data"
-msgstr "Nie udało się zakodować danych"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "No response from YubiKey"
-msgstr "Brak odpowiedzi z YubiKey"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Insufficient space on YubiKey"
-msgstr "Brak miejsca na YubiKey"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Authentication required - YubiKey is password protected"
-msgstr "Wymagane uwierzytelnienie - YubiKey jest chroniony hasłem"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Invalid credential data format"
-msgstr "Nieprawidłowy format danych"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to add credential (error code: 0x%1)"
-msgstr "Nie udało się dodać danych (kod błędu: 0x%1)"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#: src/daemon/services/credential_service.cpp
-#, kde-format
-msgid "Credential name cannot be empty"
-msgstr "Nazwa danych nie może być pusta"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to encode credential name"
-msgstr "Nie udało się zakodować nazwy danych"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Credential not found on YubiKey"
-msgstr "Nie znaleziono danych na YubiKey"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Invalid credential name format"
-msgstr "Nieprawidłowy format nazwy danych"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to delete credential (error code: 0x%1)"
-msgstr "Nie udało się usunąć danych (kod błędu: 0x%1)"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Password cannot be empty"
-msgstr "Hasło nie może być puste"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Device ID required for password derivation"
-msgstr "Do wyliczenia klucza z hasła potrzebny jest identyfikator urządzenia"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to derive encryption key"
-msgstr "Nie udało się wyliczyć klucza z hasła"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to create SET_CODE command"
-msgstr "Nie udało się utworzyć polecenia SET_CODE"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Password verification failed - wrong old password"
-msgstr "Weryfikacja hasła nie powiodła się - błędne dotychczasowe hasło"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Authentication required - authenticate with old password first"
-msgstr "Wymagane uwierzytelnienie dotychczasowym hasłem"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to set password (error code: 0x%1)"
-msgstr "Nie udało się ustawić hasła (kod błędu: 0x%1)"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "YubiKey authentication verification failed"
-msgstr "Nie udało się potwierdzić tożsamości YubiKey"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Authentication required - authenticate with current password first"
-msgstr "Wymagane uwierzytelnienie obecnym hasłem"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Failed to remove password (error code: 0x%1)"
-msgstr "Nie udało się usunąć hasła (kod błędu: 0x%1)"
-
-#: src/daemon/oath/yk_oath_session.cpp
-#, kde-format
-msgid "Wrong current password: %1"
-msgstr "Błędne obecne hasło: %1"
-
-#: src/daemon/pcsc/card_transaction.cpp
-#, kde-format
-msgid "Could not access the card (SCardBeginTransaction: 0x%1)"
-msgstr "Nie udało się uzyskać dostępu do karty (SCardBeginTransaction: 0x%1)"
-
-#: src/daemon/pcsc/card_transaction.cpp
-#, kde-format
-msgid "SELECT OATH failed: %1"
-msgstr "Polecenie SELECT OATH nie powiodło się: %1"
-
 #: src/daemon/services/credential_service.cpp
 #, kde-format
 msgid "Showing credential dialog"
@@ -407,6 +203,11 @@ msgstr "Nieprawidłowy typ danych uwierzytelniających (musi być TOTP lub HOTP)
 #, kde-format
 msgid "Invalid parameters: deviceId and credentialName cannot be empty"
 msgstr "Nieprawidłowe parametry: deviceId i credentialName nie mogą być puste"
+
+#: src/daemon/services/credential_service.cpp
+#, kde-format
+msgid "Credential name cannot be empty"
+msgstr "Nazwa danych nie może być pusta"
 
 #: src/daemon/services/credential_service.cpp
 #, kde-format
@@ -627,6 +428,85 @@ msgstr ""
 "• Żadne inne narzędzia do zrzutów ekranu nie są aktywne\n"
 "• Demon ma odpowiednie uprawnienia D-Bus"
 
+#: src/daemon/ui/error_text.cpp src/shared/ui/change_password_dialog_helper.cpp
+#: src/shared/ui/password_dialog_helper.cpp
+#, kde-format
+msgid "Device not found"
+msgstr "Nie znaleziono urządzenia"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Another application is using the device"
+msgstr "Urządzenia używa inny program"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Password required but not available"
+msgstr "Wymagane hasło, ale niedostępne"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Wrong password"
+msgstr "Błędne hasło"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid ""
+"The device has accepted the password, but it could not be saved in KWallet"
+msgstr "Urządzenie przyjęło hasło, ale nie udało się zapisać go w KWallet"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "The device was not touched in time"
+msgstr "Nikt nie dotknął urządzenia na czas"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Credential not found on the device"
+msgstr "Nie znaleziono danych na urządzeniu"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Credential with this name already exists on the device"
+msgstr "Dane o tej nazwie już istnieją na urządzeniu"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "No space left on the device"
+msgstr "Brak miejsca na urządzeniu"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "The device does not support this"
+msgstr "Urządzenie tego nie obsługuje"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "The device does not accept this credential"
+msgstr "Urządzenie nie przyjmuje tych danych"
+
+#: src/daemon/ui/error_text.cpp
+#: src/daemon/workflows/reconnect_workflow_coordinator.cpp
+#: src/daemon/workflows/touch_workflow_coordinator.cpp
+#, kde-format
+msgid "Cancelled"
+msgstr "Anulowano"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Unexpected answer from the device"
+msgstr "Niespodziewana odpowiedź urządzenia"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Unexpected answer from the device (0x%1)"
+msgstr "Niespodziewana odpowiedź urządzenia (0x%1)"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Could not access the device (PC/SC error 0x%1)"
+msgstr "Brak dostępu do urządzenia (błąd PC/SC 0x%1)"
+
 #: src/daemon/utils/otpauth_uri_parser.cpp
 #, kde-format
 msgid "Invalid URI format"
@@ -676,16 +556,6 @@ msgstr "Parametr licznika jest wymagany dla HOTP"
 #, kde-format
 msgid "Invalid counter value"
 msgstr "Nieprawidłowa wartość licznika"
-
-#: src/daemon/utils/qr_code_parser.cpp
-#, kde-format
-msgid "Image is null or invalid"
-msgstr "Obraz jest pusty lub nieprawidłowy"
-
-#: src/daemon/utils/qr_code_parser.cpp
-#, kde-format
-msgid "No QR code found in image or failed to decode"
-msgstr "Nie znaleziono kodu QR w obrazie lub niepowodzenie dekodowania"
 
 #: src/daemon/workflows/notification_orchestrator.cpp
 #, kde-format
@@ -768,12 +638,6 @@ msgstr "Limit czasu"
 #, kde-format
 msgid "YubiKey '%1' was not reconnected in time"
 msgstr "YubiKey '%1' nie został podłączony na czas"
-
-#: src/daemon/workflows/reconnect_workflow_coordinator.cpp
-#: src/daemon/workflows/touch_workflow_coordinator.cpp
-#, kde-format
-msgid "Cancelled"
-msgstr "Anulowano"
 
 #: src/daemon/workflows/reconnect_workflow_coordinator.cpp
 #, kde-format

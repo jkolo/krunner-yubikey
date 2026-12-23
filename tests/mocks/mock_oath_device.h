@@ -7,7 +7,6 @@
 
 #include "daemon/oath/oath_device.h"
 #include "types/oath_credential.h"
-#include "common/result.h"
 #include "shared/utils/version.h"
 #include "shared/types/device_model.h"
 #include <QObject>
@@ -16,6 +15,7 @@
 #include <algorithm>
 #include <optional>
 #include <stop_token>
+#include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -55,165 +55,37 @@ public:
     Shared::Version firmwareVersion() const override { return m_mockFirmwareVersion; }
     Shared::DeviceModel deviceModel() const override { return m_mockDeviceModel; }
     quint32 serialNumber() const override { return m_mockSerialNumber; }
-    bool requiresPassword() const override { return m_mockRequiresPassword; }
     quint8 formFactor() const override { return m_mockFormFactor; }
     QList<Shared::OathCredential> credentials() const override { return m_mockCredentials; }
 
     // ========== OATH Operations ==========
 
-    Shared::Result<Shared::GenerateCodeResult> generateCode(const QString &name) override
+    OathResult<Shared::GenerateCodeResult> generateCode(const QString &) override { return m_codeResult; }
+
+    OathResult<void> addCredential(const Shared::OathCredentialData &, IfExists, const std::stop_token &) override
     {
-        // If custom result is set, return it
-        if (m_mockGenerateCodeResult.has_value()) {
-            return m_mockGenerateCodeResult.value();
-        }
-
-        // Find credential
-        for (const auto &cred : m_mockCredentials) {
-            if (cred.originalName == name) {
-                // Check if should fail
-                if (m_failingCredentials.contains(name)) {
-                    return Shared::Result<Shared::GenerateCodeResult>::error(QStringLiteral("Mock error: credential failed"));
-                }
-
-                // Generate mock code based on touch requirement
-                if (cred.requiresTouch) {
-                    // Touch-required credentials return error until touch simulated
-                    if (!m_touchedCredentials.contains(name)) {
-                        return Shared::Result<Shared::GenerateCodeResult>::error(QStringLiteral("Touch required"));
-                    }
-                }
-
-                return Shared::Result<Shared::GenerateCodeResult>::success({.code = m_generatedCode});
-            }
-        }
-
-        return Shared::Result<Shared::GenerateCodeResult>::error(QStringLiteral("Credential not found"));
+        return m_addResult;
     }
 
-    Shared::Result<void> addCredential(const Shared::OathCredentialData &data, IfExists ifExists,
-                                       const std::stop_token &cancelled) override
+    OathResult<void> deleteCredential(const QString &) override { return m_deleteResult; }
+
+    OathResult<void> authenticateWithPassword(const QString &password) override
     {
-        // If custom result is set, return it
-        if (m_mockAddCredentialResult.has_value()) {
-            return m_mockAddCredentialResult.value();
+        if (!requiresPassword() || password == m_correctPassword) {
+            return {};
         }
+        return std::unexpected(OathError{.kind = OathError::Kind::WrongPassword});
+    }
 
-        // Default behavior: refuse or replace a credential of the same name, as the real device does
-        if (ifExists == IfExists::Refuse
-            && std::ranges::contains(m_mockCredentials, data.name, &Shared::OathCredential::originalName)) {
-            return Shared::Result<void>::error(QStringLiteral("Credential already exists"));
-        }
-        if (cancelled.stop_requested()) {
-            return Shared::Result<void>::error(QStringLiteral("Cancelled"));
-        }
-
-        // Add credential, in place of one with the same name
-        m_mockCredentials.removeIf([&data](const Shared::OathCredential &cred) {
-            return cred.originalName == data.name;
+    OathResult<void> changePassword(const QString &oldPassword, const QString &newPassword) override
+    {
+        return authenticateWithPassword(oldPassword).transform([this, &newPassword] {
+            m_correctPassword = newPassword;
+            setRequiresPassword(!newPassword.isEmpty());
         });
-        Shared::OathCredential newCred;
-        newCred.originalName = data.name;
-        newCred.issuer = data.issuer;
-        newCred.account = data.account;
-        newCred.requiresTouch = data.requireTouch;
-        newCred.isTotp = (data.type == Shared::OathType::TOTP);
-        newCred.type = data.type;
-        newCred.algorithm = data.algorithm;
-        newCred.digits = data.digits;
-        newCred.period = data.period;
-        m_mockCredentials.append(newCred);
-
-        return Shared::Result<void>::success();
     }
 
-    Shared::Result<void> deleteCredential(const QString &name) override
-    {
-        // If custom result is set, return it
-        if (m_mockDeleteCredentialResult.has_value()) {
-            return m_mockDeleteCredentialResult.value();
-        }
-
-        // Default behavior: find and remove credential
-        for (int i = 0; i < m_mockCredentials.size(); ++i) {
-            if (m_mockCredentials[i].originalName == name) {
-                m_mockCredentials.removeAt(i);
-                return Shared::Result<void>::success();
-            }
-        }
-
-        return Shared::Result<void>::error(QStringLiteral("Credential not found"));
-    }
-
-    /**
-     * @brief Authenticates with password
-     * @param password Password to verify
-     * @return Success if password matches, error otherwise
-     */
-    Shared::Result<void> authenticateWithPassword(const QString &password) override
-    {
-        if (!m_mockRequiresPassword) {
-            return Shared::Result<void>::success();
-        }
-
-        if (password == m_correctPassword) {
-            return Shared::Result<void>::success();
-        }
-
-        return Shared::Result<void>::error(QStringLiteral("Invalid password"));
-    }
-
-    /**
-     * @brief Changes device password
-     * @param oldPassword Current password
-     * @param newPassword New password to set
-     * @return Success if old password correct, error otherwise
-     */
-    Shared::Result<void> changePassword(const QString &oldPassword, const QString &newPassword) override
-    {
-        if (!m_mockRequiresPassword) {
-            return Shared::Result<void>::error(QStringLiteral("Device doesn't require password"));
-        }
-
-        if (oldPassword != m_correctPassword) {
-            return Shared::Result<void>::error(QStringLiteral("Wrong old password"));
-        }
-
-        m_correctPassword = newPassword;
-        return Shared::Result<void>::success();
-    }
-
-    /**
-     * @brief Sets password for device
-     * @param password Password to store
-     */
-    void setPassword(const QString &password) override
-    {
-        m_currentPassword = password;
-    }
-
-    /**
-     * @brief Fetches credentials synchronously
-     * @param password Optional password for authentication
-     * @return List of credentials (empty on auth failure)
-     */
-    QList<Shared::OathCredential> fetchCredentialsSync(const QString &password = QString()) override
-    {
-        if (m_mockRequiresPassword && !password.isEmpty() && password != m_correctPassword) {
-            return QList<Shared::OathCredential>(); // Empty list on auth failure
-        }
-        return m_mockCredentials;
-    }
-
-    /**
-     * @brief Updates credential cache asynchronously
-     * @param password Optional password for authentication
-     */
-    void updateCredentialCacheAsync(const QString &password = QString()) override
-    {
-        // Mock implementation - just update credentials synchronously
-        m_mockCredentials = fetchCredentialsSync(password);
-    }
+    void updateCredentialCacheAsync() override {}
 
     // ========== Test Helper Methods ==========
 
@@ -227,125 +99,21 @@ public:
         m_mockSerialNumber = serialNumber;
     }
 
-    /**
-     * @brief Sets mock credentials
-     */
+    /// Without this, the credentials of the key have not been read yet
     void setCredentials(const QList<Shared::OathCredential> &credentials)
     {
         m_mockCredentials = credentials;
+        m_hasReadCredentials = true;
     }
 
-    /**
-     * @brief Sets mock code to return
-     */
-    void setMockCode(const QString &code)
-    {
-        m_generatedCode = code;
-    }
+    void setCodeResult(OathResult<Shared::GenerateCodeResult> result) { m_codeResult = std::move(result); }
+    void setAddResult(OathResult<void> result) { m_addResult = result; }
+    void setDeleteResult(OathResult<void> result) { m_deleteResult = result; }
+    void setCorrectPassword(const QString &password) { m_correctPassword = password; }
 
-    /**
-     * @brief Sets custom result for generateCode()
-     * @param result Result to return (overrides default behavior)
-     */
-    void setMockGenerateCodeResult(const Shared::Result<Shared::GenerateCodeResult> &result)
-    {
-        m_mockGenerateCodeResult = result;
-    }
-
-    /**
-     * @brief Sets custom result for addCredential()
-     * @param result Result to return (overrides default behavior)
-     */
-    void setMockAddCredentialResult(const Shared::Result<void> &result)
-    {
-        m_mockAddCredentialResult = result;
-    }
-
-    /**
-     * @brief Sets custom result for deleteCredential()
-     * @param result Result to return (overrides default behavior)
-     */
-    void setMockDeleteCredentialResult(const Shared::Result<void> &result)
-    {
-        m_mockDeleteCredentialResult = result;
-    }
-
-    /**
-     * @brief Marks credential as touched (allows code generation)
-     */
-    void simulateTouch(const QString &credentialName)
-    {
-        m_touchedCredentials.insert(credentialName);
-    }
-
-    /**
-     * @brief Clears touch for credential
-     */
-    void clearTouch(const QString &credentialName)
-    {
-        m_touchedCredentials.remove(credentialName);
-    }
-
-    /**
-     * @brief Marks credential as failing
-     */
-    void setCredentialFailing(const QString &credentialName, bool failing)
-    {
-        if (failing) {
-            m_failingCredentials.insert(credentialName);
-        } else {
-            m_failingCredentials.remove(credentialName);
-        }
-    }
-
-    /**
-     * @brief Sets the correct password for authentication testing
-     * @param password Password that will authenticate successfully
-     */
-    void setCorrectPassword(const QString &password)
-    {
-        m_correctPassword = password;
-    }
-
-    /**
-     * @brief Configures whether device requires password
-     * @param required True if password required
-     */
     void setRequiresPassword(bool required)
     {
-        m_mockRequiresPassword = required;
-    }
-
-    /**
-     * @brief Gets currently stored password
-     * @return Current password (for verification in tests)
-     */
-    QString currentPassword() const
-    {
-        return m_currentPassword;
-    }
-
-    /**
-     * @brief Creates test credential
-     */
-    static Shared::OathCredential createTestCredential(
-        const QString &name,
-        const QString &issuer,
-        const QString &account,
-        bool requiresTouch = false
-    )
-    {
-        Shared::OathCredential cred;
-        cred.originalName = name;
-        cred.issuer = issuer;
-        cred.account = account;
-        cred.requiresTouch = requiresTouch;
-        cred.isTotp = true;
-        cred.type = OathType::TOTP;
-        cred.algorithm = OathAlgorithm::SHA1;
-        cred.digits = 6;
-        cred.period = 30;
-        return cred;
+        setPasswordState(required ? PasswordState::Known : PasswordState::NotNeeded);
     }
 
 private:
@@ -356,22 +124,12 @@ private:
     Shared::DeviceModel m_mockDeviceModel;
     quint32 m_mockSerialNumber;
     quint8 m_mockFormFactor;
-    bool m_mockRequiresPassword{false};
-
-    // Mock credential data
     QList<Shared::OathCredential> m_mockCredentials;
-    QString m_generatedCode{QStringLiteral("123456")};
-    QSet<QString> m_touchedCredentials;
-    QSet<QString> m_failingCredentials;
+    QString m_correctPassword;
 
-    // Password management
-    QString m_correctPassword;      // Password that will authenticate successfully
-    QString m_currentPassword;      // Currently set password (via setPassword)
-
-    // Custom mock results (overrides default behavior when set)
-    std::optional<Shared::Result<Shared::GenerateCodeResult>> m_mockGenerateCodeResult;
-    std::optional<Shared::Result<void>> m_mockAddCredentialResult;
-    std::optional<Shared::Result<void>> m_mockDeleteCredentialResult;
+    OathResult<Shared::GenerateCodeResult> m_codeResult;
+    OathResult<void> m_addResult;
+    OathResult<void> m_deleteResult;
 };
 
 } // namespace Daemon

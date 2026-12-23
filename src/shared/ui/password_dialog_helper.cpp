@@ -14,6 +14,7 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QFutureWatcher>
 #include <KLocalizedString>
+#include <utility>
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -86,19 +87,22 @@ void showDialog(
                 // KCM stays responsive to input during hardware verification (and a
                 // possible touch wait) — TASK-032. The result is handled on the GUI
                 // thread in the watcher's finished slot (lives on parent's thread).
-                QFuture<bool> const future = QtConcurrent::run([session, password] -> bool {
-                    return session->savePassword(password);
+                QFuture<std::pair<bool, QString>> const future = QtConcurrent::run([session, password] -> std::pair<bool, QString> {
+                    QString errorMessage;
+                    const bool ok = session->savePassword(password, errorMessage);
+                    return {ok, errorMessage};
                 });
 
-                auto *watcher = new QFutureWatcher<bool>(parent);
-                QObject::connect(watcher, &QFutureWatcher<bool>::finished, parent,
+                auto *watcher = new QFutureWatcher<std::pair<bool, QString>>(parent);
+                QObject::connect(watcher, &QFutureWatcher<std::pair<bool, QString>>::finished, parent,
                         [watcher, dialogPtr, devId, onPasswordSuccess] {
                     watcher->deleteLater();
                     if (!dialogPtr) {
                         qCDebug(YubiKeyUILog) << "Password dialog was closed before verification completed";
                         return;
                     }
-                    if (watcher->result()) {
+                    const auto [success, errorMessage] = watcher->result();
+                    if (success) {
                         qCDebug(YubiKeyUILog) << "Password saved successfully for device:" << devId;
                         // Device name is already updated via the deviceNameChanged signal.
                         dialogPtr->accept();
@@ -107,7 +111,7 @@ void showDialog(
                         }
                     } else {
                         qCWarning(YubiKeyUILog) << "Password test failed for device:" << devId;
-                        dialogPtr->showError(i18n("Invalid password. Please try again."));
+                        dialogPtr->showError(errorMessage.isEmpty() ? i18n("Invalid password. Please try again.") : errorMessage);
                         // showError() calls setVerifying(false) internally
                     }
                 });

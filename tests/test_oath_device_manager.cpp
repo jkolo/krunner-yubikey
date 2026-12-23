@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <thread>
+#include <tuple>
 
 #include "daemon/infrastructure/pcsc_worker_pool.h"
 #include "daemon/oath/nitrokey_oath_device.h"
@@ -371,10 +372,10 @@ private Q_SLOTS:
             credentials.deleteCredentialAsync(KEY_ID, NAME);
         });
         addRequest("save password", [](CredentialService &, PasswordService &passwords) {
-            PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { passwords.savePassword(KEY_ID, "password"); });
+            PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { std::ignore = passwords.savePassword(KEY_ID, "password"); });
         });
         addRequest("change password", [](CredentialService &, PasswordService &passwords) {
-            PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { passwords.changePassword(KEY_ID, {}, "password"); });
+            PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { std::ignore = passwords.changePassword(KEY_ID, {}, "password"); });
         });
     }
 

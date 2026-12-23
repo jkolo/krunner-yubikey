@@ -27,15 +27,15 @@ namespace Daemon {
  * @return true if the action should wait for the device (Disconnected /
  *         Connecting / Authenticating / FetchingCredentials); false if it should
  *         run now (Ready) or surface an error (Error — waiting would not help,
- *         e.g. wrong password, so the real error must reach the user).
+ *         so the real error must reach the user).
  */
 [[nodiscard]] inline bool shouldDeferActionUntilReady(Shared::DeviceState state)
 {
     switch (state) {
     case Shared::DeviceState::Ready:
     case Shared::DeviceState::Error:
-        // Ready: run now. Error: don't wait — deviceConnectedAndAuthenticated
-        // would never fire (e.g. wrong password), so surface the real error.
+        // Ready: run now, also if the password is missing. Error: don't wait —
+        // deviceConnectedAndAuthenticated would never fire, so surface the real error.
         return false;
     case Shared::DeviceState::Disconnected:
     case Shared::DeviceState::Connecting:

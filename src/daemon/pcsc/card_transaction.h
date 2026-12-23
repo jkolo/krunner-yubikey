@@ -5,118 +5,41 @@
 
 #pragma once
 
-#include <QString>
-#include <QtClassHelperMacros>
-#include "i_oath_selector.h"
+#include "card_connection.h"
 
 namespace YubiKeyOath {
 namespace Daemon {
 
-class CardConnection;
-
 /**
- * @brief RAII guard for PC/SC transactions with automatic OATH applet selection
+ * @brief Keeps other applications off a card for as long as this exists
  *
- * Purpose:
- * - Provides temporary exclusive access to smart card during OATH operations
- * - Automatically executes BEGIN_TRANSACTION + SELECT OATH in constructor
- * - Automatically executes END_TRANSACTION in destructor (exception-safe)
- * - Enables multi-application card sharing (GnuPG, ykman, etc.) between operations
- *
- * PC/SC Best Practice Pattern (per Microsoft & PC/SC Lite):
- * 1. Connect with SCARD_SHARE_SHARED (allows multiple apps to have connections)
- * 2. Use SCardBeginTransaction() for temporary exclusive access during operation
- * 3. Other applications wait (blocked) until SCardEndTransaction()
- * 4. After transaction ends, other apps can perform their operations
- *
- * Why SELECT OATH in constructor:
- * - Other applications (GnuPG, PIV tools) may SELECT different applets between operations
- * - Each transaction must start with known state: OATH applet selected
- * - Eliminates race conditions where OATH commands go to wrong applet
- *
- * Usage:
- * @code
- * Result<QString> generateCode() {
- *     CardTransaction txn(*m_card, m_session.get());
- *     if (!txn.isValid()) {
- *         return Result<QString>::failure(txn.errorMessage());
- *     }
- *
- *     // OATH applet is now selected, transaction active
- *     // Other apps are blocked from sending APDU
- *     const QByteArray response = sendApdu(calculateCmd);
- *     // ... parse response
- *
- *     // Destructor automatically calls SCardEndTransaction
- *     // Other apps can now access card
- *     return Result<QString>::success(code);
- * }
- * @endcode
- *
- * Thread Safety:
- * - NOT thread-safe - caller must serialize access with mutex
- * - Single transaction per thread
- *
- * Exception Safety:
- * - Destructor ALWAYS calls SCardEndTransaction (even during stack unwinding)
- * - Guaranteed cleanup via RAII pattern
+ * They can use the card in between and select another of its applications. So every transaction has to begin with a
+ * SELECT, after which the key is locked again.
  */
 class CardTransaction
 {
 public:
-    /**
-     * @brief Begins PC/SC transaction and selects OATH applet
-     * @param card Connection that the transaction is for. It must outlive the transaction.
-     * @param session OATH session interface (for SELECT OATH operation)
-     * @param skipOathSelect If true, skip automatic SELECT OATH (for non-OATH operations)
-     *
-     * Constructor performs:
-     * 1. card.beginTransaction() - blocks other apps
-     * 2. session->selectOathApplication() - unless skipOathSelect=true
-     *
-     * If either operation fails, isValid() returns false and errorMessage() contains details.
-     */
-    explicit CardTransaction(CardConnection &card,
-                           IOathSelector *session,
-                           bool skipOathSelect = false);
+    /// @param card has to outlive the transaction
+    explicit CardTransaction(CardConnection &card)
+        : m_card(card)
+        , m_begun(card.beginTransaction())
+    {
+    }
 
-    /**
-     * @brief Ends PC/SC transaction (unblocks other applications)
-     *
-     * Destructor performs:
-     * - card.endTransaction()
-     *
-     * This is called automatically when CardTransaction goes out of scope,
-     * even during exception unwinding (RAII guarantee).
-     */
-    ~CardTransaction();
-
+    ~CardTransaction()
+    {
+        if (m_begun) {
+            m_card.endTransaction();
+        }
+    }
     Q_DISABLE_COPY_MOVE(CardTransaction)
 
-    /**
-     * @brief Check if transaction was successfully started
-     * @return true if BEGIN_TRANSACTION and SELECT OATH succeeded
-     *
-     * Always check this after construction:
-     * @code
-     * CardTransaction txn(card, session);
-     * if (!txn.isValid()) {
-     *     return Result<T>::failure(txn.errorMessage());
-     * }
-     * @endcode
-     */
-    bool isValid() const { return m_transactionStarted && m_error.isEmpty(); }
-
-    /**
-     * @brief Get error message if transaction failed
-     * @return Error description, or empty string if isValid() == true
-     */
-    QString errorMessage() const { return m_error; }
+    /// @return Why the card cannot be used, if it cannot
+    [[nodiscard]] const OathResult<void> &begun() const { return m_begun; }
 
 private:
     CardConnection &m_card;
-    bool m_transactionStarted = false;
-    QString m_error;
+    const OathResult<void> m_begun;
 };
 
 } // namespace Daemon

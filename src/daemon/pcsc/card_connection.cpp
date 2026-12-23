@@ -40,19 +40,38 @@ LONG connectTo(SCARDCONTEXT context, const QString &readerName, SCARDHANDLE &car
     return error;
 }
 
+OathError toOathError(LONG error)
+{
+    qCWarning(YubiKeyPcscLog) << "PC/SC error" << Qt::hex << error;
+    switch (error) {
+    case SCARD_W_REMOVED_CARD:
+    case SCARD_E_NO_SMARTCARD:
+    case SCARD_E_READER_UNAVAILABLE:
+    case SCARD_E_UNKNOWN_READER:
+    case SCARD_E_NO_SERVICE:
+    case SCARD_E_SERVICE_STOPPED:
+    case SCARD_E_INVALID_HANDLE:  // from before the service was restarted
+        return {.kind = OathError::Kind::CardGone};
+    case SCARD_E_SHARING_VIOLATION:
+        return {.kind = OathError::Kind::CardBusy};
+    default:
+        return {.kind = OathError::Kind::Pcsc, .code = static_cast<quint32>(error)};
+    }
+}
+
 } // namespace
 
-std::expected<std::unique_ptr<CardConnection>, LONG> CardConnection::open(const QString &readerName)
+OathResult<std::unique_ptr<CardConnection>> CardConnection::open(const QString &readerName)
 {
     SCARDCONTEXT context = 0;
     if (const LONG error = SCardEstablishContext(SCARD_SCOPE_SYSTEM, nullptr, nullptr, &context); error != SCARD_S_SUCCESS) {
-        return std::unexpected(error);
+        return std::unexpected(toOathError(error));
     }
     auto releaseContext = qScopeGuard([context] { SCardReleaseContext(context); });
 
     SCARDHANDLE card = 0;
     if (const LONG error = connectTo(context, readerName, card); error != SCARD_S_SUCCESS) {
-        return std::unexpected(error);
+        return std::unexpected(toOathError(error));
     }
     releaseContext.dismiss();
     return std::unique_ptr<CardConnection>(new CardConnection(context, card, readerName));
@@ -71,7 +90,7 @@ CardConnection::~CardConnection()
     SCardReleaseContext(m_context);
 }
 
-LONG CardConnection::beginTransaction()
+OathResult<void> CardConnection::beginTransaction()
 {
     LONG error = tryToBeginTransaction();
     for (int i = 0; error == SCARD_W_RESET_CARD && i < MAX_RECONNECTS; ++i) {
@@ -81,7 +100,10 @@ LONG CardConnection::beginTransaction()
             error = tryToBeginTransaction();
         }
     }
-    return error;
+    if (error != SCARD_S_SUCCESS) {
+        return std::unexpected(toOathError(error));
+    }
+    return {};
 }
 
 LONG CardConnection::tryToBeginTransaction()
@@ -122,7 +144,7 @@ void CardConnection::endTransaction()
     }
 }
 
-std::expected<QByteArray, LONG> CardConnection::transmit(const QByteArray &command)
+OathResult<QByteArray> CardConnection::transmit(const QByteArray &command)
 {
     const SCARD_IO_REQUEST protocol{.dwProtocol = SCARD_PROTOCOL_T1, .cbPciLength = sizeof(SCARD_IO_REQUEST)};
     QByteArray answer(MAX_ANSWER, Qt::Uninitialized);
@@ -131,7 +153,7 @@ std::expected<QByteArray, LONG> CardConnection::transmit(const QByteArray &comma
                                      reinterpret_cast<const BYTE *>(command.constData()), static_cast<DWORD>(command.size()),
                                      nullptr, reinterpret_cast<BYTE *>(answer.data()), &length);
     if (error != SCARD_S_SUCCESS) {
-        return std::unexpected(error);
+        return std::unexpected(toOathError(error));
     }
     answer.truncate(static_cast<qsizetype>(length));
     return answer;

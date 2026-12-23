@@ -31,7 +31,6 @@ namespace Daemon {
 using Shared::OathCredentialData;
 using Shared::OathAlgorithm;
 using Shared::OathType;
-using Shared::Result;
 
 AddCredentialDialog::AddCredentialDialog(const OathCredentialData &initialData,
                                         const QList<Shared::DeviceInfo> &availableDevices,
@@ -434,38 +433,22 @@ void AddCredentialDialog::onCaptured(const QImage &image)
     updateOverlayStatus(i18n("Processing QR code"));
 
     // Run QR parsing + URI parsing in background thread (CPU-heavy)
-    QFuture<Result<OathCredentialData>> const future = QtConcurrent::run([image] -> Result<OathCredentialData> {
-        qCDebug(OathDaemonLog) << "AddCredentialDialog: Background QR parsing started";
-
-        // Parse QR code from in-memory image (static method - thread-safe)
-        const auto qrResult = QrCodeParser::parse(image);
-
-        if (qrResult.isError()) {
-            qCWarning(OathDaemonLog) << "AddCredentialDialog: QR parsing failed:" << qrResult.error();
-            return Result<OathCredentialData>::error(i18n("No QR code found in the screenshot. Please try again."));
+    using ScannedCredential = std::expected<OathCredentialData, QString>;
+    QFuture<ScannedCredential> const future = QtConcurrent::run([image] -> ScannedCredential {
+        const std::optional<QString> uri = QrCodeParser::parse(image);
+        if (!uri) {
+            return std::unexpected(i18n("No QR code found in the screenshot. Please try again."));
         }
-
-        QString const otpauthUri = qrResult.value();
-
-        // Parse otpauth URI (static method - thread-safe)
-        auto parseResult = OtpauthUriParser::parse(otpauthUri);
-
-        if (parseResult.isError()) {
-            qCWarning(OathDaemonLog) << "AddCredentialDialog: URI parsing failed:" << parseResult.error();
-            return Result<OathCredentialData>::error(parseResult.error());
-        }
-
-        qCDebug(OathDaemonLog) << "AddCredentialDialog: Credential data parsed successfully";
-        return parseResult;
+        return OtpauthUriParser::parse(*uri);
     });
 
     // Use QFutureWatcher to get notified when QR parsing is done (in UI thread)
-    auto *watcher = new QFutureWatcher<Result<OathCredentialData>>(this);
-    connect(watcher, &QFutureWatcher<Result<OathCredentialData>>::finished,
+    auto *watcher = new QFutureWatcher<ScannedCredential>(this);
+    connect(watcher, &QFutureWatcher<ScannedCredential>::finished,
             this, [this, watcher] {
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Background QR parsing finished";
 
-        const auto result = watcher->result();
+        const ScannedCredential credential = watcher->result();
 
         // Hide overlay (UI thread)
         hideProcessingOverlay();
@@ -476,12 +459,12 @@ void AddCredentialDialog::onCaptured(const QImage &image)
             m_screenshotCapturer = nullptr;
         }
 
-        if (result.isError()) {
-            qCWarning(OathDaemonLog) << "AddCredentialDialog: QR processing failed:" << result.error();
-            showMessage(result.error(), KMessageWidget::Error);
+        if (!credential) {
+            qCWarning(OathDaemonLog) << "AddCredentialDialog: QR processing failed:" << credential.error();
+            showMessage(credential.error(), KMessageWidget::Error);
         } else {
             // Fill form fields with parsed data (UI thread)
-            fillFieldsFromQrData(result.value());
+            fillFieldsFromQrData(*credential);
             showMessage(i18n("QR code scanned successfully. Please review the information below."),
                        KMessageWidget::Positive);
         }

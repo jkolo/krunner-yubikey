@@ -39,7 +39,6 @@ private Q_SLOTS:
         QCOMPARE(settings.touchTimeout(), 10);
         QCOMPARE(settings.enableCredentialsCache(), false);
         QCOMPARE(settings.deviceReconnectTimeout(), 30);
-        QCOMPARE(settings.credentialSaveRateLimit(), 5000);
         QCOMPARE(settings.pcscRateLimitMs(), 0);
         QCOMPARE(settings.persistPortalSession(), true);
     }
@@ -47,7 +46,7 @@ private Q_SLOTS:
     void testReadsFileOfVersion26()
     {
         writeFile("[General]\n"
-                  "CredentialSaveRateLimit=1000\n"
+                  "CredentialSaveRateLimit=1000\n"  // does nothing any more
                   "DeviceReconnectTimeout=120\n"
                   "EnableCredentialsCache=true\n"
                   "NotificationExtraTime=20\n"
@@ -73,7 +72,6 @@ private Q_SLOTS:
         QCOMPARE(settings.touchTimeout(), 30);
         QCOMPARE(settings.enableCredentialsCache(), true);
         QCOMPARE(settings.deviceReconnectTimeout(), 120);
-        QCOMPARE(settings.credentialSaveRateLimit(), 1000);
         QCOMPARE(settings.pcscRateLimitMs(), 50);
         QCOMPARE(settings.persistPortalSession(), false);
     }

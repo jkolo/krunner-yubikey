@@ -9,7 +9,6 @@
 #include "types/oath_credential_data.h"
 #include "oath_device.h"
 #include "nitrokey_oath_session.h"
-#include "common/result.h"
 #include "shared/types/device_model.h"
 
 #include <QByteArray>
@@ -31,7 +30,6 @@ namespace Daemon {
  * Nitrokey-specific behavior:
  * - Creates NitrokeyOathSession internally (uses LIST+CALCULATE, CALCULATE_ALL optional)
  * - Serial number in SELECT response (TAG_SERIAL_NUMBER 0x8F)
- * - Touch required status word: 0x6982 (SecurityStatusNotSatisfied)
  *
  * This class encapsulates all state and operations for a single Nitrokey device,
  * following the Single Responsibility Principle. Methods do not require deviceId
@@ -85,12 +83,6 @@ public:
      * @return Serial number (0 if unavailable)
      */
     quint32 serialNumber() const override { return m_serialNumber; }
-
-    /**
-     * @brief Gets password requirement status
-     * @return true if device requires password (TAG_CHALLENGE present in SELECT), false otherwise
-     */
-    bool requiresPassword() const override { return m_requiresPassword; }
 
     /**
      * @brief Gets device form factor

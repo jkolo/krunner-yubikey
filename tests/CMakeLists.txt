@@ -71,7 +71,6 @@ ecm_add_tests(
     test_password_derivation.cpp
     test_password_service.cpp
     test_pcsc_worker_pool.cpp
-    test_result.cpp
     test_secure_logging.cpp
     test_secure_memory.cpp
     test_settings.cpp
@@ -89,6 +88,7 @@ ecm_add_test(test_clipboard_manager.cpp
 ecm_add_tests(
     test_add_credential.cpp
     test_oath_dbus_service.cpp
+    test_password.cpp
     test_secret_storage.cpp
     LINK_LIBRARIES test_environment daemon_test
 )

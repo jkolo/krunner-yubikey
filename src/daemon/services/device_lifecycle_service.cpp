@@ -62,45 +62,30 @@ QList<DeviceInfo> DeviceLifecycleService::listDevices()
         DeviceInfo info;
         info._internalDeviceId = deviceId;
 
-        // Determine if device is connected and get its state
-        const bool isConnected = connectedDeviceIds.contains(deviceId);
-        if (isConnected) {
-            // Get state from live device object
-            if (const auto *device = m_deviceManager->getDevice(deviceId)) {
-                info.state = device->state();
-            } else {
-                // Device in connected list but no object available - treat as disconnected
-                info.state = Shared::DeviceState::Disconnected;
-            }
-        } else {
-            // Device not connected
-            info.state = Shared::DeviceState::Disconnected;
-        }
-
-        // Get firmware version, device model, serial number, and form factor from connected device
-        if (isConnected) {
-            if (const auto *device = m_deviceManager->getDevice(deviceId)) {
-                info.firmwareVersion = device->firmwareVersion();
-                // Use DeviceModel struct fields directly
-                const DeviceModel& deviceModel = device->deviceModel();
-                info.deviceModel = deviceModel.modelString;
-                info.deviceModelCode = deviceModel.modelCode;  // Numeric model code for icon resolution
-                info.capabilities = deviceModel.capabilities;
-                info.serialNumber = device->serialNumber();
-                info.formFactor = formFactorToString(device->formFactor());
-                info.requiresPassword = device->requiresPassword();
-            }
+        const OathDevice *const device = m_deviceManager->getDevice(deviceId);
+        info.state = device ? device->state() : Shared::DeviceState::Disconnected;
+        if (device) {
+            info.firmwareVersion = device->firmwareVersion();
+            // Use DeviceModel struct fields directly
+            const DeviceModel& deviceModel = device->deviceModel();
+            info.deviceModel = deviceModel.modelString;
+            info.deviceModelCode = deviceModel.modelCode;  // Numeric model code for icon resolution
+            info.capabilities = deviceModel.capabilities;
+            info.serialNumber = device->serialNumber();
+            info.formFactor = formFactorToString(device->formFactor());
+            info.requiresPassword = device->requiresPassword();
+            info.hasValidPassword = device->hasValidPassword();
         }
 
         // Get from database
         auto dbRecord = m_database->getDevice(deviceId);
         if (dbRecord.has_value()) {
             info.deviceName = DeviceNameFormatter::getDeviceDisplayName(deviceId, m_database);
-            info.requiresPassword = dbRecord->requiresPassword;
             info.lastSeen = dbRecord->lastSeen;
 
-            // For disconnected devices, populate firmware/model/serial from database cache
-            if (!isConnected) {
+            // For disconnected devices, everything comes from the database cache
+            if (!device) {
+                info.requiresPassword = dbRecord->requiresPassword;
                 info.serialNumber = dbRecord->serialNumber;
                 info.firmwareVersion = dbRecord->firmwareVersion;
                 info.deviceModel = deviceModelToString(dbRecord->deviceModel);  // Brand-aware conversion
@@ -113,28 +98,13 @@ QList<DeviceInfo> DeviceLifecycleService::listDevices()
         } else {
             // New device - generate name with full device ID
             info.deviceName = generateDefaultDeviceName(deviceId);
-
-            // For offline new devices, default to requiring password (safe default)
-            // For connected new devices, requiresPassword was already set from device at line 75
-            if (!isConnected) {
-                info.requiresPassword = true;
-            }
-
-            // Add to database with actual requiresPassword value
             m_database->addDevice(deviceId, info.deviceName, info.requiresPassword);
         }
 
-        // Update last seen for connected devices
-        if (isConnected) {
+        if (device) {
             m_database->updateLastSeen(deviceId);
-        }
-
-        // Check if we have valid password in KWallet
-        if (info.requiresPassword) {
-            const QString storedPassword = m_secretStorage->loadPasswordSync(deviceId).data();
-            info.hasValidPassword = !storedPassword.isEmpty();
         } else {
-            info.hasValidPassword = true;
+            info.hasValidPassword = !info.requiresPassword || !m_secretStorage->loadPasswordSync(deviceId).data().isEmpty();
         }
 
         devices.append(info);
@@ -259,11 +229,10 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
     if (!m_database->hasDevice(deviceId)) {
         m_database->addDevice(deviceId, generateDefaultDeviceName(deviceId), device->requiresPassword());
     }
+    onPasswordStateChanged(deviceId);  // by another program, while the key was not here
     updateRecord(*device);
 
-    // Check if device requires password and load it from KWallet
-    auto dbRecord = m_database->getDevice(deviceId);
-    if (dbRecord.has_value() && dbRecord->requiresPassword) {
+    if (device->requiresPassword()) {
         qCDebug(OathDaemonLog) << "DeviceLifecycleService: Device requires password, loading ASYNCHRONOUSLY from KWallet:" << deviceId;
 
         // Set device state to Authenticating (password loading phase)
@@ -286,32 +255,26 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
 
             // Process result on main thread (lease keeps the device alive until then)
             QMetaObject::invokeMethod(this, [deviceId, lease, dev, password] {
-                if (!password.isEmpty()) {
-                    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Password loaded successfully from KWallet";
-
-                    // Save password in device for future use
-                    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Calling setPassword() for device:" << deviceId;
-                    dev->setPassword(password);
-
-                    // Trigger credential cache update with password
-                    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Starting async credential fetch with password for device:" << deviceId;
-                    dev->updateCredentialCacheAsync(password);
-                } else {
+                if (password.isEmpty()) {
                     qCDebug(OathDaemonLog) << "DeviceLifecycleService: No password in KWallet for device:" << deviceId;
-                    // Try without password
-                    dev->updateCredentialCacheAsync(QString());
+                } else {
+                    dev->setPassword(password);
                 }
+                dev->updateCredentialCacheAsync();
             }, Qt::QueuedConnection);
         });
     } else {
-        qCDebug(OathDaemonLog) << "DeviceLifecycleService: Device doesn't require password, fetching credentials";
-        auto *dev = m_deviceManager->getDevice(deviceId);
-        if (dev) {
-            dev->updateCredentialCacheAsync(QString());
-        }
+        device->updateCredentialCacheAsync();
     }
 
     Q_EMIT deviceConnected(deviceId);
+}
+
+void DeviceLifecycleService::onPasswordStateChanged(const QString &deviceId)
+{
+    if (const OathDevice *device = m_deviceManager->getDevice(deviceId)) {
+        m_database->setRequiresPassword(deviceId, device->requiresPassword());
+    }
 }
 
 void DeviceLifecycleService::updateRecord(const OathDevice &device)

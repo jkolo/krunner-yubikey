@@ -12,6 +12,7 @@
 #include "oath_settings.h"
 #include "../logging_categories.h"
 #include "../ui/add_credential_dialog.h"
+#include "../ui/error_text.h"
 #include "../notification/dbus_notification_manager.h"
 #include "utils/device_name_formatter.h"
 
@@ -85,68 +86,30 @@ void CredentialService::forgetCodes(const QString &deviceId)
     m_pendingGenerations.removeIf(isOfDevice);
 }
 
-void CredentialService::appendCachedCredentialsForOfflineDevice(
-    const QString &deviceId,
-    QList<OathCredential> &credentialsList)
-{
-    if (!m_config->enableCredentialsCache()) {
-        return;
-    }
-
-    // Skip if device is currently connected AND credentials already in list
-    // (but allow if credentials list is empty - device connected but not initialized yet)
-    if (m_deviceManager->getDevice(deviceId) && !credentialsList.isEmpty()) {
-        return;
-    }
-
-    // Get cached credentials for this offline device (or connected but not initialized)
-    const auto cached = m_database->getCredentials(deviceId);
-    if (!cached.isEmpty()) {
-        qCDebug(OathDaemonLog) << "CredentialService: Adding" << cached.size()
-                                  << "cached credentials for offline device:" << deviceId;
-        credentialsList.append(cached);
-    }
-}
-
 QList<OathCredential> CredentialService::getCredentials(const QString &deviceId)
 {
-    qCDebug(OathDaemonLog) << "CredentialService: getCredentials for device:" << deviceId;
-
-    QList<OathCredential> credentials;
-
-    if (deviceId.isEmpty()) {
-        // Get from all connected devices
-        credentials = m_deviceManager->getCredentials();
-
-        // Add cached credentials for all offline devices
-        const auto allDevices = m_database->getAllDevices();
-        for (const auto &deviceRecord : allDevices) {
-            appendCachedCredentialsForOfflineDevice(deviceRecord.deviceId, credentials);
-        }
-    } else {
-        // Get from specific device
-        const auto *device = m_deviceManager->getDevice(deviceId);
-        if (device) {
-            credentials = device->credentials();
-            // If device is connected but credentials not yet loaded in memory, fall back to cache
-            if (credentials.isEmpty()) {
-                qCDebug(OathDaemonLog) << "CredentialService: Device connected but credentials not in memory, using database cache";
-                appendCachedCredentialsForOfflineDevice(deviceId, credentials);
-            }
-        } else {
-            // Device offline - try cached credentials
-            appendCachedCredentialsForOfflineDevice(deviceId, credentials);
-        }
+    const OathDevice *const device = m_deviceManager->getDevice(deviceId);
+    if (device && device->hasReadCredentials()) {
+        return device->credentials();
     }
-
-    qCDebug(OathDaemonLog) << "CredentialService: Returning" << credentials.size() << "credentials";
-    return credentials;
+    return m_config->enableCredentialsCache() ? m_database->getCredentials(deviceId) : QList<OathCredential>();
 }
 
 QList<OathCredential> CredentialService::getCredentials()
 {
-    // Delegate to existing method with empty deviceId (= all devices)
-    return getCredentials(QString());
+    QStringList deviceIds = m_deviceManager->getConnectedDeviceIds();
+    const QList<OathDatabase::DeviceRecord> knownDevices = m_database->getAllDevices();
+    for (const OathDatabase::DeviceRecord &device : knownDevices) {
+        if (!deviceIds.contains(device.deviceId)) {
+            deviceIds.append(device.deviceId);
+        }
+    }
+
+    QList<OathCredential> credentials;
+    for (const QString &deviceId : std::as_const(deviceIds)) {
+        credentials.append(getCredentials(deviceId));
+    }
+    return credentials;
 }
 
 bool CredentialService::needsInteractiveMode(const QString &deviceId,
@@ -207,7 +170,7 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
     const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        return {.status = QStringLiteral("Error"), .message = i18n("Device not found")};
+        return {.status = QStringLiteral("Error"), .message = errorText({.kind = OathError::Kind::CardGone})};
     }
 
     // Build credential data from parameters (with defaults for empty values)
@@ -262,11 +225,10 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
     }
 
     // Add credential to device
-    const auto result = device->addCredential(data);
-
-    if (result.isError()) {
-        qCWarning(OathDaemonLog) << "CredentialService: Failed to add credential:" << result.error();
-        return {.status = QStringLiteral("Error"), .message = result.error()};
+    const OathResult<void> added = device->addCredential(data);
+    if (!added) {
+        qCWarning(OathDaemonLog) << "CredentialService: Failed to add credential:" << added.error();
+        return {.status = QStringLiteral("Error"), .message = errorText(added.error())};
     }
 
     qCDebug(OathDaemonLog) << "CredentialService: Credential added successfully";
@@ -325,7 +287,7 @@ void CredentialService::generateCodeAsync(const QString &deviceId, const QString
     const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
     if (!*lease) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        Q_EMIT codeGenerated(deviceId, credentialName, QString(), 0, i18n("Device not found"));
+        Q_EMIT codeGenerated(deviceId, credentialName, QString(), 0, errorText({.kind = OathError::Kind::CardGone}));
         return;
     }
     OathDevice *device = lease->get();
@@ -339,23 +301,25 @@ void CredentialService::generateCodeAsync(const QString &deviceId, const QString
         qCDebug(OathDaemonLog) << "CredentialService: [Worker] Generating code for:" << credentialName;
 
         // PC/SC operation (100-500ms, or longer if touch required)
-        const Result<GenerateCodeResult> result = device->generateCode(credentialName);
-        if (result.isError()) {
-            qCWarning(OathDaemonLog) << "CredentialService: [Worker] Failed to generate code:" << result.error();
+        const OathResult<GenerateCodeResult> code = device->generateCode(credentialName);
+        if (!code) {
+            qCWarning(OathDaemonLog) << "CredentialService: [Worker] Failed to generate code:" << code.error();
         }
 
         // Emit result on main thread and update cache
-        QMetaObject::invokeMethod(this, [this, deviceId, credentialName, result, key] {
+        QMetaObject::invokeMethod(this, [this, deviceId, credentialName, code, key] {
             // Removes nothing if forgetCodes() was called in the meantime
             const bool isCurrent = m_pendingGenerations.remove(key);
-
-            // A HOTP code can be used only once
-            const GenerateCodeResult generated = result.valueOr({});
-            if (isCurrent && generated.validUntil > 0) {
-                m_codeCache[key] = generated;
+            if (!code) {
+                Q_EMIT codeGenerated(deviceId, credentialName, QString(), 0, errorText(code.error()));
+                return;
             }
 
-            Q_EMIT codeGenerated(deviceId, credentialName, generated.code, generated.validUntil, result.error());
+            // A HOTP code can be used only once
+            if (isCurrent && code->validUntil > 0) {
+                m_codeCache[key] = *code;
+            }
+            Q_EMIT codeGenerated(deviceId, credentialName, code->code, code->validUntil, QString());
         }, Qt::QueuedConnection);
     });
 }
@@ -376,7 +340,7 @@ void CredentialService::deleteCredentialAsync(const QString &deviceId, const QSt
     const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
     if (!*lease) {
         qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        Q_EMIT credentialDeleted(deviceId, credentialName, false, i18n("Device not found"));
+        Q_EMIT credentialDeleted(deviceId, credentialName, false, errorText({.kind = OathError::Kind::CardGone}));
         return;
     }
     OathDevice *device = lease->get();
@@ -387,25 +351,17 @@ void CredentialService::deleteCredentialAsync(const QString &deviceId, const QSt
         qCDebug(OathDaemonLog) << "CredentialService: [Worker] Deleting credential:" << credentialName;
 
         // PC/SC operation (100-500ms)
-        const Result<void> result = device->deleteCredential(credentialName);
-
-        bool success = false;
-        QString error;
-
-        if (result.isSuccess()) {
-            success = true;
-            qCDebug(OathDaemonLog) << "CredentialService: [Worker] Credential deleted successfully";
-        } else {
-            error = result.error();
-            qCWarning(OathDaemonLog) << "CredentialService: [Worker] Failed to delete credential:" << error;
+        const OathResult<void> deleted = device->deleteCredential(credentialName);
+        if (!deleted) {
+            qCWarning(OathDaemonLog) << "CredentialService: [Worker] Failed to delete credential:" << deleted.error();
         }
 
         // Emit result on main thread
-        QMetaObject::invokeMethod(this, [this, deviceId, credentialName, success, error] {
-            Q_EMIT credentialDeleted(deviceId, credentialName, success, error);
+        QMetaObject::invokeMethod(this, [this, deviceId, credentialName, deleted] {
+            Q_EMIT credentialDeleted(deviceId, credentialName, deleted.has_value(), deleted ? QString() : errorText(deleted.error()));
 
             // Also emit credentialsUpdated if successful
-            if (success) {
+            if (deleted) {
                 Q_EMIT credentialsUpdated(deviceId);
             }
         }, Qt::QueuedConnection);
@@ -560,7 +516,7 @@ void CredentialService::saveCredentialToDeviceAsync(DeviceLease device,
 
     // Run addCredential in background thread to avoid blocking UI. The lease (captured
     // by value) keeps the device alive for the worker and the result watcher.
-    QFuture<Result<void>> const future = QtConcurrent::run([lease, dev, data, cancelled] -> Result<void> {
+    QFuture<OathResult<void>> const future = QtConcurrent::run([lease, dev, data, cancelled] -> OathResult<void> {
         qCDebug(OathDaemonLog) << "CredentialService: Background thread - starting addCredential";
 
         // Make copy for modification
@@ -577,14 +533,13 @@ void CredentialService::saveCredentialToDeviceAsync(DeviceLease device,
     });
 
     // Watch future and handle result in UI thread
-    auto *watcher = new QFutureWatcher<Result<void>>(this);
-    connect(watcher, &QFutureWatcher<Result<void>>::finished,
+    auto *watcher = new QFutureWatcher<OathResult<void>>(this);
+    connect(watcher, &QFutureWatcher<OathResult<void>>::finished,
             this, [this, watcher, dialog, lease, dev, data] {
         qCDebug(OathDaemonLog) << "CredentialService: Background thread finished";
 
-        const auto result = watcher->result();
-
-        if (result.isSuccess()) {
+        const OathResult<void> added = watcher->result();
+        if (added) {
             qCDebug(OathDaemonLog) << "CredentialService: Credential added successfully";
 
             // Show success notification if enabled
@@ -609,9 +564,9 @@ void CredentialService::saveCredentialToDeviceAsync(DeviceLease device,
             // Emit signal
             Q_EMIT credentialsUpdated(dev->deviceId());
         } else {
-            qCWarning(OathDaemonLog) << "CredentialService: Failed to add credential:" << result.error();
+            qCWarning(OathDaemonLog) << "CredentialService: Failed to add credential:" << added.error();
             if (dialog) {
-                dialog->showSaveResult(false, result.error());
+                dialog->showSaveResult(false, errorText(added.error()));
             }
         }
 

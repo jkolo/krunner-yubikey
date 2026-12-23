@@ -74,7 +74,7 @@ void OathDeviceSessionProxy::connectToSignals()
     );
 }
 
-bool OathDeviceSessionProxy::savePassword(const QString &password)
+bool OathDeviceSessionProxy::savePassword(const QString &password, QString &errorMessage)
 {
     if (!m_interface || !m_interface->isValid()) {
         qCWarning(OathDeviceSessionProxyLog) << "Cannot save password: D-Bus interface invalid";
@@ -84,8 +84,9 @@ bool OathDeviceSessionProxy::savePassword(const QString &password)
     const QDBusReply<bool> reply = m_interface->call(QStringLiteral("SavePassword"), password);
 
     if (!reply.isValid()) {
+        errorMessage = reply.error().message();
         qCWarning(OathDeviceSessionProxyLog) << "SavePassword failed for" << m_objectPath
-                                              << "Error:" << reply.error().message();
+                                              << "Error:" << errorMessage;
         return false;
     }
 

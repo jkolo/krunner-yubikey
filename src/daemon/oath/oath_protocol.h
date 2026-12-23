@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "../oath_error.h"
 #include "apdu.h"
 #include "shared/types/oath_credential.h"
 #include "shared/types/oath_credential_data.h"
@@ -32,16 +33,6 @@ namespace Daemon {
 namespace OathProtocol {
 
 using namespace YubiKeyOath::Shared;
-
-// Status words
-inline constexpr quint16 SW_SECURITY_STATUS_NOT_SATISFIED = 0x6982;
-inline constexpr quint16 SW_NAME_EXISTS = 0x6983;  ///< Nitrokey since firmware 1.6; a YubiKey overwrites
-inline constexpr quint16 SW_NO_SUCH_OBJECT = 0x6984;
-inline constexpr quint16 SW_CONDITIONS_NOT_SATISFIED = 0x6985;
-inline constexpr quint16 SW_WRONG_DATA = 0x6A80;
-inline constexpr quint16 SW_INSUFFICIENT_SPACE = 0x6A84;
-inline constexpr quint16 SW_INS_NOT_SUPPORTED = 0x6D00;
-inline constexpr quint16 SW_CLA_NOT_SUPPORTED = 0x6E00;
 
 /// Length of a TOTP time step in seconds if the name of the credential does not say otherwise
 inline constexpr int DEFAULT_PERIOD = 30;
@@ -122,6 +113,9 @@ struct SelectResponse {
 
 /// @param value The number of digits, followed by four bytes from the HMAC (RFC 4226, 5.3)
 [[nodiscard]] QString formatCode(const QByteArray &value);
+
+/// @return Why a key has refused a command. It must not have been locked, except for SELECT and VALIDATE.
+[[nodiscard]] OathError errorOf(const CommandApdu &command, quint16 statusWord);
 
 // Serial number of a YubiKey
 

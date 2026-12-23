@@ -20,6 +20,14 @@ namespace OathProtocol {
 
 namespace {
 
+constexpr quint8 INS_PUT = 0x01;
+constexpr quint8 INS_DELETE = 0x02;
+constexpr quint8 INS_SET_CODE = 0x03;
+constexpr quint8 INS_LIST = 0xA1;
+constexpr quint8 INS_CALCULATE = 0xA2;
+constexpr quint8 INS_VALIDATE = 0xA3;
+constexpr quint8 INS_CALCULATE_ALL = 0xA4;
+
 constexpr quint8 TAG_NAME = 0x71;  // the salt in the answer to SELECT
 constexpr quint8 TAG_LIST_ENTRY = 0x72;
 constexpr quint8 TAG_KEY = 0x73;
@@ -164,12 +172,12 @@ CommandApdu createSelectCommand()
 
 CommandApdu createListCommand(bool withProperties)
 {
-    return {.instruction = 0xA1, .data = withProperties ? QByteArray(1, 0x01) : QByteArray(), .expectsData = true};
+    return {.instruction = INS_LIST, .data = withProperties ? QByteArray(1, 0x01) : QByteArray(), .expectsData = true};
 }
 
 CommandApdu createCalculateCommand(const QString &name, const QByteArray &challenge)
 {
-    CommandApdu command{.instruction = 0xA2, .p2 = 0x01};  // only the bytes that the code is made from
+    CommandApdu command{.instruction = INS_CALCULATE, .p2 = 0x01};  // only the bytes that the code is made from
     appendTlv(command.data, TAG_NAME, name.toUtf8());
     appendTlv(command.data, TAG_CHALLENGE, challenge);
     return command;
@@ -177,14 +185,14 @@ CommandApdu createCalculateCommand(const QString &name, const QByteArray &challe
 
 CommandApdu createCalculateAllCommand(const QByteArray &challenge)
 {
-    CommandApdu command{.instruction = 0xA4, .p2 = 0x01};
+    CommandApdu command{.instruction = INS_CALCULATE_ALL, .p2 = 0x01};
     appendTlv(command.data, TAG_CHALLENGE, challenge);
     return command;
 }
 
 CommandApdu createValidateCommand(const QByteArray &response, const QByteArray &challenge)
 {
-    CommandApdu command{.instruction = 0xA3};
+    CommandApdu command{.instruction = INS_VALIDATE};
     appendTlv(command.data, TAG_RESPONSE, response);
     appendTlv(command.data, TAG_CHALLENGE, challenge);
     return command;
@@ -200,7 +208,7 @@ std::optional<CommandApdu> createPutCommand(const OathCredentialData &data)
     key += static_cast<char>(data.digits);
     key += fitSecret(secret, data.algorithm);
 
-    CommandApdu command{.instruction = 0x01};
+    CommandApdu command{.instruction = INS_PUT};
     appendTlv(command.data, TAG_NAME, storedName(data.name));
     appendTlv(command.data, TAG_KEY, key);
     if (data.requireTouch) {
@@ -217,7 +225,7 @@ std::optional<CommandApdu> createPutCommand(const OathCredentialData &data)
 
 CommandApdu createDeleteCommand(const QString &name)
 {
-    CommandApdu command{.instruction = 0x02};
+    CommandApdu command{.instruction = INS_DELETE};
     appendTlv(command.data, TAG_NAME, name.toUtf8());
     return command;
 }
@@ -227,7 +235,7 @@ CommandApdu createSetCodeCommand(const QByteArray &key, const QByteArray &challe
     QByteArray typedKey(1, typeAndAlgorithm(OathType::TOTP, OathAlgorithm::SHA1));
     typedKey += key;
 
-    CommandApdu command{.instruction = 0x03};
+    CommandApdu command{.instruction = INS_SET_CODE};
     appendTlv(command.data, TAG_KEY, typedKey);
     appendTlv(command.data, TAG_CHALLENGE, challenge);
     appendTlv(command.data, TAG_RESPONSE, response);
@@ -236,7 +244,7 @@ CommandApdu createSetCodeCommand(const QByteArray &key, const QByteArray &challe
 
 CommandApdu createRemoveCodeCommand()
 {
-    CommandApdu command{.instruction = 0x03};
+    CommandApdu command{.instruction = INS_SET_CODE};
     appendTlv(command.data, TAG_KEY, {});
     return command;
 }
@@ -356,6 +364,46 @@ QString formatCode(const QByteArray &value)
     const int digits = static_cast<quint8>(value.front());
     const quint32 number = qFromBigEndian<quint32>(value.sliced(1).constData()) & 0x7FFFFFFF;  // RFC 4226 leaves out the highest bit
     return QString::number(number).rightJustified(digits, QLatin1Char('0')).right(digits);
+}
+
+OathError errorOf(const CommandApdu &command, quint16 statusWord)
+{
+    const bool usesCredential = command.instruction == INS_CALCULATE || command.instruction == INS_DELETE;
+    switch (statusWord) {
+    case 0x6982:  // ykman says for this that nobody has touched the key
+        return {.kind = command.instruction == INS_VALIDATE ? OathError::Kind::WrongPassword : OathError::Kind::TouchTimeout};
+    case 0x6985:  // the same, as other applications of YubiKeys tell it
+        if (command.instruction == INS_CALCULATE) {
+            return {.kind = OathError::Kind::TouchTimeout};
+        }
+        break;
+    case 0x6983:  // from a Nitrokey since firmware 1.6. All others overwrite the credential.
+        return {.kind = OathError::Kind::AlreadyExists};
+    case 0x6984:
+        if (usesCredential) {
+            return {.kind = OathError::Kind::NoSuchCredential};
+        }
+        break;
+    case 0x6A80:
+        if (command.instruction == INS_VALIDATE) {
+            return {.kind = OathError::Kind::WrongPassword};
+        }
+        if (command.instruction == INS_PUT) {
+            return {.kind = OathError::Kind::InvalidData};
+        }
+        break;
+    case 0x6A82:  // A Nitrokey also uses it for credentials
+        return {.kind = usesCredential ? OathError::Kind::NoSuchCredential : OathError::Kind::NotSupported};
+    case 0x6A84:
+        return {.kind = OathError::Kind::KeyFull};
+    case 0x6A81:  // from a Nitrokey for SHA-512
+    case 0x6D00:
+    case 0x6E00:
+        return {.kind = OathError::Kind::NotSupported};
+    default:
+        break;
+    }
+    return {.kind = OathError::Kind::Protocol, .code = statusWord};
 }
 
 // Serial number of a YubiKey

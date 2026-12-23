@@ -9,7 +9,6 @@
 #include <QString>
 #include <QTimer>
 #include <optional>
-#include "common/result.h"
 #include "types/oath_credential.h"
 #include "../../shared/types/yubikey_model.h"
 
@@ -17,13 +16,11 @@ namespace YubiKeyOath {
 namespace Shared {
 class OathSettings;
 struct OathCredential;  // Forward declaration
-template<typename T> class Result;  // Forward declaration
 }
 
 namespace Daemon {
 using Shared::OathSettings;
 using Shared::OathCredential;
-using Shared::Result;
 
 // Forward declarations
 class OathService;

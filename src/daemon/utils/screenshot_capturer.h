@@ -8,7 +8,6 @@
 #include <QObject>
 #include <QString>
 #include <QImage>
-#include "common/result.h"
 
 // Forward declarations
 class QDBusInterface;
@@ -16,7 +15,6 @@ class QDBusConnection;
 
 namespace YubiKeyOath {
 namespace Daemon {
-using Shared::Result;
 
 /**
  * @brief RAII wrapper for Unix file descriptors

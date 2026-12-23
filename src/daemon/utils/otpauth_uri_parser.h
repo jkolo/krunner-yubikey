@@ -6,12 +6,11 @@
 #pragma once
 
 #include <QString>
+#include <expected>
 #include "types/oath_credential_data.h"
-#include "common/result.h"
 
 namespace YubiKeyOath {
 namespace Daemon {
-using Shared::Result;
 using Shared::OathCredentialData;
 
 /**
@@ -40,13 +39,13 @@ public:
     /**
      * @brief Parses otpauth:// URI into OathCredentialData
      * @param uri otpauth:// URI string
-     * @return Result with OathCredentialData on success, error message on failure
+     * @return The credential, or a message for the user that says what is wrong
      *
      * Example URIs:
      * - otpauth://totp/Example:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example
      * - otpauth://hotp/ACME:john@example.com?secret=HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ&issuer=ACME&counter=0
      */
-    static Result<OathCredentialData> parse(const QString &uri);
+    [[nodiscard]] static std::expected<OathCredentialData, QString> parse(const QString &uri);
 };
 
 } // namespace Daemon

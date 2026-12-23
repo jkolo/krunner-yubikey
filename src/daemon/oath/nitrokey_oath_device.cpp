@@ -25,31 +25,23 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
     // Initialize base class protected members
     m_deviceId = deviceId;
     m_card = std::move(card);
-    m_requiresPassword = requiresPassword;
+    m_passwordState = requiresPassword ? PasswordState::Known : PasswordState::NotNeeded;
 
     // Initialize session after all members are set
-    m_session = std::make_unique<NitrokeyOathSession>(*m_card, deviceId);
+    m_session = std::make_unique<NitrokeyOathSession>(*m_card);
 
     qCDebug(YubiKeyOathDeviceLog) << "Created for device" << m_deviceId
              << "reader:" << readerName();
 
-    // Initialize OATH session immediately (following Yubico yubikey-manager pattern)
-    // This ensures the session is active and ready for CALCULATE ALL without
-    // executing SELECT before every request (major performance optimization)
-    QByteArray sessionChallenge;
-    const auto selectResult = m_session->selectOathApplication(sessionChallenge, m_firmwareVersion);
-    if (selectResult.isError()) {
-        qCWarning(YubiKeyOathDeviceLog) << "Failed to initialize OATH session:" << selectResult.error();
-        // Continue anyway - session will retry on first operation if needed
-    } else {
-        qCDebug(YubiKeyOathDeviceLog) << "OATH session initialized successfully, firmware version:" << m_firmwareVersion.toString();
+    if (const auto selected = m_session->select()) {
+        m_firmwareVersion = selected->version;
     }
 
     // Get extended device information (model, serial number, form factor)
     // Nitrokey uses SELECT command (0x79 tag) for firmware and serial
-    const auto extResult = m_session->getExtendedDeviceInfo(readerName());
-    if (extResult.isError()) {
-        qCWarning(YubiKeyOathDeviceLog) << "Failed to get extended device info:" << extResult.error();
+    const std::optional<ExtendedDeviceInfo> extInfo = m_session->getExtendedDeviceInfo(readerName());
+    if (!extInfo) {
+        qCWarning(YubiKeyOathDeviceLog) << "Failed to get extended device info";
         // Fallback to Nitrokey-specific model detection from reader name + firmware
         const Shared::DeviceModel detectedModel = detectNitrokeyModel(readerName(), m_firmwareVersion, 0);
         m_deviceModel = detectedModel;
@@ -58,11 +50,10 @@ NitrokeyOathDevice::NitrokeyOathDevice(const QString &deviceId,
                                        << "(" << QString::number(detectedModel.modelCode, 16) << ")";
     } else {
         // Use precise data from SELECT response
-        const ExtendedDeviceInfo &extInfo = extResult.value();
-        if (extInfo.firmwareVersion.isValid()) {
-            m_firmwareVersion = extInfo.firmwareVersion;
+        if (extInfo->firmwareVersion.isValid()) {
+            m_firmwareVersion = extInfo->firmwareVersion;
         }
-        m_serialNumber = extInfo.serialNumber;
+        m_serialNumber = extInfo->serialNumber;
 
         // Detect model with serial number for better variant detection
         const Shared::DeviceModel detectedModel = detectNitrokeyModel(readerName(), m_firmwareVersion, m_serialNumber);

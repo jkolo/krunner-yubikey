@@ -20,6 +20,8 @@
       <arg direction="in" type="s" name="newPassword"/>
       <arg direction="out" type="b" name="success"/>
       <annotation name="org.freedesktop.DBus.Method.NoReply" value="false"/>
+      <!-- An empty new password removes it. The result is always true. -->
+      <!-- Errors: pl.jkolo.yubikey.oath.Error.WrongPassword, .PasswordNotSaved (the device has the new one nevertheless), .NotSupported and others -->
     </method>
 
     <method name="Forget">

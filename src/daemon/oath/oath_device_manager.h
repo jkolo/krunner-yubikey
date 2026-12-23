@@ -215,7 +215,10 @@ Q_SIGNALS:
      * @param deviceId Device ID that was updated
      * @param credentials List of fetched credentials for this device
      */
-    void credentialCacheFetchedForDevice(const QString &deviceId, const QList<OathCredential> &credentials);
+    void credentialCacheFetchedForDevice(const QString &deviceId, const OathResult<QList<OathCredential>> &credentials);
+
+    /// OathDevice::requiresPassword() or OathDevice::hasValidPassword() has changed
+    void passwordStateChanged(const QString &deviceId);
 
 private Q_SLOTS:
     void onCardInserted(const QString &readerName);

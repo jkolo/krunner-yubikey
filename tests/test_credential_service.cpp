@@ -197,8 +197,8 @@ private Q_SLOTS:
         m_database->addDevice(device1Id, QStringLiteral("Device 1"), false);
         m_database->addDevice(device2Id, QStringLiteral("Device 2"), false);
 
-        // Act: Get credentials from all connected devices (empty deviceId)
-        auto result = m_service->getCredentials(QString());
+        // Act: Get credentials from all connected devices
+        auto result = m_service->getCredentials();
 
         // Assert: Return credentials from all connected devices
         QCOMPARE(result.size(), 2);
@@ -220,47 +220,39 @@ private Q_SLOTS:
         qDebug() << "✓ All credentials returned from both connected devices";
     }
 
-    void testGetCredentialsConnectedButNotInitialized()
+    void testUsesCacheUntilKeyIsRead_data()
     {
-        qDebug() << "\n--- Test: getCredentials() from connected but uninitialized device ---";
+        QTest::addColumn<bool>("isRead");
+        QTest::addColumn<QStringList>("names");
+        QTest::newRow("not read yet") << false << QStringList(QStringLiteral("GitHub:cached"));
+        QTest::newRow("read, but empty") << true << QStringList();
+    }
 
-        // Enable cache
+    void testUsesCacheUntilKeyIsRead()
+    {
+        QFETCH(const bool, isRead);
+        QFETCH(const QStringList, names);
         m_config->setEnableCredentialsCache(true);
-
-        // Setup: Connected device with NO credentials in memory (empty list)
-        const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        auto *mockDevice = new MockOathDevice(deviceId, this);
-        mockDevice->setCredentials(QList<OathCredential>());  // Empty!
-
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
-        mockDevice->setState(DeviceState::Connecting);  // Not Ready yet
-
-        // Add device to database with cached credentials
-        m_database->addDevice(deviceId, QStringLiteral("Test Device"), false);
-
-        auto cachedCredentials = QList<OathCredential>{
-            TestCredentialFixture::createCredentialForDevice(deviceId, QStringLiteral("GitHub:cached"))
-        };
-
-        for (const auto &cred : cachedCredentials) {
-            m_database->addOrUpdateCredential(cred);
+        auto *const device = new MockOathDevice(DEVICE_ID, this);
+        m_deviceManager->addDevice(device);
+        m_database->addDevice(DEVICE_ID, QStringLiteral("Test Device"), false);
+        m_database->addOrUpdateCredential(
+            TestCredentialFixture::createCredentialForDevice(DEVICE_ID, QStringLiteral("GitHub:cached")));
+        if (isRead) {
+            device->setCredentials({});
         }
 
-        // Act: Get credentials from connected-but-uninitialized device
-        auto result = m_service->getCredentials(deviceId);
+        QStringList found;
+        for (const OathCredential &credential : m_service->getCredentials(DEVICE_ID)) {
+            found.append(credential.originalName);
+        }
 
-        // Assert: Fall back to cached credentials
-        QCOMPARE(result.size(), 1);
-        QCOMPARE(result[0].originalName, QStringLiteral("GitHub:cached"));
-
-        qDebug() << "✓ Cached credentials returned for connected but uninitialized device";
+        QCOMPARE(found, names);
     }
 
     void testGenerateCode()
     {
-        connectDevice()->setMockGenerateCodeResult(
-            Result<GenerateCodeResult>::success({.code = QStringLiteral("123456"), .validUntil = 1797961380}));
+        connectDevice()->setCodeResult(GenerateCodeResult{.code = QStringLiteral("123456"), .validUntil = 1797961380});
         QSignalSpy generated(m_service, &CredentialService::codeGenerated);
 
         m_service->generateCodeAsync(DEVICE_ID, "GitHub:user");
@@ -276,7 +268,7 @@ private Q_SLOTS:
         QTest::addColumn<QString>("name");
         QTest::addColumn<QString>("error");
         QTest::newRow("device not connected") << "FEDCBA0987654321" << "GitHub:user" << "Device not found";
-        QTest::newRow("error of the device") << DEVICE_ID << "GitHub:user" << "Card error";
+        QTest::newRow("error of the device") << DEVICE_ID << "GitHub:user" << "Could not access the device (PC/SC error 0x8010002f)";
         QTest::newRow("no name") << DEVICE_ID << "" << "Invalid parameters: deviceId and credentialName cannot be empty";
     }
 
@@ -285,7 +277,7 @@ private Q_SLOTS:
         QFETCH(const QString, deviceId);
         QFETCH(const QString, name);
         QFETCH(const QString, error);
-        connectDevice()->setMockGenerateCodeResult(Result<GenerateCodeResult>::error("Card error"));
+        connectDevice()->setCodeResult(std::unexpected(OathError{.kind = OathError::Kind::Pcsc, .code = 0x8010002F}));
         QSignalSpy generated(m_service, &CredentialService::codeGenerated);
 
         m_service->generateCodeAsync(deviceId, name);
@@ -302,9 +294,6 @@ private Q_SLOTS:
         const QString deviceId = QStringLiteral("1234567890ABCDEF");
         auto *mockDevice = new MockOathDevice(deviceId, this);
         mockDevice->setCredentials(QList<OathCredential>());  // Empty initially
-
-        // Mock addCredential() to succeed
-        mockDevice->setMockAddCredentialResult(Result<void>::success());
 
         auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
         mockManager->addDevice(mockDevice);
@@ -344,7 +333,7 @@ private Q_SLOTS:
         mockDevice->setCredentials(existingCredentials);
 
         // Mock addCredential() to fail with duplicate error
-        mockDevice->setMockAddCredentialResult(Result<void>::error(QStringLiteral("Credential already exists")));
+        mockDevice->setAddResult(std::unexpected(OathError{.kind = OathError::Kind::AlreadyExists}));
 
         auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
         mockManager->addDevice(mockDevice);
@@ -362,14 +351,14 @@ private Q_SLOTS:
 
         // Assert: Error result
         QCOMPARE(result.status, QStringLiteral("Error"));
-        QVERIFY(result.message.contains(QStringLiteral("Credential already exists")));
+        QCOMPARE(result.message, QStringLiteral("Credential with this name already exists on the device"));
 
         qDebug() << "✓ Duplicate credential rejected";
     }
 
     void testDeleteCredential()
     {
-        connectDevice()->setMockDeleteCredentialResult(Result<void>::success());
+        connectDevice();
         QSignalSpy deleted(m_service, &CredentialService::credentialDeleted);
         QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
@@ -387,7 +376,7 @@ private Q_SLOTS:
         QTest::addColumn<QString>("name");
         QTest::addColumn<QString>("error");
         QTest::newRow("device not connected") << "FEDCBA0987654321" << "GitHub:user" << "Device not found";
-        QTest::newRow("error of the device") << DEVICE_ID << "GitHub:user" << "Credential not found";
+        QTest::newRow("error of the device") << DEVICE_ID << "GitHub:user" << "Credential not found on the device";
         QTest::newRow("no name") << DEVICE_ID << "" << "Credential name cannot be empty";
     }
 
@@ -396,7 +385,7 @@ private Q_SLOTS:
         QFETCH(const QString, deviceId);
         QFETCH(const QString, name);
         QFETCH(const QString, error);
-        connectDevice()->setMockDeleteCredentialResult(Result<void>::error("Credential not found"));
+        connectDevice()->setDeleteResult(std::unexpected(OathError{.kind = OathError::Kind::NoSuchCredential}));
         QSignalSpy deleted(m_service, &CredentialService::credentialDeleted);
         QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 

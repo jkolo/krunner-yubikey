@@ -9,7 +9,6 @@
 #include "types/oath_credential_data.h"
 #include "oath_device.h"
 #include "yk_oath_session.h"
-#include "common/result.h"
 #include "shared/types/device_model.h"
 
 #include <QByteArray>
@@ -31,7 +30,6 @@ namespace Daemon {
  * YubiKey-specific behavior:
  * - Creates YkOathSession internally (CALCULATE_ALL without fallback)
  * - Serial number via Management/PIV APIs (not in SELECT response)
- * - Touch required status word: 0x6985
  *
  * This class encapsulates all state and operations for a single YubiKey device,
  * following the Single Responsibility Principle. Methods do not require deviceId
@@ -85,12 +83,6 @@ public:
      * @return Serial number (0 if unavailable)
      */
     quint32 serialNumber() const override { return m_serialNumber; }
-
-    /**
-     * @brief Gets password requirement status
-     * @return true if device requires password (TAG_CHALLENGE present in SELECT), false otherwise
-     */
-    bool requiresPassword() const override { return m_requiresPassword; }
 
     /**
      * @brief Gets device form factor

@@ -66,11 +66,6 @@
     </entry>
 
     <!-- Not in the settings window -->
-    <entry name="credentialSaveRateLimit" key="CredentialSaveRateLimit" type="Int">
-      <label>Milliseconds that have to pass before the remembered accounts of a key are updated again</label>
-      <default>5000</default>
-      <min>0</min>
-    </entry>
     <entry name="pcscRateLimitMs" key="PcscRateLimitMs" type="Int">
       <label>Milliseconds between two commands to a key, for readers that need a break</label>
       <default>0</default>

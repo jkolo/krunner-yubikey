@@ -9,7 +9,6 @@
 #include <QString>
 #include <functional>
 #include <optional>
-#include "common/result.h"
 #include "shared/utils/version.h"
 #include "apdu.h"
 #include "management_protocol.h"
@@ -44,8 +43,8 @@ struct ExtendedDeviceInfo;  // Forward declaration
 class ExtendedDeviceInfoFetcher
 {
 public:
-    /// Sends a command to the key. Returns nothing if there is no answer.
-    using ApduSender = std::function<std::optional<ResponseApdu>(const CommandApdu &command)>;
+    /// Sends a command to the key
+    using ApduSender = std::function<OathResult<ResponseApdu>(const CommandApdu &command)>;
 
     /**
      * @brief Constructs the fetcher with required dependencies
@@ -62,9 +61,9 @@ public:
     /**
      * @brief Fetches extended device information
      * @param readerName PC/SC reader name (used for NEO detection)
-     * @return ExtendedDeviceInfo on success, error message on failure
+     * @return Nothing if the OATH application cannot be selected any more
      */
-    [[nodiscard]] Result<ExtendedDeviceInfo> fetch(const QString &readerName = QString());
+    [[nodiscard]] std::optional<ExtendedDeviceInfo> fetch(const QString &readerName);
 
 private:
     /**

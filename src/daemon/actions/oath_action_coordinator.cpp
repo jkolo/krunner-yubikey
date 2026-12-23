@@ -271,13 +271,13 @@ bool OathActionCoordinator::executeActionInternal(const QString &deviceId,
     // No touch required - generate code in a worker, because another application may be using the key
     const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(actualDeviceId));
     QtConcurrent::run([lease, credentialName] { return (*lease)->generateCode(credentialName); })
-        .then(this, [this, formattedTitle, actionType, deviceModel = device->deviceModel()](const Result<GenerateCodeResult> &code) {
-            if (code.isError()) {
+        .then(this, [this, formattedTitle, actionType, deviceModel = device->deviceModel()](const OathResult<GenerateCodeResult> &code) {
+            if (!code) {
                 qCWarning(OathActionCoordinatorLog) << "OathActionCoordinator: Failed to generate code:" << code.error();
                 m_notificationOrchestrator->showSimpleNotification(i18n("Error"), i18n("Failed to generate code"), 0);
                 return;
             }
-            executeActionWithNotification(code.value(), formattedTitle, actionType, deviceModel);
+            executeActionWithNotification(*code, formattedTitle, actionType, deviceModel);
         });
     return true;
 }

@@ -48,6 +48,7 @@ public:
 protected:
     static inline const QString KEY_ID = QStringLiteral("1234567890abcdef");
     static inline const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
+    static inline const QString NITROKEY_READER = QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00");
     static inline const QString DEVICE_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_") + KEY_ID;
 
     static inline const QString DEVICE = QStringLiteral("pl.jkolo.yubikey.oath.Device");

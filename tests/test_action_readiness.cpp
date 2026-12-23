@@ -55,8 +55,8 @@ void TestActionReadiness::transitionalStatesAreDeferred()
 
 void TestActionReadiness::errorStateIsNotDeferred()
 {
-    // In Error (e.g. wrong password) waiting for deviceConnectedAndAuthenticated
-    // would never fire — so do NOT defer; let the real error surface.
+    // The key could not be read, so deviceConnectedAndAuthenticated would never
+    // fire — do NOT defer; let the real error surface.
     QVERIFY(!shouldDeferActionUntilReady(DeviceState::Error));
 }
 

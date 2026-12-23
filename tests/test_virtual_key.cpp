@@ -302,7 +302,7 @@ private Q_SLOTS:
             key->setTouch([key, &touched] { return key->account("a") && touched; });
             select(*key);
 
-            QCOMPARE(send(*key, "00a2 0001", "7101 61 7408 0000000000000001"), key == &yubiKey ? "6985" : "6982");
+            QCOMPARE(send(*key, "00a2 0001", "7101 61 7408 0000000000000001"), "6982");
             touched = true;
             QCOMPARE(send(*key, "00a2 0001", "7101 61 7408 0000000000000001"), hex("7605 06 41397eea 9000"));
             QCOMPARE(send(*key, "00a2 0001", "7101 62 7400"), key == &yubiKey ? "6984" : "6a82");

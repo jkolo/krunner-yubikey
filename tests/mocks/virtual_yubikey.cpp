@@ -18,7 +18,7 @@ namespace {
 constexpr quint16 WRONG_DATA = 0x6A80;
 constexpr quint16 NO_SUCH_OBJECT = 0x6984;
 constexpr quint16 LOCKED = 0x6982;
-constexpr quint16 NOT_TOUCHED = 0x6985;
+constexpr quint16 NOT_TOUCHED = 0x6982;  // what ykman expects then; the specification does not mention it
 constexpr quint16 WRONG_PARAMETERS = 0x6A86;
 constexpr quint16 UNKNOWN_COMMAND = 0x6D00;
 

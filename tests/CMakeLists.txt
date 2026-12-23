@@ -148,7 +148,13 @@ ecm_add_test(test_proxy_unit.cpp
     LINK_LIBRARIES test_environment yubikey_dbus_client Qt6::Test
 )
 ecm_add_test(test_yubikey_proxy.cpp
-    LINK_LIBRARIES test_environment daemon_process yubikey_dbus_client
+    ../src/shared/ui/change_password_dialog.cpp
+    ../src/shared/ui/change_password_dialog_helper.cpp
+    ../src/shared/ui/logging_categories.cpp
+    ../src/shared/ui/password_dialog.cpp
+    ../src/shared/ui/password_dialog_helper.cpp
+    TEST_NAME test_yubikey_proxy
+    LINK_LIBRARIES test_environment daemon_process yubikey_dbus_client KF6::WidgetsAddons Qt6::Concurrent Qt6::Widgets
 )
 ecm_add_test(test_device_card_layout.cpp
     ../src/config/device_card_layout.cpp

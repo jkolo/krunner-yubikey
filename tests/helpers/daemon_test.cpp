@@ -75,6 +75,8 @@ void DaemonTest::changeSettings(const std::function<void(OathSettings &)> &chang
 
 void DaemonTest::cleanup()
 {
+    m_wallet->unlock();  // or else the daemon would wait for it forever
+    VirtualPcsc::setAnswerHook({});
     stopDaemon();
     m_key.reset();
     QCOMPARE(VirtualPcsc::misuse(), QStringList());

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 12:57+0100\n"
+"POT-Creation-Date: 2026-12-23 14:58+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -225,6 +225,7 @@ msgid "Device connected - saving credential"
 msgstr "Urządzenie podłączone - zapisywanie danych"
 
 #: src/daemon/services/credential_service.cpp
+#: src/shared/ui/password_dialog_helper.cpp
 #, kde-format
 msgid "YubiKey OATH"
 msgstr "YubiKey OATH"
@@ -442,8 +443,13 @@ msgstr "Urządzenia używa inny program"
 
 #: src/daemon/ui/error_text.cpp
 #, kde-format
-msgid "Password required but not available"
-msgstr "Wymagane hasło, ale niedostępne"
+msgid "The device is not ready yet. Try again in a moment."
+msgstr "Urządzenie nie jest jeszcze gotowe. Spróbuj ponownie za chwilę."
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid "Enter the password of the device first"
+msgstr "Najpierw podaj hasło urządzenia"
 
 #: src/daemon/ui/error_text.cpp
 #, kde-format
@@ -459,7 +465,7 @@ msgstr "Urządzenie przyjęło hasło, ale nie udało się zapisać go w KWallet
 #: src/daemon/ui/error_text.cpp
 #, kde-format
 msgid "The device was not touched in time"
-msgstr "Nikt nie dotknął urządzenia na czas"
+msgstr "Nie dotknięto urządzenia na czas"
 
 #: src/daemon/ui/error_text.cpp
 #, kde-format
@@ -470,6 +476,15 @@ msgstr "Nie znaleziono danych na urządzeniu"
 #, kde-format
 msgid "Credential with this name already exists on the device"
 msgstr "Dane o tej nazwie już istnieją na urządzeniu"
+
+#: src/daemon/ui/error_text.cpp
+#, kde-format
+msgid ""
+"This device would overwrite another credential whose name begins in the same "
+"way. Choose a different name."
+msgstr ""
+"To urządzenie nadpisałoby inne dane, których nazwa zaczyna się tak samo. "
+"Wybierz inną nazwę."
 
 #: src/daemon/ui/error_text.cpp
 #, kde-format

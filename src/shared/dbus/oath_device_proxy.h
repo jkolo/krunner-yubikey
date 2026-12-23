@@ -106,7 +106,8 @@ public:
      * @brief Changes device password
      * @param oldPassword Current password
      * @param newPassword New password
-     * @return true on success, false on failure
+     * @param errorMessage Tells the user what went wrong
+     * @return Whether the device has the new password. If it could not be saved, there is an error message as well.
      *
      * Synchronous D-Bus call to ChangePassword().
      * Updates YubiKey password and KWallet entry.

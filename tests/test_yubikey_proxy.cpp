@@ -3,10 +3,18 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <QApplication>
 #include <QDeadlineTimer>
+#include <QDialogButtonBox>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPointer>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
+
+#include <utility>
 
 #include "helpers/daemon_process.h"
 #include "helpers/private_session.h"
@@ -14,6 +22,8 @@
 #include "shared/dbus/oath_device_proxy.h"
 #include "shared/dbus/oath_device_session_proxy.h"
 #include "shared/dbus/oath_manager_proxy.h"
+#include "shared/ui/change_password_dialog_helper.h"
+#include "shared/ui/password_dialog_helper.h"
 
 using namespace YubiKeyOath::Shared;
 
@@ -107,6 +117,46 @@ private Q_SLOTS:
         QTRY_VERIFY(!session()->isConnected());
     }
 
+    void testTellsThatPasswordIsNotSaved_data()
+    {
+        QTest::addColumn<bool>("isNew");
+        QTest::newRow("enter it") << false;
+        QTest::newRow("change it") << true;
+    }
+
+    /// There is no KWallet in here. The key has accepted the password nevertheless, so nobody has to try it again.
+    void testTellsThatPasswordIsNotSaved()
+    {
+        QFETCH(const bool, isNew);
+        m_daemon.send("plug in password");
+        QTRY_COMPARE(session()->state(), DeviceState::Ready);
+        QTRY_VERIFY(device()->requiresPassword());
+        if (isNew) {
+            ChangePasswordDialogHelper::showDialog(KEY_ID, "Work", true, OathManagerProxy::instance(), this, {});
+        } else {
+            PasswordDialogHelper::showDialog(KEY_ID, "Work", OathManagerProxy::instance(), this, {});
+        }
+        const QPointer<QDialog> dialog = visibleWindow<QDialog>();
+        QVERIFY(dialog);
+        QString password = QStringLiteral("password");
+        const QList<QLineEdit *> fields = dialog->findChildren<QLineEdit *>();
+        for (QLineEdit *const field : fields) {
+            if (field->echoMode() == QLineEdit::Password) {
+                field->setText(std::exchange(password, QStringLiteral("other")));  // only the first one asks for the old password
+            }
+        }
+
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+
+        QTRY_VERIFY(!dialog);
+        auto *const message = visibleWindow<QMessageBox>();
+        QVERIFY(message);
+        QCOMPARE(message->text(), "The device has accepted the password, but it could not be saved in KWallet");
+        message->close();
+        m_daemon.send("unplug");
+        QTRY_VERIFY(!session()->isConnected());
+    }
+
     void testNoticesThatKeyIsForgotten()
     {
         const QSignalSpy forgotten(OathManagerProxy::instance(), &OathManagerProxy::deviceDisconnected);
@@ -122,11 +172,23 @@ private:
     static OathDeviceSessionProxy *session() { return OathManagerProxy::instance()->getDeviceSession(KEY_ID); }
     static OathCredentialProxy *credential() { return device()->credentials().value(0); }
 
+    template<class Window>
+    static Window *visibleWindow()
+    {
+        const QWidgetList widgets = QApplication::topLevelWidgets();
+        for (QWidget *const widget : widgets) {
+            if (auto *const window = qobject_cast<Window *>(widget); window && window->isVisible()) {
+                return window;
+            }
+        }
+        return nullptr;
+    }
+
     static inline const QString KEY_ID = QStringLiteral("dev_1234567890abcdef");
 
     PrivateSession m_session;
     DaemonProcess m_daemon;
 };
 
-QTEST_GUILESS_MAIN(TestYubiKeyProxy)
+QTEST_MAIN(TestYubiKeyProxy)
 #include "test_yubikey_proxy.moc"

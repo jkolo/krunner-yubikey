@@ -87,7 +87,7 @@ bool OathDeviceSessionProxy::savePassword(const QString &password, QString &erro
         errorMessage = reply.error().message();
         qCWarning(OathDeviceSessionProxyLog) << "SavePassword failed for" << m_objectPath
                                               << "Error:" << errorMessage;
-        return false;
+        return reply.error().name() == QLatin1StringView(PASSWORD_NOT_SAVED);
     }
 
     bool const success = reply.value();

@@ -131,7 +131,7 @@ bool OathDeviceProxy::changePassword(const QString &oldPassword, const QString &
         errorMessage = reply.error().message();
         qCWarning(OathDeviceProxyLog) << "ChangePassword failed for" << m_name
                                           << "Error:" << errorMessage;
-        return false;
+        return reply.error().name() == QLatin1StringView(OathDeviceSessionProxy::PASSWORD_NOT_SAVED);
     }
 
     bool const success = reply.value();

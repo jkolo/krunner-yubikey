@@ -10,6 +10,7 @@
 #include "../dbus/oath_device_proxy.h"
 #include "../dbus/oath_device_session_proxy.h"
 
+#include <QMessageBox>
 #include <QPointer>
 #include <QtConcurrent/QtConcurrent>
 #include <QFutureWatcher>
@@ -106,6 +107,7 @@ void showDialog(
                         qCDebug(YubiKeyUILog) << "Password saved successfully for device:" << devId;
                         // Device name is already updated via the deviceNameChanged signal.
                         dialogPtr->accept();
+                        showWarning(errorMessage);
                         if (onPasswordSuccess) {
                             onPasswordSuccess();
                         }
@@ -127,6 +129,16 @@ void showDialog(
     dlg->show();
     dlg->raise();
     dlg->activateWindow();
+}
+
+void showWarning(const QString &text)
+{
+    if (text.isEmpty()) {
+        return;
+    }
+    auto *const message = new QMessageBox(QMessageBox::Warning, i18n("YubiKey OATH"), text);
+    message->setAttribute(Qt::WA_DeleteOnClose);
+    message->show();
 }
 
 } // namespace PasswordDialogHelper

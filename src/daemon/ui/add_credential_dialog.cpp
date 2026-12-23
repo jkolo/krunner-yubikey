@@ -37,6 +37,7 @@ AddCredentialDialog::AddCredentialDialog(const OathCredentialData &initialData,
                                         const QString &preselectedDeviceId,
                                         QWidget *parent)
     : QDialog(parent)
+    , m_wantsTouch(initialData.requireTouch)
     , m_availableDevices(availableDevices)
 {
     setWindowTitle(i18n("Add OATH Credential to YubiKey"));
@@ -139,7 +140,8 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
 
     // Touch checkbox
     m_touchCheckBox = new QCheckBox(i18n("Require physical touch to generate code"), this);
-    m_touchCheckBox->setChecked(initialData.requireTouch);
+    m_touchCheckBox->setChecked(m_wantsTouch);
+    connect(m_touchCheckBox, &QCheckBox::clicked, this, [this](bool checked) { m_wantsTouch = checked; });
     formLayout->addRow(QString(), m_touchCheckBox);
 
     // Device selection (if multiple)
@@ -210,9 +212,7 @@ void AddCredentialDialog::onDeviceChanged(int index)
     const bool canWaitForTouch = device.model.supportsTouch(device.firmwareVersion);
     m_touchCheckBox->setEnabled(canWaitForTouch);
     m_touchCheckBox->setToolTip(explain(canWaitForTouch));
-    if (!canWaitForTouch) {
-        m_touchCheckBox->setChecked(false);
-    }
+    m_touchCheckBox->setChecked(canWaitForTouch && m_wantsTouch);
 
     const bool canUseSha512 = device.model.supportsSha512(device.firmwareVersion);
     QStandardItem *const sha512 = algorithmItem(algorithmToComboIndex(OathAlgorithm::SHA512));
@@ -313,9 +313,7 @@ void AddCredentialDialog::onScanQrClicked()
     showProcessingOverlay(i18n("Scanning screen"));
 
     // Create ScreenshotCapturer in UI thread (QDBusInterface requires event loop)
-    
-        delete m_screenshotCapturer;
-    
+    delete m_screenshotCapturer;
     m_screenshotCapturer = new ScreenshotCapturer(this);
 
     // Connect signals for async screenshot handling

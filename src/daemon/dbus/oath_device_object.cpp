@@ -403,6 +403,13 @@ void OathDeviceObject::connectToDevice()
                               << "state:" << static_cast<int>(device->state());
 }
 
+void OathDeviceObject::disconnectFromDevice()
+{
+    setState(static_cast<quint8>(Shared::DeviceState::Disconnected), QString());
+    setHasValidPassword(true);  // It can be another one when the device comes back
+    updateCredentials();
+}
+
 QVariantMap OathDeviceObject::details() const
 {
     return {

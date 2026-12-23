@@ -98,9 +98,13 @@ public:
 
     // ========== D-Bus Methods ==========
 
+    /// Name of the D-Bus error for a password that the device has accepted, but KWallet has not saved
+    static constexpr const char *PASSWORD_NOT_SAVED = "pl.jkolo.yubikey.oath.Error.PasswordNotSaved";
+
     /**
      * @brief Saves a password if the device accepts it, and waits for that
-     * @param errorMessage Tells the user why it failed. Empty if the daemon gives no reason.
+     * @param errorMessage Tells the user what went wrong. Empty if the daemon gives no reason.
+     * @return Whether the device has accepted the password. If it could not be saved, there is an error message as well.
      */
     bool savePassword(const QString &password, QString &errorMessage);
 

@@ -33,6 +33,19 @@ using namespace YubiKeyOath::Shared;
 
 namespace {
 
+/// Leases the device as soon as its password is known, if it has one. Until then it would seem to be locked.
+OathResult<DeviceLease> acquireDevice(OathDeviceManager &manager, const QString &deviceId)
+{
+    DeviceLease device = manager.acquireDevice(deviceId);
+    if (!device) {
+        return std::unexpected(OathError{.kind = OathError::Kind::CardGone});
+    }
+    if (device->state() < DeviceState::FetchingCredentials) {
+        return std::unexpected(OathError{.kind = OathError::Kind::NotReady});
+    }
+    return device;
+}
+
 /// Leases the device unless it is unplugged or still initializing, when its password is not loaded yet
 DeviceLease acquireReadyDevice(OathDeviceManager &manager, const QString &deviceId)
 {
@@ -167,10 +180,10 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
     qCDebug(OathDaemonLog) << "CredentialService: Using automatic mode (no dialog)";
 
     // Get device instance
-    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
+    const OathResult<DeviceLease> device = acquireDevice(*m_deviceManager, deviceId);
     if (!device) {
-        qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        return {.status = QStringLiteral("Error"), .message = errorText({.kind = OathError::Kind::CardGone})};
+        qCWarning(OathDaemonLog) << "CredentialService: Cannot use device" << deviceId << "-" << device.error();
+        return {.status = QStringLiteral("Error"), .message = errorText(device.error())};
     }
 
     // Build credential data from parameters (with defaults for empty values)
@@ -225,7 +238,7 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
     }
 
     // Add credential to device
-    const OathResult<void> added = device->addCredential(data);
+    const OathResult<void> added = (*device)->addCredential(data);
     if (!added) {
         qCWarning(OathDaemonLog) << "CredentialService: Failed to add credential:" << added.error();
         return {.status = QStringLiteral("Error"), .message = errorText(added.error())};
@@ -284,12 +297,13 @@ void CredentialService::generateCodeAsync(const QString &deviceId, const QString
 
     // Acquire an RAII lease so the device cannot be freed while the worker uses it
     // (hot-unplug / Forget during generateCode would otherwise be a UAF) — TASK-021.
-    const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
-    if (!*lease) {
-        qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        Q_EMIT codeGenerated(deviceId, credentialName, QString(), 0, errorText({.kind = OathError::Kind::CardGone}));
+    OathResult<DeviceLease> acquired = acquireDevice(*m_deviceManager, deviceId);
+    if (!acquired) {
+        qCWarning(OathDaemonLog) << "CredentialService: Cannot use device" << deviceId << "-" << acquired.error();
+        Q_EMIT codeGenerated(deviceId, credentialName, QString(), 0, errorText(acquired.error()));
         return;
     }
+    const auto lease = std::make_shared<DeviceLease>(*std::move(acquired));
     OathDevice *device = lease->get();
 
     // Mark generation as pending
@@ -337,12 +351,13 @@ void CredentialService::deleteCredentialAsync(const QString &deviceId, const QSt
 
     // Acquire an RAII lease so the device cannot be freed while the worker uses it
     // (hot-unplug / Forget during delete would otherwise be a UAF) — TASK-021.
-    const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
-    if (!*lease) {
-        qCWarning(OathDaemonLog) << "CredentialService: Device" << deviceId << "not found";
-        Q_EMIT credentialDeleted(deviceId, credentialName, false, errorText({.kind = OathError::Kind::CardGone}));
+    OathResult<DeviceLease> acquired = acquireDevice(*m_deviceManager, deviceId);
+    if (!acquired) {
+        qCWarning(OathDaemonLog) << "CredentialService: Cannot use device" << deviceId << "-" << acquired.error();
+        Q_EMIT credentialDeleted(deviceId, credentialName, false, errorText(acquired.error()));
         return;
     }
+    const auto lease = std::make_shared<DeviceLease>(*std::move(acquired));
     OathDevice *device = lease->get();
 
     // Run PC/SC operation in background thread. The lease (captured by value) keeps

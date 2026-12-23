@@ -201,6 +201,9 @@ Q_SIGNALS:
      */
     void deviceConnectedAndAuthenticated(const QString &deviceId);
 
+    /// The accounts of a device could not be read, although it is still plugged in
+    void deviceUnusable(const QString &deviceId, const OathError &error);
+
     // ========================================================================
     // IMPLEMENTATION-SPECIFIC SIGNALS (not in interface)
     // ========================================================================
@@ -227,6 +230,8 @@ private Q_SLOTS:
 
 private:
     void clearCredentialsCacheIfDisabled();
+    void onCredentialsCacheSwitched();
+    void rememberCredentials(const QString &deviceId, const QList<OathCredential> &credentials);
     void applyRateLimit();
 
     std::unique_ptr<OathDeviceManager> m_deviceManager;

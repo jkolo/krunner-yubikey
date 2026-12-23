@@ -65,7 +65,7 @@ OathService::OathService(QObject *parent)
     connect(m_deviceManager.get(), &OathDeviceManager::credentialCacheFetchedForDevice,
             this, &OathService::onCredentialCacheFetched);
     connect(m_config.get(), &OathSettings::enableCredentialsCacheChanged,
-            this, &OathService::clearCredentialsCacheIfDisabled);
+            this, &OathService::onCredentialsCacheSwitched);
     connect(m_config.get(), &OathSettings::pcscRateLimitMsChanged,
             this, &OathService::applyRateLimit);
 
@@ -184,13 +184,43 @@ void OathService::onCredentialCacheFetched(const QString &deviceId,
 {
     if (!credentials) {
         qCWarning(OathDaemonLog) << "OathService: Could not read the credentials of" << deviceId << "-" << credentials.error();
+        if (credentials.error().kind != OathError::Kind::CardGone) {
+            Q_EMIT deviceUnusable(deviceId, credentials.error());
+        }
         return;
     }
-    if (m_config->enableCredentialsCache() && !m_database->saveCredentials(deviceId, *credentials)) {
-        qCWarning(OathDaemonLog) << "OathService: Failed to save credentials to cache";
+    if (m_config->enableCredentialsCache()) {
+        rememberCredentials(deviceId, *credentials);
     }
     Q_EMIT credentialsUpdated(deviceId);
     Q_EMIT deviceConnectedAndAuthenticated(deviceId);
+}
+
+void OathService::rememberCredentials(const QString &deviceId, const QList<OathCredential> &credentials)
+{
+    if (!m_database->saveCredentials(deviceId, credentials)) {
+        qCWarning(OathDaemonLog) << "OathService: Failed to save credentials to cache";
+    }
+}
+
+void OathService::onCredentialsCacheSwitched()
+{
+    if (m_config->enableCredentialsCache()) {
+        const QStringList deviceIds = m_deviceManager->getConnectedDeviceIds();
+        for (const QString &deviceId : deviceIds) {
+            const OathDevice *const device = m_deviceManager->getDevice(deviceId);
+            if (device && device->hasReadCredentials()) {
+                rememberCredentials(deviceId, device->credentials());
+            }
+        }
+        return;
+    }
+
+    clearCredentialsCacheIfDisabled();
+    const QList<OathDatabase::DeviceRecord> records = m_database->getAllDevices();
+    for (const OathDatabase::DeviceRecord &record : records) {
+        Q_EMIT credentialsUpdated(record.deviceId);  // nobody knows the accounts of a device that is not plugged in any more
+    }
 }
 
 void OathService::clearCredentialsCacheIfDisabled()

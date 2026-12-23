@@ -137,7 +137,7 @@ private Q_SLOTS:
 
         plugInKey();
 
-        QTRY_COMPARE(messageText(dialog), QStringLiteral("Password required but not available"));
+        QTRY_COMPARE(messageText(dialog), QStringLiteral("Enter the password of the device first"));
         QCOMPARE(writes(), 0);
 
         call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {PASSWORD});
@@ -389,6 +389,28 @@ private Q_SLOTS:
     }
 
     /// A scanned code can ask for more than the dialog offers. With another algorithm its codes would be wrong.
+    /// Each key in the list can be able to do something else
+    void testKeepsWishForTouch()
+    {
+        const QString neoId = QStringLiteral("0000000000000001");
+        VirtualPcsc::plugIn(QStringLiteral("Other reader"), std::make_shared<VirtualYubiKey>(neoId, Version(0, 2, 1)));
+        QTRY_VERIFY(service()->getDevice(neoId));
+        connectKey({});
+
+        call(DEVICE_PATH, DEVICE, "AddCredential", {NAME, "", "", "", 0, 0, 0, true});
+
+        QTRY_VERIFY(openDialog());
+        const auto *const touch = openDialog()->findChild<QCheckBox *>();
+        QVERIFY(touch->isChecked());
+        const auto [keys, neo] = entry(openDialog(), QStringLiteral("YubiKey NEO"));
+        const int key = keys->currentIndex();
+        QVERIFY(key != neo);
+        keys->setCurrentIndex(neo);
+        QVERIFY(!touch->isChecked());
+        keys->setCurrentIndex(key);
+        QVERIFY(touch->isChecked());
+    }
+
     void testRefusesScannedAccountThatKeyCannotUse()
     {
         const Key key = nitrokey();

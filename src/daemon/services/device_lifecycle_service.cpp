@@ -117,7 +117,7 @@ DeviceInfo DeviceLifecycleService::deviceInfo(const QString &deviceId)
     if (device) {
         m_database->updateLastSeen(deviceId);
     } else {
-        info.hasValidPassword = !info.requiresPassword || !m_secretStorage->loadPasswordSync(deviceId).data().isEmpty();
+        info.hasValidPassword = true;  // Nobody has to enter it yet. KWallet will only be asked when the device is there.
     }
     return info;
 }

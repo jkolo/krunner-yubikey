@@ -6,6 +6,7 @@
 #include "change_password_dialog_helper.h"
 #include "change_password_dialog.h"
 #include "logging_categories.h"
+#include "password_dialog_helper.h"
 #include "../dbus/oath_manager_proxy.h"
 #include "../dbus/oath_device_proxy.h"
 
@@ -83,6 +84,7 @@ void showDialog(
                             ? "Password removed successfully for device:"
                             : "Password changed successfully for device:") << devId;
                         dialogPtr->accept();
+                        PasswordDialogHelper::showWarning(errorMessage);
                         if (onPasswordChangeSuccess) {
                             onPasswordChangeSuccess();
                         }

@@ -28,7 +28,7 @@ struct DeviceInfo {
     QString formFactor;         ///< Human-readable form factor (e.g., "USB-A Keychain")
     DeviceState state{DeviceState::Disconnected}; ///< Device lifecycle state (Disconnected/Connecting/Authenticating/FetchingCredentials/Ready/Error)
     bool requiresPassword{false}; ///< Device requires password for OATH access
-    bool hasValidPassword{false}; ///< We have a valid password stored
+    bool hasValidPassword{false}; ///< False if the user has to enter the password
     QDateTime lastSeen;         ///< Last time device was seen (for offline devices)
 
     QString _internalDeviceId;  ///< Device ID (hex string)

@@ -301,15 +301,7 @@ namespace Daemon {
                 return;
             }
 
-            // Update state to disconnected
-            deviceObj->setState(static_cast<quint8>(Shared::DeviceState::Disconnected), QString());
-
-            // Clear credentials for disconnected device
-            // updateCredentials() will fetch credentials from service, which returns empty list for disconnected devices
-            // This will automatically remove all credential objects and emit InterfacesRemoved signals
-            deviceObj->updateCredentials();
-
-            qCDebug(OathDaemonLog) << "YubiKeyManagerObject: Device marked as disconnected and credentials cleared:" << deviceId;
+            deviceObj->disconnectFromDevice();
         }
 
         void OathManagerObject::removeDevice(const QString& deviceId)

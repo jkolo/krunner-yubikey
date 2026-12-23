@@ -200,6 +200,9 @@ public:
      */
     void connectToDevice();
 
+    /// The device was unplugged. Only the credentials in the cache are left, if there is one.
+    void disconnectFromDevice();
+
     /**
      * @brief Gets ObjectManager data for this device
      * @return Map of interface → properties

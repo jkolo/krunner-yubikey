@@ -19,8 +19,10 @@ QString errorText(const OathError &error)
         return i18n("Device not found");
     case OathError::Kind::CardBusy:
         return i18n("Another application is using the device");
+    case OathError::Kind::NotReady:
+        return i18n("The device is not ready yet. Try again in a moment.");
     case OathError::Kind::PasswordRequired:
-        return i18n("Password required but not available");
+        return i18n("Enter the password of the device first");
     case OathError::Kind::WrongPassword:
         return i18n("Wrong password");
     case OathError::Kind::PasswordNotSaved:

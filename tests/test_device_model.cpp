@@ -154,20 +154,26 @@ private Q_SLOTS:
         QTest::addColumn<Version>("firmware");
         QTest::addColumn<bool>("touch");
         QTest::addColumn<bool>("sha512");
-        const auto addYubiKey = [](const Version &firmware, bool touch, bool sha512) {
+        QTest::addColumn<bool>("mixesUpNames");
+        const auto addYubiKey = [](const Version &firmware, bool touch, bool sha512, bool mixesUpNames) {
             QTest::addRow("YubiKey %s", qPrintable(firmware.toString()))
-                << DeviceModel::yubiKey(firmware, 0, false) << firmware << touch << sha512;
+                << DeviceModel::yubiKey(firmware, 0, false) << firmware << touch << sha512 << mixesUpNames;
         };
-        addYubiKey(Version(3, 4, 0), false, false);
-        addYubiKey(Version(4, 2, 5), false, false);
-        addYubiKey(Version(4, 2, 6), true, false);
-        addYubiKey(Version(4, 3, 0), true, false);
-        addYubiKey(Version(4, 3, 1), true, true);
-        addYubiKey(Version(4, 4, 5), true, false);  // FIPS
-        addYubiKey(Version(5, 0, 0), true, true);
-        addYubiKey(Version(6, 0, 0), true, true);
-        for (const Version &application : {Version(4, 10, 0), Version(4, 14, 0)}) {
-            QTest::addRow("Nitrokey %s", qPrintable(application.toString())) << DeviceModel::nitrokey3() << application << true << false;
+        addYubiKey(Version(3, 4, 0), false, false, false);
+        addYubiKey(Version(4, 0, 0), false, false, false);
+        addYubiKey(Version(4, 0, 1), false, false, true);
+        addYubiKey(Version(4, 2, 5), false, false, true);
+        addYubiKey(Version(4, 2, 6), true, false, true);
+        addYubiKey(Version(4, 3, 0), true, false, true);
+        addYubiKey(Version(4, 3, 1), true, true, true);
+        addYubiKey(Version(4, 3, 4), true, true, true);
+        addYubiKey(Version(4, 3, 5), true, true, false);
+        addYubiKey(Version(4, 4, 5), true, false, false);  // FIPS
+        addYubiKey(Version(5, 0, 0), true, true, false);
+        addYubiKey(Version(6, 0, 0), true, true, false);
+        for (const Version &application : {Version(4, 3, 0), Version(4, 10, 0), Version(4, 14, 0)}) {
+            QTest::addRow("Nitrokey %s", qPrintable(application.toString()))
+                << DeviceModel::nitrokey3() << application << true << false << false;
         }
     }
 
@@ -177,6 +183,7 @@ private Q_SLOTS:
         QFETCH(const Version, firmware);
         QTEST(model.supportsTouch(firmware), "touch");
         QTEST(model.supportsSha512(firmware), "sha512");
+        QTEST(model.overwritesLongerNames(firmware), "mixesUpNames");
     }
 
 private:

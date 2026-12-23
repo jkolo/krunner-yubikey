@@ -285,6 +285,29 @@ private Q_SLOTS:
         QVERIFY(database.getCredentials(KEY_ID).isEmpty());
     }
 
+    void testHidesAccountsOfUnpluggedKeyWhenCacheIsSwitchedOff()
+    {
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
+        connectKey();
+        unplugKey();
+        QVERIFY(hasObject("GitHub:user"));
+
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(false); });
+
+        QTRY_VERIFY(!hasObject("GitHub:user"));
+    }
+
+    void testRemembersAccountsOfPluggedInKeyWhenCacheIsSwitchedOn()
+    {
+        connectKey();
+
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
+
+        unplugKey();
+        QTest::qWait(50);  // in which nothing must disappear
+        QVERIFY(hasObject("GitHub:user"));
+    }
+
     /// The user can add and delete accounts right after plugging in the key
     void testRemembersAccountsOfKey()
     {

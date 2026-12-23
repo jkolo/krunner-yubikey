@@ -126,6 +126,7 @@ private:
     QSpinBox *m_periodSpinBox = nullptr;
     QSpinBox *m_counterSpinBox = nullptr;
     QCheckBox *m_touchCheckBox = nullptr;
+    bool m_wantsTouch = false;  ///< also while a device is chosen that cannot wait for a touch
     QComboBox *m_deviceCombo = nullptr;
     QPushButton *m_revealSecretButton = nullptr;
     QPushButton *m_scanQrButton = nullptr;

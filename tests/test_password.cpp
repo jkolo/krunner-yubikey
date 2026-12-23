@@ -8,16 +8,21 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingReply>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <memory>
 
 #include "daemon/oath/oath_device.h"
+#include "daemon/services/credential_service.h"
+#include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
 #include "helpers/daemon_test.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
+#include "shared/types/yubikey_value_types.h"
 
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
@@ -26,6 +31,9 @@ namespace {
 
 const QString PASSWORD = QStringLiteral("password");
 const QByteArray CALCULATE_ALL = QByteArray::fromHex("00a40001");
+
+/// @return What is wrong with the request
+using Request = QString (*)(OathService &);
 
 } // namespace
 
@@ -334,6 +342,123 @@ private Q_SLOTS:
         QCOMPARE(property(DEVICE_SESSION, "StateMessage").toString(), QString());
     }
 
+    void testRefusesRequestsUntilPasswordIsKnown_data()
+    {
+        QTest::addColumn<Request>("request");
+        QTest::newRow("add an account") << Request([](OathService &) {
+            const QDBusPendingReply<AddCredentialResult> reply =
+                call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
+            return QTest::qWaitFor([&reply] { return reply.isFinished(); }) ? reply.value().message : QString();
+        });
+        QTest::newRow("calculate a code") << Request([](OathService &service) {
+            const QSignalSpy codes(service.getCredentialService(), &CredentialService::codeGenerated);
+            service.getCredentialService()->generateCodeAsync(KEY_ID, ACCOUNT_NAME);
+            return QTest::qWaitFor([&codes] { return !codes.isEmpty(); }) ? codes.first().last().toString() : QString();
+        });
+        QTest::newRow("delete an account") << Request([](OathService &service) {
+            const QSignalSpy deletions(service.getCredentialService(), &CredentialService::credentialDeleted);
+            service.getCredentialService()->deleteCredentialAsync(KEY_ID, ACCOUNT_NAME);
+            return QTest::qWaitFor([&deletions] { return !deletions.isEmpty(); }) ? deletions.first().last().toString() : QString();
+        });
+    }
+
+    /// Or else KRunner would ask for a password that is in KWallet
+    void testRefusesRequestsUntilPasswordIsKnown()
+    {
+        QFETCH(const Request, request);
+        m_wallet->setPassword(WALLET_ENTRY, PASSWORD);
+        m_wallet->lock();
+        m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        m_key->setPassword(PASSWORD);
+        m_key->addAccount(ACCOUNT);
+        plugInKey();
+        QTRY_COMPARE(state(), DeviceState::Authenticating);
+
+        QCOMPARE(request(*service()), "The device is not ready yet. Try again in a moment.");
+
+        QCOMPARE(hasValidPassword(), true);
+        m_wallet->unlock();
+        QTRY_VERIFY(hasObject(ACCOUNT_NAME));
+        QCOMPARE(hasValidPassword(), true);
+        QCOMPARE(writes(), 0);
+    }
+
+    /// Or else the user would have to unlock KWallet right after login, although no key is plugged in
+    void testDoesNotOpenWalletForUnpluggedKey()
+    {
+        connectKey({ACCOUNT}, PASSWORD);
+        stopDaemon();
+        VirtualPcsc::unplug(READER);
+        m_wallet->timesOpened = 0;
+
+        startDaemon();
+
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
+        QCOMPARE(requiresPassword(), true);
+        QCOMPARE(hasValidPassword(), true);  // nobody has asked for it yet
+        QCOMPARE(m_wallet->timesOpened.load(), 0);
+    }
+
+    void testForgetsWrongPasswordOfUnpluggedKey()
+    {
+        connectUnknownKey(PASSWORD);
+        QCOMPARE(hasValidPassword(), false);
+
+        unplugKey();
+
+        QTRY_COMPARE(hasValidPassword(), true);
+    }
+
+    void testTellsWhyWaitingActionFails_data()
+    {
+        QTest::addColumn<QByteArray>("answer");
+        QTest::addColumn<QString>("password");
+        QTest::addColumn<QString>("text");
+        QTest::newRow("broken") << QByteArray::fromHex("6f00") << QString() << "Unexpected answer from the device (0x6f00)";
+        QTest::newRow("locked") << QByteArray() << PASSWORD << "Enter the password of the device first";
+    }
+
+    /// Or else the daemon would go on waiting, and then tell that the key was missing
+    void testTellsWhyWaitingActionFails()
+    {
+        QFETCH(const QByteArray, answer);
+        QFETCH(const QString, password);
+        QFETCH(const QString, text);
+        rememberAccountOfUnpluggedKey();
+        m_key->setPassword(password);
+        VirtualPcsc::setAnswerHook([answer](const QByteArray &command, QByteArray &reply) {
+            if (!answer.isEmpty() && command.startsWith(CALCULATE_ALL)) {
+                reply = answer;
+            }
+        });
+        copyCode();
+        QTRY_VERIFY(!m_notifications->texts().isEmpty());
+
+        plugInKey();
+
+        QTRY_VERIFY(isReady() || state() == DeviceState::Error);
+        QTRY_COMPARE(m_notifications->texts().last(), text);
+    }
+
+    void testActionStillWaitsIfKeyIsUnpluggedAgain()
+    {
+        rememberAccountOfUnpluggedKey();
+        copyCode();
+        QTRY_VERIFY(!m_notifications->texts().isEmpty());
+        {
+            HeldAnswers accounts(CALCULATE_ALL);
+            plugInKey();
+            QTRY_COMPARE(accounts.count(), 1);
+            VirtualPcsc::unplug(READER);
+            accounts.release();
+            QTRY_VERIFY(!device());
+        }
+
+        plugInKey();
+
+        QTRY_COMPARE(QApplication::clipboard()->text(), FIRST_CODE);
+    }
+
     /// Another program that uses the key does not make the password wrong
     void testWaitsForOtherProgram()
     {
@@ -369,6 +494,15 @@ private:
         plugInKey();
         QTRY_VERIFY(isReady());
         QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
+    }
+
+    /// KRunner then offers the account although the key is not there
+    void rememberAccountOfUnpluggedKey()
+    {
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
+        connectKey({ACCOUNT});
+        unplugKey();
+        QVERIFY(hasObject(ACCOUNT_NAME));
     }
 
     static void copyCode() { call(ACCOUNT_PATH, CREDENTIAL, "CopyToClipboard", {}); }

@@ -23,6 +23,7 @@ public:
     enum class Kind : quint8 {
         CardGone,          ///< The key was unplugged, or PC/SC does not work
         CardBusy,          ///< Another application has the key for itself
+        NotReady,          ///< The key was plugged in just now, and KWallet has not told its password yet
         PasswordRequired,  ///< The key has a password, but we do not know any
         WrongPassword,
         PasswordNotSaved,  ///< The key has accepted the password, but KWallet has not

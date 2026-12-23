@@ -9,6 +9,7 @@
 #include <QString>
 #include <QTimer>
 #include <optional>
+#include "../oath_error.h"
 #include "types/oath_credential.h"
 
 namespace YubiKeyOath {
@@ -141,6 +142,7 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void onDeviceAuthenticationSuccess(const QString &deviceId);
+    void onDeviceUnusable(const QString &deviceId, const OathError &error);
     void onReconnectTimeout();
     void onReconnectCancelled();
 

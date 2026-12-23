@@ -41,6 +41,9 @@ void showDialog(
     const std::function<void()> &onPasswordSuccess
 );
 
+/// Shows what went wrong with a password that the device has accepted nevertheless, and nothing if the text is empty
+void showWarning(const QString &text);
+
 } // namespace PasswordDialogHelper
 } // namespace Shared
 } // namespace YubiKeyOath

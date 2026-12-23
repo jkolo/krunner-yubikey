@@ -10,6 +10,7 @@
 #include "oath_settings.h"
 #include "../logging_categories.h"
 #include "../storage/oath_database.h"
+#include "../ui/error_text.h"
 #include "utils/device_name_formatter.h"
 
 #include <KLocalizedString>
@@ -40,9 +41,10 @@ void ReconnectWorkflowCoordinator::init()
 {
     // Connect authentication success signal - emitted when device connected and authenticated successfully
     // This is the definitive "ready" signal - device is connected with valid credentials.
-    // If it cannot be used, for example because its password is not known, the timeout ends the workflow.
     connect(m_service, &OathService::deviceConnectedAndAuthenticated,
             this, &ReconnectWorkflowCoordinator::onDeviceAuthenticationSuccess);
+    connect(m_service, &OathService::deviceUnusable,
+            this, &ReconnectWorkflowCoordinator::onDeviceUnusable);
 
     // Connect notification cancel signal
     connect(m_notificationOrchestrator, &NotificationOrchestrator::reconnectCancelled,
@@ -146,6 +148,17 @@ void ReconnectWorkflowCoordinator::onDeviceAuthenticationSuccess(const QString &
     // Cleanup workflow state
     cleanupReconnectWorkflow();
     qCDebug(OathDaemonLog) << "ReconnectWorkflowCoordinator: Workflow completed";
+}
+
+void ReconnectWorkflowCoordinator::onDeviceUnusable(const QString &deviceId, const OathError &error)
+{
+    if (!m_waitingForReconnect || deviceId != m_pendingDeviceId) {
+        return;
+    }
+    Q_EMIT reconnectCompleted(false);
+    m_notificationOrchestrator->closeReconnectNotification();
+    m_notificationOrchestrator->showSimpleNotification(i18n("Error"), errorText(error), 1);
+    cleanupReconnectWorkflow();
 }
 
 void ReconnectWorkflowCoordinator::onReconnectTimeout()

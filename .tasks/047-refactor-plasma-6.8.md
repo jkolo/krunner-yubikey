@@ -7,11 +7,12 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 75 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 90 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
 A58–A60 przy recenzji. A61–A64 pochodzą z etapu 2, z nowych testów, a A65 z recenzji tego etapu. A66 była w dzienniku
-usługi po pierwszym sprawdzeniu z kluczem. A67–A75 znalazły się w etapie 3, przy pisaniu protokołu od nowa.
+usługi po pierwszym sprawdzeniu z kluczem. A67–A75 znalazły się w etapie 3, przy pisaniu protokołu od nowa,
+a A76–A90 przy jego recenzjach.
 
 ## Decyzje właściciela
 
@@ -28,7 +29,7 @@ usługi po pierwszym sprawdzeniu z kluczem. A67–A75 znalazły się w etapie 3,
 | 0 | Zapis gotowych poprawek, środowisko testów, rejestr | zrobiony 2026-12-22 |
 | 1 | Najgroźniejsze błędy | zrobiony 2026-12-22 |
 | 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzony z YubiKeyem |
-| 3 | Protokół, błędy, modele | W TOKU |
+| 3 | Protokół, błędy, modele | zrobiony 2026-12-23, czeka na sprawdzenie z YubiKeyem i Nitrokeyem |
 | 4 | Akcje, powiadomienia, wpisywanie | otwarty |
 | 5 | Wyniki w KRunnerze | otwarty |
 | 6 | Okno ustawień | otwarty |
@@ -85,10 +86,10 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A34 | Lista kluczy w ustawieniach nie działa z klawiatury ani z czytnikiem ekranu | `config/device_delegate.cpp`, `device_card_painter.cpp`, `device_card_layout.cpp` | średnia | czytanie | 6 | otwarte |
 | A35 | Różne wartości domyślne w trzech miejscach | `shared/config/yubikey_oath.kcfg:42`, `daemon/config/daemon_configuration.cpp:77,92,102`, `krunner/config/krunner_configuration.cpp:101,106` | średnia | czytanie | 2 | naprawione: jeden opis ustawień `shared/config/oath_settings.kcfg` (`test_settings`). Użytkownik różnic nie widział: dotyczyły tylko wartości, z których dany program nie korzystał |
 | A36 | Zmiana ustawień niezauważona, jeśli plik nie istniał przy starcie | obie klasy konfiguracji (`QFileSystemWatcher`) | średnia | czytanie | 2 | naprawione: `test_oath_dbus_service` (`testCopiesCodeWhenKeyComesBack`), `test_settings` (`testFollowsFile`) |
-| A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 4 (token), 7 | otwarte |
+| A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 3 (lista kluczy), 4 (token), 7 | otwarte. Lista kluczy już nie pyta portfela o hasła odłączonych kluczy, więc nie prosi on o odblokowanie zaraz po zalogowaniu (`test_password`, `testDoesNotOpenWalletForUnpluggedKey`) |
 | A38 | Klucz widoczny w dwóch czytnikach rozłącza się po wyjęciu z drugiego | `daemon/oath/oath_device_manager.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
 | A39 | Klucz włożony do 500 ms po „Zapomnij” zostaje niewidoczny; hasło zapomnianego klucza może zostać | `device_lifecycle_service.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
-| A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa (usunięty w etapie 1 razem z B06) | `daemon/oath/oath_device_manager.cpp` (`onConnected()`) | średnia | wcześniejsze zadanie | 7 | otwarte |
+| A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa (usunięty w etapie 1 razem z B06) | `daemon/oath/oath_device_manager.cpp` (`onConnected()`) | średnia | wcześniejsze zadanie | 7 | otwarte. Ponawiać też nieudany odczyt listy kont: klucz w stanie „błąd” wraca dziś dopiero po ponownym włożeniu |
 | A41 | Jeden zajęty klucz może zająć wszystkie wątki robocze; część pracy z kartą idzie drugą pulą | `daemon/infrastructure/pcsc_worker_pool.cpp`, `credential_service.cpp:463` | średnia | czytanie | 7 | otwarte |
 | A42 | Zrzut ekranu do odczytu kodu QR blokuje wątek główny | `daemon/utils/screenshot_capturer.cpp:253` | średnia | czytanie | 5 | otwarte; do tego: `formatMap` porównuje teksty, a KWin podaje liczbę (`QImage::Format`), `stride` jest pomijany, przerwa dłuższa niż 1 s w środku obrazu uchodzi za jego koniec, a czytania w tle nie da się przerwać (do 30 s) |
 | A43 | Adres `otpauth://`: etykieta dekodowana dwa razy, „+” nie staje się spacją | `daemon/utils/otpauth_uri_parser.cpp:43` | niska | czytanie | 3 | naprawione: `test_otpauth_uri_parser` (`testNames`). W wartościach zostawały też `%2B` i `%25`, a adres z odstępem na końcu był odrzucany |
@@ -124,6 +125,21 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A73 | YubiKey Nano i 5Ci pokazywane jak zwykłe modele, a klucze FIPS bez dopisku, bo nikt nie ustawiał wariantu ani serii | `daemon/oath/yubikey_oath_device.cpp` | niska | yubikit, test | 3 | naprawione: `test_device_model` (`testYubiKeys`), `test_device_details` (`testManagement`) |
 | A74 | Zeskanowanie kodu QR odznacza „Wymagaj dotyku”, choć kod nic o tym nie mówi | `daemon/ui/add_credential_dialog.cpp` (`fillFieldsFromQrData()`) | niska | test | 3 | naprawione: `test_add_credential` (`testFillsFieldsFromQrCode`) |
 | A75 | Log nazywa CALCULATE ALL „SELECT”, bo obie komendy mają ten sam bajt instrukcji | `daemon/utils/secure_logging.cpp` | niska | test | 3 | naprawione: `test_secure_logging` (`testSafeApduInfo_SameInstruction`) |
+| A76 | Klucz podmieniony w tym samym czytniku (np. NFC) dostaje operacje przeznaczone dla poprzedniego, także jego hasło, usuwanie i dodawanie kont | `daemon/oath/oath_device.cpp` (`withCard()`) | wysoka | recenzja etapu 3, test | 3 | naprawione: `test_oath_device` (`testNeverUsesOtherKey`, `testOtherKeyTellsNothingAboutPassword`), `test_oath_device_manager` (`testNoticesReplacementDuringRequest`): identyfikator z każdego SELECT musi się zgadzać, zanim klucz dostanie hasło. Tak samo traktowana jest karta bez aplikacji OATH położona na miejscu klucza |
+| A77 | YubiKey z firmware 4.0.1–4.3.4 nadpisuje konto, którego nazwa tylko zaczyna się tak jak nowa | `daemon/oath/oath_device.cpp` (`addCredential()`) | średnia | recenzja etapu 3, ykman (`_cli/oath.py`) | 3 | naprawione: `test_add_credential` (`testKeepsAccountsWithLongerNames`): program odmawia i prosi o inną nazwę. Zachowanie klucza przyjęte za `ykman`, nie było na czym go sprawdzić |
+| A78 | `AddCredential` nadpisuje cudze konto, gdy nową nazwę trzeba skrócić do 64 bajtów | `daemon/oath/oath_device.cpp` (`addCredential()`) | niska | recenzja etapu 3, test | 3 | naprawione: `test_add_credential` (`testReplacesAccountOfSameNameOnly`) |
+| A79 | Pełny YubiKey NEO zgłasza niezrozumiały błąd (`6F00`) zamiast braku miejsca | `daemon/oath/yk_oath_session.cpp` (`putCredential()`) | niska | recenzja etapu 3, ykman | 3 | naprawione: `test_oath_device` (`testTellsThatKeyIsFull`) |
+| A80 | Bardzo długa nazwa z długim sekretem daje komendę, której długość nie mieści się w bajcie, więc klucz czyta śmieci | `daemon/oath/yk_oath_session.cpp` (`send()`) | niska | recenzja etapu 3, test | 3 | naprawione: `test_oath_device` (`testSendsNoBrokenCommands`) |
+| A81 | Nitrokey 3 z firmware starszym niż 1.5 przy każdym włożeniu jest nowym kluczem na liście: losuje identyfikator przy każdym SELECT i nie podaje numeru seryjnego | `daemon/oath/nitrokey_oath_session.cpp` | średnia | kod Nitrokey, test | 3 | naprawione: `test_oath_device_manager` (`testKnowsOldNitrokeyAgain`), `test_key_models` (`testRecognizesKey`): stały identyfikator dla takich kluczy. Dwa takie Nitrokeye liczą się jako jeden, a wpisy po starszych wersjach zostają na liście do „Zapomnij”. Do sprawdzenia na prawdziwym kluczu |
+| A82 | Klucz z numerem seryjnym po wyzerowaniu aplikacji OATH (`ykman oath reset`) nie pokazuje się, bo ma nowy identyfikator, a obiekt D-Bus z tym numerem już istnieje | `daemon/services/device_lifecycle_service.cpp` | średnia | czytanie, test | 3 | naprawione: `test_key_models` (`testFollowsKeyAfterReset`, `testForgetsOldIdsAtStart`, `testForgetsOldIdWhenSerialNumberIsKnown`). Własna nazwa klucza zostaje. Drugi zapis tego samego klucza, który mogła zostawić wersja 2.6.0, znika przy starcie usługi. Zostaje ten dodany ostatnio, bo zegar mógł być cofnięty (`testKeepsLastNameAfterSeveralResets`, `testKeepsOtherKeys`) |
+| A83 | Przerwa między komendami dla niestabilnych czytników (`PcscRateLimitMs`) nie działa przy rozpoznawaniu klucza | `daemon/oath/yk_oath_session.cpp` | niska | czytanie, test | 3 | naprawione: `test_oath_device_manager` (`testPausesBetweenCommands`) |
+| A84 | Hasło wpisane, gdy portfel czekał jeszcze na odblokowanie, zastępowane starszym z portfela | `daemon/services/device_lifecycle_service.cpp` (`onDeviceConnected()`) | średnia | recenzja etapu 3, test | 3 | naprawione: `test_password` (`testKeepsPasswordEnteredMeanwhile`) |
+| A85 | Operacja na kluczu, którego hasła portfel jeszcze nie podał, kończy się prośbą o hasło, choć jest ono w portfelu | `daemon/services/credential_service.cpp` | niska | recenzja etapu 3, test | 3 | naprawione: `test_password` (`testRefusesRequestsUntilPasswordIsKnown`) |
+| A86 | Okno dodawania gubi „Wymagaj dotyku” z zapytania, gdy pierwszy na liście jest klucz bez tej funkcji | `daemon/ui/add_credential_dialog.cpp` (`onDeviceChanged()`) | niska | recenzja etapu 3, test | 3 | naprawione: `test_add_credential` (`testKeepsWishForTouch`) |
+| A87 | Przełączenie pamięci kont działa z opóźnieniem: po wyłączeniu zostają w KRunnerze konta odłączonych kluczy, a po włączeniu nic nie jest zapamiętane do następnego odczytu | `daemon/services/oath_service.cpp` | niska | recenzja etapu 3, test | 3 | naprawione: `test_oath_dbus_service` (`testHidesAccountsOfUnpluggedKeyWhenCacheIsSwitchedOff`, `testRemembersAccountsOfPluggedInKeyWhenCacheIsSwitchedOn`) |
+| A88 | Pośrednik D-Bus w KRunnerze i ustawieniach pomija dane znanego klucza z `InterfacesAdded` | `shared/dbus/oath_manager_proxy.cpp` (`addDeviceProxy()`) | niska | recenzja etapu 3 | 3 | **niepotwierdzone**: te same dane przychodzą w `PropertiesChanged` (`test_yubikey_proxy`, `testNoticesWhatIsNewAboutKey`). Zostaje ułamek sekundy przy zakładaniu pośrednika, który zniknie razem z nim w etapie 6 |
+| A89 | Nitrokey 3 z firmware starszym niż 1.5 i ustawionym PIN-em w ogóle się nie pokazuje, bo nie podaje wtedy żadnego identyfikatora | `daemon/oath/oath_protocol.cpp` (`parseSelectResponse()`) | średnia | recenzja etapu 3, kod Nitrokey, test | 3 | naprawione: `test_oath_device_manager` (`testKnowsOldNitrokeyAgain`), `test_key_models` (`testRecognizesKey`). Do sprawdzenia na prawdziwym kluczu |
+| A90 | Akcja czekająca na klucz przepada, gdy klucz zniknie tuż po odczytaniu kont, a przed policzeniem kodu (np. po krótkim przyłożeniu do czytnika NFC): program zgłasza „Failed to generate code”, zamiast czekać dalej | `daemon/workflows/reconnect_workflow_coordinator.cpp` (`onDeviceAuthenticationSuccess()`), `daemon/actions/oath_action_coordinator.cpp` (`executeActionInternal()`) | niska | recenzja etapu 3 | 4 | otwarte |
 
 ### B. Budowa programu
 

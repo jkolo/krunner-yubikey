@@ -87,7 +87,7 @@ if (session->state() == DeviceState::Ready)
 ### Keys and Models
 
 
-**Supported:** YubiKey (NEO, 4, 5, Bio, Security Key), Nitrokey 3.
+**Supported:** YubiKey (NEO, 4, 5), Nitrokey 3. A YubiKey Bio and a Security Key have no OATH application.
 
 `OathDevice` (`src/daemon/oath/oath_device.{h,cpp}`) is a key of any brand in a reader. `OathDevice::open()` connects to it and asks what it is, which only a worker may do. It owns the `CardConnection` and a `YkOathSession`, which speaks the OATH protocol like a YubiKey. For a Nitrokey this is the subclass `NitrokeyOathSession`.
 
@@ -100,6 +100,7 @@ if (session->state() == DeviceState::Ready)
 | Rest of a long answer | SEND REMAINING (0xA5) | GET RESPONSE (0xC0) |
 | OATH password | yes | none in released firmware (SET CODE and VALIDATE → 0x6D00) |
 | Waits for a touch | at CALCULATE | at CALCULATE, at PUT of a credential that requires a touch, and at every DELETE |
+| ID in SELECT (0x71) | the same until `ykman oath reset` | not stored, so another one at every SELECT, and none if the key has a PIN. The serial number is the ID instead, and keys that do not tell any all get the same one (`NitrokeyOathSession::idOf()`) |
 | What it is | `readYubiKeyDetails()`: the Management application, or OTP | SELECT: 0x79 is the version of the secrets app, 0x8F the serial number (from 4.11.0 on). It does not tell its variant (3A, 3C, NFC) |
 | SHA-512, touch | from some version on: `DeviceModel::supportsSha512()`, `supportsTouch()` | no SHA-512, always touch |
 
@@ -108,11 +109,16 @@ if (session->state() == DeviceState::Ready)
 - **SELECT and CALCULATE ALL** have the same instruction byte 0xA4; only the parameters after it differ.
 - **0x6982** stands for a key that nobody has touched, but also for a locked one. SELECT tells whether there is a password, and `OathDevice::withCard()` enters it first, so afterwards 0x6982 means the touch. A wrong password is 0x6A80.
 - **SELECT locks the key again**, so nothing may select an application between the password and the operation.
+- **The card in a reader can be another one** than before without the daemon noticing. `OathDevice::withCard()` compares the ID from SELECT before it sends the password, and emits `cardReplaced()` if it is wrong or if the card has no OATH application.
+- **An old Nitrokey on an NFC reader** answers SELECT like a YubiKey 4: version 4.x, no serial number. Only a second SELECT tells them apart (`isNitrokey()` in `oath_device.cpp`), and if that one gets lost, `OathDevice::open()` fails instead of guessing.
+- **PUT on a YubiKey with firmware 4.0.1 to 4.3.4** also replaces an account whose name only begins like the new one (`DeviceModel::overwritesLongerNames()`), so `OathDevice::addCredential()` refuses such names (`NameConflict`).
 - **CALCULATE ALL** calculates every code with the time step of 30 seconds. The codes of credentials with another period are therefore left out of the listing and calculated on request.
 - **Validity of a code** comes from the `OathProtocol::TimeStep` that was sent to the key, never from the time of the answer: the user may have needed long to touch the key.
 - **A YubiKey NEO** has a firmware of its own (3.x), while its OATH application tells another version (below 3.0.0).
 
 **`DeviceModel`** (`src/shared/types/device_model.{h,cpp}`) is one number: `0xSSVVPPFF` for a YubiKey, `0x83000000` for every Nitrokey 3. Brand, name, icon, applications and limits come from it. It is stored in the database and sent to the clients, so a code never gets another meaning.
+
+**Same key, other ID:** a D-Bus path is made from the serial number, so there may be only one record for each. `DeviceLifecycleService::forgetOldIds()` removes the others and keeps the name that the user has chosen: when a key is connected, whose ID is the right one then, and when the daemon starts, because version 2.6.0 stored a second record after a reset. Then the one that was added last is right, because an old ID never comes back. The time of the last use does not tell it: the clock may have been put back.
 
 **Names of keys:** the daemon only replaces a name that it has chosen itself (`DeviceNameFormatter::isDefaultName()`, `DeviceLifecycleService`), and only if it has found out the model or the serial number since.
 
@@ -125,12 +131,12 @@ if (session->state() == DeviceState::Ready)
 | `OathRunner` | `src/krunner/oathrunner.{h,cpp}` | KRunner plugin entry; uses `OathManagerProxy` |
 | `OathDeviceManager` | `src/daemon/oath/oath_device_manager.{h,cpp}` | multi-device, hot-plug, lifetime of devices (`DeviceLease`) |
 | `CardReaderMonitor` | `src/daemon/pcsc/card_reader_monitor.{h,cpp}` | thread that watches the readers; signals `cardInserted()`, `cardRemoved()`, `pcscServiceLost()` |
-| `CardConnection` | `src/daemon/pcsc/card_connection.{h,cpp}` | PC/SC context and handle of one card; gets a new connection after another application has reset the card |
-| `YkOathSession` | `src/daemon/oath/yk_oath_session.{h,cpp}` | sends the OATH commands and reads the answers, optional rate limiting. **NOT thread-safe** |
+| `CardConnection` | `src/daemon/pcsc/card_connection.{h,cpp}` | PC/SC context and handle of one card; gets a new connection after another application has reset the card; optional pause between commands |
+| `YkOathSession` | `src/daemon/oath/yk_oath_session.{h,cpp}` | sends the OATH commands and reads the answers. **NOT thread-safe** |
 | `OathProtocol` | `src/daemon/oath/oath_protocol.{h,cpp}` | functions that build commands and read answers, without any state |
 | `CommandApdu`, `ResponseApdu`, `Tlv` | `src/daemon/oath/apdu.h`, `tlv.h` | the only places that know the bytes of a command and of a field |
-| `readYubiKeyDetails()` | `src/daemon/oath/device_details.{h,cpp}` | model, firmware, serial number and form factor of a YubiKey |
-| `OathError`, `OathResult<T>` | `src/daemon/oath_error.h` | why an operation has failed; `errorText()` (`src/daemon/ui/error_text.h`) makes a text for the user of it |
+| `readYubiKeyDetails()` | `src/daemon/oath/device_details.{h,cpp}` | model, firmware, serial number and form factor of a YubiKey. If an answer gets lost, `isComplete` is false and the database keeps what it knows |
+| `OathError`, `OathResult<T>` | `src/daemon/oath_error.h` | why an operation has failed; `errorText()` (`src/daemon/ui/error_text.h`) makes a text for the user of it. `isAboutConnection()`: plugging the key in again can help, so who waits for a key goes on waiting |
 
 ### PC/SC Lock Management
 
@@ -141,7 +147,7 @@ Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), 
 - **`CardConnection`** (`src/daemon/pcsc/card_connection.{h,cpp}`) owns context and handle. If another application has reset the card, `SCardBeginTransaction()` returns `SCARD_W_RESET_CARD` until the connection is replaced, which `beginTransaction()` does with a **new `SCardConnect()`**. Never use `SCardReconnect(SCARD_LEAVE_CARD)` for that: ykman turns the power of the card off when it disconnects, and that call then makes the card useless for all applications. If somebody else has done so already, `SCardConnect()` returns `SCARD_W_UNPOWERED_CARD`, and only a reset through a `SCARD_SHARE_DIRECT` connection helps. Nobody is told about a reset that happens during `SCardConnect()` itself, so `beginTransaction()` also checks power and protocol with `SCardStatus()`. No reset can happen during a transaction.
 - **`CardTransaction`** (`src/daemon/pcsc/card_transaction.h`) is the guard for `beginTransaction()` and `endTransaction()`, which leaves the card as it is. `begun()` tells why there is no transaction, if there is none.
 
-**Transaction scope:** one transaction per operation: `OathDevice::withCard()` takes `m_cardMutex` → begins the transaction → SELECT and password (`YkOathSession::unlock()`) → operation → ends the transaction. Sessions only send commands and know nothing of transactions.
+**Transaction scope:** one transaction per operation: `OathDevice::withCard()` takes `m_cardMutex` → begins the transaction → SELECT, which has to tell the ID of this device → password (`YkOathSession::unlock()`) → operation → ends the transaction. Sessions only send commands and know nothing of transactions.
 
 **Touch timing:** the key keeps the worker thread waiting until somebody touches it. So `OathDevice::generateCode()` emits `touchRequired()` **before** `calculateCode()`, and the user sees the request immediately. Sessions have no such signal.
 
@@ -149,7 +155,7 @@ Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), 
 
 D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread, so daemon startup and hot-plug never block.
 
-- **`PcscWorkerPool`** (`src/daemon/infrastructure/`): singleton thread pool (default 4) for all PC/SC ops; priority queue `Background < Normal < UserInteraction`. `PcscWorkerPool::instance().submit(deviceId, op, priority)`. (Rate limiting itself lives in `YkOathSession`, config `PcscRateLimitMs`.)
+- **`PcscWorkerPool`** (`src/daemon/infrastructure/`): singleton thread pool (default 4) for all PC/SC ops; priority queue `Background < Normal < UserInteraction`. `PcscWorkerPool::instance().submit(deviceId, op, priority)`. (The pause between commands is in `CardConnection`, config `PcscRateLimitMs`.)
 - **`DeviceState`** (`src/shared/types/`): enum `Disconnected → Connecting → Authenticating → FetchingCredentials → Ready ↔ Error`; helpers `deviceStateToString()` and `isDeviceStateTransitional()`. The D-Bus property `State` has the type `y`.
 - **State machine:** `OathDevice::setState()` emits D-Bus `PropertiesChanged`; transitions happen on worker threads.
 - **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` generates and deletes in the background: `generateCodeAsync()` and `deleteCredentialAsync()` answer with the signals `codeGenerated()` and `credentialDeleted()`. `addCredential()` waits for the key, so it is called in a worker. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool` or `QtConcurrent::run()`.
@@ -159,7 +165,8 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 ### Threads and Lifetime
 
 - **Devices** can disappear at any time. A worker needs a `DeviceLease` from `OathDeviceManager::acquireDevice()` for the **whole** operation. In the main thread, the pointer from `getDevice()` is only valid until control returns to an event loop, also a nested one as in `PortalTextInput`. A key that comes back gets a **new** `OathDevice` with the same ID, so compare instances, not IDs, to find out if it is still the same one.
-- **Main thread:** never waits for a card, because another application can hold it for any length of time. `OathDevice::credentials()` and the other getters do not wait for the card. What it still waits for is KWallet, which can ask the user to unlock the wallet: in `DeviceLifecycleService::listDevices()` and `forgetDevice()`, and for the restore token of `PortalTextInput`.
+- **Main thread:** never waits for a card, because another application can hold it for any length of time. `OathDevice::credentials()` and the other getters do not wait for the card. What it still waits for is KWallet, which can ask the user to unlock the wallet: in `DeviceLifecycleService::forgetDevice()`, in `PasswordService::setRequiresPassword()` if the device was forgotten meanwhile, and for the restore token of `PortalTextInput`.
+- **Password of a key that was plugged in:** a worker gets it from KWallet. Until then the state is below `FetchingCredentials`, and `CredentialService` refuses requests with `NotReady`. `OathDevice::suggestPassword()` never replaces a password that the user has entered meanwhile.
 - **Lock order:** `OathDevice::m_cardMutex` before `OathDeviceManager::m_devicesMutex`, never the other way round.
 - **D-Bus objects and dialogs** can be gone when a worker finishes: capture a `QPointer` and use it in the main thread only.
 - **`OathDatabase`:** main thread only (a Qt rule for SQL connections). Workers hand their writes over with `QMetaObject::invokeMethod(m_database, …)`.
@@ -188,7 +195,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 ### Security Features
 
 - **`SecureMemory::SecureString`** (`src/daemon/utils/secure_memory.h`): `OathDevice::m_password` (declared in `oath_device.h`) wipes memory on destruction. Read it with `password()`, which returns a copy, because another thread can set a new one at any time.
-- **Configurable rate limiting** (`YkOathSession`): optional delay between APDUs (default 0). Set `PcscRateLimitMs=50` for flaky readers.
+- **Configurable rate limiting** (`CardConnection`): optional delay between APDUs (default 0). Set `PcscRateLimitMs=50` for flaky readers.
 - **Automatic PC/SC service recovery** (v2.4.0+): when `pcscd` stops, `CardReaderMonitor` emits `pcscServiceLost()` once, and `OathDeviceManager` disconnects all devices. The monitor then tries to get a new context every second and emits `cardInserted()` for every card it finds, so keys that stayed plugged in are connected to again. It waits in the same way if `pcscd` does not run yet when the daemon starts.
 
 ### Input System

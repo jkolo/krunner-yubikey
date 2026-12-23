@@ -46,7 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at that moment, for example right after the login, it missed that the accounts had been read.
 - **First change of a setting ignored until the next login**, because the daemon and KRunner only noticed changes of a
   file that already existed when they started.
-- **Names of accounts stayed on the disk** if the cache for them was switched off while the daemon did not run.
+- **Names of accounts stayed on the disk** if the cache for them was switched off while the daemon did not run. If it was
+  running, KRunner still offered the accounts of keys that were not plugged in; and after the cache had been switched on, it
+  stayed empty until the accounts were read again.
 - **Crashes when several things happened at once**: "Forget" while a password was being checked, a password
   that was replaced during a request, KWallet used by two requests, and a password change that was stored
   while the device list was read. "Forget" now also removes a password that is being saved at that moment.
@@ -86,16 +88,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Accounts with long names**: a name that is too long for a key could be cut in the middle of a letter, and then the
   account gave no codes and could not be deleted. On a Nitrokey, accounts with names of 128 bytes or more gave no codes.
 - **Names of HOTP accounts that begin with a number and a slash** were shown without them.
+- **Another key in the same reader**, for example on an NFC reader, got the requests for the one before it: it could learn
+  that key's password, and accounts could be added or deleted on the wrong key. Every request now checks first which key it is.
+- **Key did not show up after `ykman oath reset`** if the daemon had known it before, until it was forgotten in the settings.
+  Entries that earlier versions have left behind for such a key are removed. The name that you have given it stays.
+- **Nitrokey 3 with firmware older than 1.5** was listed as a new key each time it was plugged in, and not at all if it has a
+  PIN. Two such keys now count as one, because nothing tells them apart. Entries of earlier versions stay in the settings until
+  you forget them.
+- **Account overwritten although its name was different**: a YubiKey with firmware 4.0.1 to 4.3.4 also replaces an account whose
+  name only begins like the new one. The daemon now refuses such a name, as `ykman` does. `AddCredential` also replaced an
+  account that only had the same first 64 bytes in its name.
 - **Damaged key whose answer never ends** no longer keeps a thread of the daemon busy for good.
 - **"Password required" for keys that had accepted the password** but hold no accounts.
-- **Right password forgotten** after somebody had entered a wrong one.
+- **Right password forgotten** after somebody had entered a wrong one, or if an older one was in KWallet and the user had to
+  unlock the wallet first.
+- **KWallet asked for its password right after the login**, although no key was plugged in, if a known key has a password.
+- **Request sent to a key right after it was plugged in** could fail with "Password required", although KWallet has the password.
+  The daemon now says that the key is not ready yet.
 - **Password set, changed or removed by another program** was not noticed, and the key then showed no accounts.
 - **Refusal of KWallet to save a password** was reported as a wrong password. The daemon now uses the password until
   the key is unplugged, and tells that it could not be saved.
 - **Deleted account came back** if it was the only one of a key and the accounts were remembered on the disk. An
   account that was added in the first five seconds after the key had been plugged in was not remembered.
 - **Errors without a reason**: a key that nobody had touched, a missing password or an account that another program had
-  deleted gave messages such as "OATH_ERROR_PASSWORD_REQUIRED". A Nitrokey 3 now says that it knows no passwords.
+  deleted gave messages such as "OATH_ERROR_PASSWORD_REQUIRED". A Nitrokey 3 now says that it knows no passwords, and a
+  YubiKey NEO that it is full.
 - **Nitrokeys shown as YubiKeys** while they were unplugged. The daemon also guessed the variant of a Nitrokey 3 from a
   version that says nothing about it, so its name could change to "Nitrokey 3C NFC". It is called "Nitrokey 3" now. A name
   that you have chosen stays.
@@ -106,7 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gave a code for it. The dialog and `AddCredential` now follow the limits of `ykman`.
 - **QR codes with unusual names**: a percent sign or a plus was read in the wrong way.
 - **Secrets in groups**, as many services show them ("JBSW Y3DP …"), are accepted, also with hyphens.
-- Scanning a QR code switched off "Require physical touch".
+- Scanning a QR code switched off "Require physical touch", and so did a key in the list that cannot wait for a touch.
+- The pause for unreliable readers (`PcscRateLimitMs`) did not yet work while the daemon found out what a key is.
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.

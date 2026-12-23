@@ -21,7 +21,7 @@ krunner --replace  # restart (NEVER killall)
 
 **Daemon:** `systemctl --user {status,restart} app-pl.jkolo.yubikey.oath.daemon.service`, `journalctl --user-unit=app-pl.jkolo.yubikey.oath.daemon.service --follow`
 
-> Naming note: classes/files use the `Oath*` prefix (post-v2.0.0 rename). The `YubiKey*` prefix survives only in: installed `.so`/binary names, the D-Bus service `pl.jkolo.yubikey.oath.*`, config file `yubikey-oathrc`, `YubiKeyIconResolver`, `YubiKeyOathDevice` (brand subclass), and `yubikey_model.h` types.
+> Naming note: classes/files use the `Oath*` prefix (post-v2.0.0 rename). The `YubiKey*` prefix survives only in: installed `.so`/binary names, the D-Bus service `pl.jkolo.yubikey.oath.*`, and config file `yubikey-oathrc`.
 
 ## Containerized Testing
 
@@ -56,7 +56,9 @@ One D-Bus object at `/devices/<id>` exposes **two interfaces** (split in v2.0.0)
 - **pl.jkolo.yubikey.oath.Device** — hardware properties + OATH application ops (`ChangePassword`, `AddCredential`, `Forget`)
 - **pl.jkolo.yubikey.oath.DeviceSession** — connection state + daemon config (`State`, `HasValidPassword`, `SavePassword`, `LastSeen`)
 
-Daemon side: `OathDeviceObject` exposes both via two adaptors (`DeviceAdaptor` + `DeviceSessionAdaptor`) on the same object.
+Daemon side: `OathDeviceObject` exposes both via two adaptors (`DeviceAdaptor` + `DeviceSessionAdaptor`) on the same object. What a key tells about itself (model, serial number, …) can get better known whenever it is plugged in, so clients have to follow `PropertiesChanged` for all of it.
+
+**Errors:** `SavePassword` and `ChangePassword` answer with a D-Bus error `pl.jkolo.yubikey.oath.Error.<Kind>` (see `OathError`), whose message is a translated text for the user.
 
 **Client proxy objects** (`src/shared/dbus/`):
 
@@ -79,20 +81,15 @@ if (device->requiresPassword())
 device->addCredential(name, secret, ...);
 
 if (session->state() == DeviceState::Ready)
-    session->savePassword(password);             // saves to KWallet
+    session->savePassword(password, errorMessage);  // tries it, then saves it to KWallet
 ```
 
-### Multi-Brand OATH
+### Keys and Models
 
-**Supported:** YubiKey (NEO/4/5/Bio), Nitrokey (3A/3C/3Mini).
 
-```
-OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey path, CALCULATE_ALL 0xA4;
-├── YubiKeyOathDevice                                 implements IOathSelector)
-└── NitrokeyOathDevice                 └── NitrokeyOathSession (LIST 0xA1 + CALCULATE 0xA2)
-```
+**Supported:** YubiKey (NEO, 4, 5, Bio, Security Key), Nitrokey 3.
 
-`OathDevice` (`src/daemon/oath/oath_device.{h,cpp}`) owns the `CardConnection` and implements all shared device ops (password ops, credential ops, `fetchCredentialsSync`) over a polymorphic `std::unique_ptr<YkOathSession> m_session`. Derived classes only create the session and find out the model in their constructors; the YubiKey path uses the `YkOathSession` base directly (there is no `YubiKeyOathSession`), while Nitrokey overrides it with `NitrokeyOathSession`.
+`OathDevice` (`src/daemon/oath/oath_device.{h,cpp}`) is a key of any brand in a reader. `OathDevice::open()` connects to it and asks what it is, which only a worker may do. It owns the `CardConnection` and a `YkOathSession`, which speaks the OATH protocol like a YubiKey. For a Nitrokey this is the subclass `NitrokeyOathSession`.
 
 **Protocol differences:**
 
@@ -102,33 +99,38 @@ OathDevice (Template Method base)      YkOathSession (protocol base = YubiKey pa
 | LIST entries | type/algorithm, name | the same; from secrets app 4.11.0 (firmware 1.5) on also a properties byte at the end, if asked for with `01` |
 | Rest of a long answer | SEND REMAINING (0xA5) | GET RESPONSE (0xC0) |
 | OATH password | yes | none in released firmware (SET CODE and VALIDATE → 0x6D00) |
-| Touch status word | 0x6985 | 0x6982 |
-| Serial | Management API | SELECT 0x8F |
-| Firmware | Mgmt/PIV | SELECT 0x79 |
+| Waits for a touch | at CALCULATE | at CALCULATE, at PUT of a credential that requires a touch, and at every DELETE |
+| What it is | `readYubiKeyDetails()`: the Management application, or OTP | SELECT: 0x79 is the version of the secrets app, 0x8F the serial number (from 4.11.0 on). It does not tell its variant (3A, 3C, NFC) |
+| SHA-512, touch | from some version on: `DeviceModel::supportsSha512()`, `supportsTouch()` | no SHA-512, always touch |
 
 **⚠️ Gotchas:**
-- **TAG_PROPERTY (0x78)** is Tag-Value, NOT TLV: `78 02` correct, `78 01 02` wrong (→ 0x6a80).
+- **TAG_PROPERTY (0x78)** has no length: `78 02` correct, `78 01 02` wrong (→ 0x6A80).
+- **SELECT and CALCULATE ALL** have the same instruction byte 0xA4; only the parameters after it differ.
+- **0x6982** stands for a key that nobody has touched, but also for a locked one. SELECT tells whether there is a password, and `OathDevice::withCard()` enters it first, so afterwards 0x6982 means the touch. A wrong password is 0x6A80.
+- **SELECT locks the key again**, so nothing may select an application between the password and the operation.
 - **CALCULATE ALL** calculates every code with the time step of 30 seconds. The codes of credentials with another period are therefore left out of the listing and calculated on request.
 - **Validity of a code** comes from the `OathProtocol::TimeStep` that was sent to the key, never from the time of the answer: the user may have needed long to touch the key.
-- **Nitrokey detection** uses a firmware heuristic (≥1.6.0 → NK3C variant) — see `NitrokeyModelDetector::detectUSBVariant()`; may need tuning.
+- **A YubiKey NEO** has a firmware of its own (3.x), while its OATH application tells another version (below 3.0.0).
 
-**Add a brand:** extend `DeviceBrand` enum → `detectBrand()` → new `*OathSession` → new `*OathDevice` → factory cases.
+**`DeviceModel`** (`src/shared/types/device_model.{h,cpp}`) is one number: `0xSSVVPPFF` for a YubiKey, `0x83000000` for every Nitrokey 3. Brand, name, icon, applications and limits come from it. It is stored in the database and sent to the clients, so a code never gets another meaning.
 
-**Brand/model types** (`src/shared/types/`): `DeviceBrand` (`detectBrand()`, `detectBrandFromModelString()`), `DeviceModel` (unified encoding `0xSSVVPPFF`/`0xGGVVPPFF`), `DeviceCapabilities` (what the brand and version can do, from `detect()`). `NitrokeyModelDetector` (`src/daemon/oath/`) does firmware-based generation detection with confidence tracking.
+**Names of keys:** the daemon only replaces a name that it has chosen itself (`DeviceNameFormatter::isDefaultName()`, `DeviceLifecycleService`), and only if it has found out the model or the serial number since.
+
+**Add a brand:** codes, name and icon in `DeviceModel` → subclass of `YkOathSession` for its dialect and `readDetails()` → recognize it in `OathDevice::open()` → an emulator in `tests/mocks/`.
 
 ### Core Components
 
 | Component | Location | Role |
 |-----------|----------|------|
 | `OathRunner` | `src/krunner/oathrunner.{h,cpp}` | KRunner plugin entry; uses `OathManagerProxy` |
-| `OathDeviceManager` | `src/daemon/oath/oath_device_manager.{h,cpp}` | multi-device, hot-plug, lifetime of devices (`DeviceLease`), brand factories, config injection |
+| `OathDeviceManager` | `src/daemon/oath/oath_device_manager.{h,cpp}` | multi-device, hot-plug, lifetime of devices (`DeviceLease`) |
 | `CardReaderMonitor` | `src/daemon/pcsc/card_reader_monitor.{h,cpp}` | thread that watches the readers; signals `cardInserted()`, `cardRemoved()`, `pcscServiceLost()` |
 | `CardConnection` | `src/daemon/pcsc/card_connection.{h,cpp}` | PC/SC context and handle of one card; gets a new connection after another application has reset the card |
-| `IOathSelector` | `src/daemon/pcsc/i_oath_selector.h` | OATH-applet-select interface (DIP); implemented by `YkOathSession` |
-| `YkOathSession` | `src/daemon/oath/yk_oath_session.{h,cpp}` | OATH protocol base, PC/SC I/O, PBKDF2, configurable rate limiting. **NOT thread-safe** |
-| `OathProtocol` | `src/daemon/oath/oath_protocol.{h,cpp}` | constants, TLV parsing, APDU builders, credential parsing |
-| `OathErrorCodes` | `src/daemon/oath/oath_error_codes.h` | translation-independent error constants |
-| `ManagementProtocol` | `src/daemon/oath/management_protocol.{h,cpp}` | GET DEVICE INFO (YubiKey 4.1+) |
+| `YkOathSession` | `src/daemon/oath/yk_oath_session.{h,cpp}` | sends the OATH commands and reads the answers, optional rate limiting. **NOT thread-safe** |
+| `OathProtocol` | `src/daemon/oath/oath_protocol.{h,cpp}` | functions that build commands and read answers, without any state |
+| `CommandApdu`, `ResponseApdu`, `Tlv` | `src/daemon/oath/apdu.h`, `tlv.h` | the only places that know the bytes of a command and of a field |
+| `readYubiKeyDetails()` | `src/daemon/oath/device_details.{h,cpp}` | model, firmware, serial number and form factor of a YubiKey |
+| `OathError`, `OathResult<T>` | `src/daemon/oath_error.h` | why an operation has failed; `errorText()` (`src/daemon/ui/error_text.h`) makes a text for the user of it |
 
 ### PC/SC Lock Management
 
@@ -136,15 +138,12 @@ Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), 
 
 **One PC/SC context for each user:** every `OathDevice` and the `CardReaderMonitor` establish their own. pcsc-lite locks a context for as long as a call that uses it lasts, also while `SCardGetStatusChange()` waits for a change or a key for a touch, so a shared context would make all other devices wait, too.
 
-- **`IOathSelector`** abstracts `selectOathApplication()` and lives in the `pcsc/` layer; `YkOathSession` (oath/ layer) implements it. This inverts the dependency so `CardTransaction` (pcsc/) never depends on the oath/ layer.
 - **`CardConnection`** (`src/daemon/pcsc/card_connection.{h,cpp}`) owns context and handle. If another application has reset the card, `SCardBeginTransaction()` returns `SCARD_W_RESET_CARD` until the connection is replaced, which `beginTransaction()` does with a **new `SCardConnect()`**. Never use `SCardReconnect(SCARD_LEAVE_CARD)` for that: ykman turns the power of the card off when it disconnects, and that call then makes the card useless for all applications. If somebody else has done so already, `SCardConnect()` returns `SCARD_W_UNPOWERED_CARD`, and only a reset through a `SCARD_SHARE_DIRECT` connection helps. Nobody is told about a reset that happens during `SCardConnect()` itself, so `beginTransaction()` also checks power and protocol with `SCardStatus()`. No reset can happen during a transaction.
-- **`CardTransaction`** (`src/daemon/pcsc/card_transaction.{h,cpp}`): ctor does `CardConnection::beginTransaction()` + automatic `SELECT OATH` (via `IOathSelector`, unless `skipOathSelect=true`); dtor does `endTransaction()`, which leaves the card as it is. `isValid()`/`errorMessage()` report transaction/SELECT failures.
+- **`CardTransaction`** (`src/daemon/pcsc/card_transaction.h`) is the guard for `beginTransaction()` and `endTransaction()`, which leaves the card as it is. `begun()` tells why there is no transaction, if there is none.
 
-**Transaction scope:** one transaction per D-Bus operation — `BeginTransaction → SELECT OATH → authenticate (if needed) → operation → EndTransaction`. Managed at the `OathDevice` level (each public method creates a `CardTransaction`); `YkOathSession`/`NitrokeyOathSession` methods are **pure protocol** (send APDUs only, no transaction management).
+**Transaction scope:** one transaction per operation: `OathDevice::withCard()` takes `m_cardMutex` → begins the transaction → SELECT and password (`YkOathSession::unlock()`) → operation → ends the transaction. Sessions only send commands and know nothing of transactions.
 
-**Touch timing:** `CardTransaction`'s CALCULATE blocks the worker thread while waiting for the user's touch (status 0x6985/0x6982). So `OathDevice::generateCode()` emits `touchRequired()` **before** calling the session's `calculateCode()`, letting the UI show the touch prompt immediately. Sessions have no such signal.
-
-`skipOathSelect=true` is used when a method does its own SELECT (e.g. `getExtendedDeviceInfo()` SELECTs the Management applet).
+**Touch timing:** the key keeps the worker thread waiting until somebody touches it. So `OathDevice::generateCode()` emits `touchRequired()` **before** `calculateCode()`, and the user sees the request immediately. Sessions have no such signal.
 
 ### Async Architecture
 
@@ -177,10 +176,9 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ### UI Components (KCM)
 
-- **`OathConfig`** (`src/config/oath_config.{h,cpp}`): `KCModule` → `kcm_krunner_yubikey.so`; uses `OathManagerProxy`, `OathDeviceListModel`, an `IDeviceIconResolver` adapter. UI is Qt **Widgets** (`oath_config.ui`), not QML.
-- **`OathDeviceListModel`** (`src/config/oath_device_list_model.h`): `QAbstractListModel`; roles include `DeviceModelStringRole`, `CapabilitiesRole`.
+- **`OathConfig`** (`src/config/oath_config.{h,cpp}`): `KCModule` → `kcm_krunner_yubikey.so`; uses `OathManagerProxy`, `OathDeviceListModel`. UI is Qt **Widgets** (`oath_config.ui`), not QML.
+- **`OathDeviceListModel`** (`src/config/oath_device_list_model.h`): `QAbstractListModel` on the proxies.
 - **`DeviceDelegate`** (`src/config/device_delegate.{h,cpp}`): `QStyledItemDelegate` styled cards, inline edit; renders via `DeviceCardLayout` + `DeviceCardPainter` + `RelativeTimeFormatter`.
-- **`IDeviceIconResolver`** (`src/config/i_device_icon_resolver.h`): 3-param `getModelIcon(modelString, modelCode, capabilities)` — KCM context, no PC/SC. Implemented by `OathConfigIconResolver`.
 
 ### Storage
 
@@ -189,8 +187,6 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ### Security Features
 
-- **`OathErrorCodes`** (`oath_error_codes.h`): translation-independent error constants — never compare `result.error()` against a translated string (breaks in non-English locales).
-- **`Result<T>`** (`src/shared/common/result.h`): Rust-style monad, `[[nodiscard]]` on all methods.
 - **`SecureMemory::SecureString`** (`src/daemon/utils/secure_memory.h`): `OathDevice::m_password` (declared in `oath_device.h`) wipes memory on destruction. Read it with `password()`, which returns a copy, because another thread can set a new one at any time.
 - **Configurable rate limiting** (`YkOathSession`): optional delay between APDUs (default 0). Set `PcscRateLimitMs=50` for flaky readers.
 - **Automatic PC/SC service recovery** (v2.4.0+): when `pcscd` stops, `CardReaderMonitor` emits `pcscServiceLost()` once, and `OathDeviceManager` disconnects all devices. The monitor then tries to get a new context every second and emits `cardInserted()` for every card it finds, so keys that stayed plugged in are connected to again. It waits in the same way if `pcscd` does not run yet when the daemon starts.
@@ -214,8 +210,8 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ## Design Patterns
 
-- **Template Method + Factory:** `OathDevice` base implements ops; derived classes create the brand's session (single source of truth for shared device logic, polymorphic `m_session`, easy brand addition).
-- **Dependency Inversion:** `CardTransaction` (pcsc/) depends on `IOathSelector` (pcsc/), which `YkOathSession` (oath/) implements — clean layering, no circular dependency.
+- **One device class, one session class for each dialect:** what differs between the brands is in `DeviceModel` (data) and in the sessions (commands), and nowhere else.
+- **Kinds of errors instead of texts:** everything below the D-Bus objects and dialogs returns an `OathError`. Only `errorText()` makes a translated text of it, so no code ever compares texts.
 - **Rich Domain Model:** behavior lives on `OathCredential` (Tell-Don't-Ask), not in utility classes.
 - **FormatOptionsBuilder:** fluent options — `FormatOptionsBuilder().withUsername().withDevice(name).withDeviceCount(count).onlyWhenMultipleDevices().build()`.
 
@@ -236,7 +232,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 **Framework:** Qt Test. The tests link `yubikey_oath_core`, so a new test needs one line in `tests/CMakeLists.txt`. See `TEST_IMPLEMENTATION.md`.
 
-**Run:** `ctest --test-dir build-clang-debug --output-on-failure` (single: `-R test_result`), or in a container (see above).
+**Run:** `ctest --test-dir build-clang-debug --output-on-failure` (single: `-R test_oath_device`), or in a container (see above).
 
 **Isolation:** every test links the object library `test_environment`. `tests/helpers/isolation.cpp` runs before `main()` and gives the test directories of its own, no screen, no keyboard, no message bus and no `pcscd`, and `tests/mocks/virtual_pcsc.cpp` contains its PC/SC functions. So `ctest` never touches the session, the wallet or the key of whoever runs it. A test that needs a message bus starts one with `PrivateSession` (`tests/helpers/private_session.h`).
 
@@ -270,7 +266,7 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 
 - **`LiveSettings`** (`src/shared/config/live_settings.h`) = `OathSettings` that follow the file. The daemon and the KRunner plugin use it. Every setting has a signal, for example `enableCredentialsCacheChanged()`. Values can change whenever the event loop runs, so give copies to workers.
 - **Settings module:** the widget `kcfg_<name>` in `oath_config.ui` shows the setting `<name>`; `KCModule::addConfig()` does the rest.
-- **Only in the file, not in the settings window:** `PersistPortalSession`, `CredentialSaveRateLimit` and `PcscRateLimitMs` (0 = full speed, 50 if a reader reports communication errors).
+- **Only in the file, not in the settings window:** `PersistPortalSession` and `PcscRateLimitMs` (0 = full speed, 50 if a reader reports communication errors).
 
 ## Dependencies
 
@@ -283,7 +279,7 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 `icons/hicolor/` is installed as it is, into the theme hicolor. No Qt resources — everything loads via `QIcon::fromTheme()`. `scripts/generate-icon-sizes.sh` (needs ImageMagick 7) makes the 7 sizes from the pictures in `icons/source/` (1000 px, 12 models): run it after a change there and commit both.
 
 - **Naming:** `{brand}-{series}[{usb}][-{variant}][-nfc]` (no extension), e.g. `yubikey-5c-nfc`, `nitrokey-3c`; generic fallback `yubikey-oath`.
-- **API:** `YubiKeyIconResolver::getIconName(deviceModel)` returns the theme name (FIPS shares the non-FIPS icon).
+- **API:** `DeviceModel::iconName()` returns the theme name (FIPS shares the non-FIPS icon).
 - Models: YubiKey (9), Nitrokey (3); extensible.
 
 ## Code Style
@@ -291,5 +287,5 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 - **C++26** (`CMAKE_CXX_STANDARD 26`), modern Qt6/KF6, SOLID.
 - **`QStringLiteral()` mandatory** — `QT_NO_CAST_FROM_ASCII` is enabled via `KDECompilerSettings` (`include(KDECompilerSettings)`), so bare ASCII→QString casts won't compile.
 - **clang-tidy must pass with zero errors** for `src/`: `cmake --preset clang-tidy && cmake --build --preset clang-tidy -j$(nproc)`; the pipeline checks it, too. `.clang-tidy` says why a check is switched off. No `NOLINT` without a reason next to it.
-- **`[[nodiscard]]`** required on `Result<T>` methods and critical getters.
-- **CMake only**, absolute paths (no raw make/ninja invocation). `Result<T>` error handling, smart pointers.
+- **`[[nodiscard]]`** for everything that returns an `OathResult<T>` and for critical getters.
+- **CMake only**, absolute paths (no raw make/ninja invocation). `std::expected` for errors, smart pointers.

@@ -96,6 +96,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   account that was added in the first five seconds after the key had been plugged in was not remembered.
 - **Errors without a reason**: a key that nobody had touched, a missing password or an account that another program had
   deleted gave messages such as "OATH_ERROR_PASSWORD_REQUIRED". A Nitrokey 3 now says that it knows no passwords.
+- **Nitrokeys shown as YubiKeys** while they were unplugged. The daemon also guessed the variant of a Nitrokey 3 from a
+  version that says nothing about it, so its name could change to "Nitrokey 3C NFC". It is called "Nitrokey 3" now. A name
+  that you have chosen stays.
+- **Model and serial number of a YubiKey** are known even if OTP is switched off on it, and Nano, 5Ci and FIPS models are
+  told apart from the others.
+- **System Settings showed what the daemon had known about a key before** it was plugged in, until the daemon was restarted.
+- **"Add OATH to…" dialog offered what the chosen key cannot do**. A Nitrokey stored an account with SHA-512 and then never
+  gave a code for it. The dialog and `AddCredential` now follow the limits of `ykman`.
+- **QR codes with unusual names**: a percent sign or a plus was read in the wrong way.
+- **Secrets in groups**, as many services show them ("JBSW Y3DP …"), are accepted, also with hyphens.
+- Scanning a QR code switched off "Require physical touch".
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.

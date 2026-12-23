@@ -120,14 +120,18 @@ private Q_SLOTS:
     void testTellsThatPasswordIsNotSaved_data()
     {
         QTest::addColumn<bool>("isNew");
-        QTest::newRow("enter it") << false;
-        QTest::newRow("change it") << true;
+        QTest::addColumn<bool>("isClosed");
+        QTest::newRow("enter it") << false << false;
+        QTest::newRow("enter it and close the window") << false << true;
+        QTest::newRow("change it") << true << false;
+        QTest::newRow("change it and close the window") << true << true;
     }
 
     /// There is no KWallet in here. The key has accepted the password nevertheless, so nobody has to try it again.
     void testTellsThatPasswordIsNotSaved()
     {
         QFETCH(const bool, isNew);
+        QFETCH(const bool, isClosed);
         m_daemon.send("plug in password");
         QTRY_COMPARE(session()->state(), DeviceState::Ready);
         QTRY_VERIFY(device()->requiresPassword());
@@ -147,10 +151,13 @@ private Q_SLOTS:
         }
 
         dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        if (isClosed) {
+            dialog->close();  // does not wait for the answer of the key
+        }
 
         QTRY_VERIFY(!dialog);
+        QTRY_VERIFY(visibleWindow<QMessageBox>());
         auto *const message = visibleWindow<QMessageBox>();
-        QVERIFY(message);
         QCOMPARE(message->text(), "The device has accepted the password, but it could not be saved in KWallet");
         message->close();
         m_daemon.send("unplug");

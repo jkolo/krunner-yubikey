@@ -388,7 +388,6 @@ private Q_SLOTS:
         QTEST(list->model()->flags(list->model()->index(sha512, 0)).testFlag(Qt::ItemIsEnabled), "sha512");
     }
 
-    /// A scanned code can ask for more than the dialog offers. With another algorithm its codes would be wrong.
     /// Each key in the list can be able to do something else
     void testKeepsWishForTouch()
     {
@@ -411,6 +410,7 @@ private Q_SLOTS:
         QVERIFY(touch->isChecked());
     }
 
+    /// A scanned code can ask for more than the dialog offers. With another algorithm its codes would be wrong.
     void testRefusesScannedAccountThatKeyCannotUse()
     {
         const Key key = nitrokey();
@@ -534,7 +534,6 @@ private Q_SLOTS:
         QVERIFY(!openDialog());
     }
 
-    /// Many services show the secret in groups
     void testKeepsAccountsWithLongerNames_data()
     {
         QTest::addColumn<Version>("firmware");
@@ -588,6 +587,7 @@ private Q_SLOTS:
         QCOMPARE(m_key->account(LONGEST_NAME.toUtf8())->type, canReplace ? OathType::TOTP : OathType::HOTP);
     }
 
+    /// Many services show the secret in groups
     void testAcceptsSecretInGroups_data()
     {
         QTest::addColumn<QString>("secret");

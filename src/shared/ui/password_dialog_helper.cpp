@@ -98,16 +98,18 @@ void showDialog(
                 QObject::connect(watcher, &QFutureWatcher<std::pair<bool, QString>>::finished, parent,
                         [watcher, dialogPtr, devId, onPasswordSuccess] {
                     watcher->deleteLater();
+                    const auto [success, errorMessage] = watcher->result();
+                    if (success) {
+                        showWarning(errorMessage);  // also if the user has closed the dialog
+                    }
                     if (!dialogPtr) {
                         qCDebug(YubiKeyUILog) << "Password dialog was closed before verification completed";
                         return;
                     }
-                    const auto [success, errorMessage] = watcher->result();
                     if (success) {
                         qCDebug(YubiKeyUILog) << "Password saved successfully for device:" << devId;
                         // Device name is already updated via the deviceNameChanged signal.
                         dialogPtr->accept();
-                        showWarning(errorMessage);
                         if (onPasswordSuccess) {
                             onPasswordSuccess();
                         }

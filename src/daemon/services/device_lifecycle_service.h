@@ -56,7 +56,7 @@ public:
      * default names for new devices.
      */
     QList<Shared::DeviceInfo> listDevices();
-    /// Adds a key to the database that is not in there. Waits for KWallet if the key has a password and is unplugged.
+    /// Adds a key to the database that is not in there
     Shared::DeviceInfo deviceInfo(const QString &deviceId);
 
     /**
@@ -97,6 +97,10 @@ public:
      * 3. Clear from memory (may trigger re-detection)
      */
     void forgetDevice(const QString &deviceId);
+
+    /// Version 2.6.0 took a key for another one after a reset. This only keeps the ID that was added last, because an old
+    /// one never comes back.
+    void forgetOldIds();
 
 Q_SIGNALS:
     /**
@@ -143,14 +147,14 @@ private:
     void clearDeviceFromMemory(const QString &deviceId);
 
     /**
-     * @brief Forgets the ID that a key had before its OATH application was reset
+     * @brief Forgets the IDs that a key had before its OATH application was reset
      *
-     * A reset gives the key a new ID, and deletes its accounts and its password.
+     * A reset gives the key a new ID, and deletes its accounts and its password. The key keeps the name that the
+     * user has given it, and its serial number, by which it can be recognized.
      *
-     * @param device A key whose ID is new
-     * @return The name that the user has given to the key, or nothing if there is none
+     * @param deviceId The ID that the key has now
      */
-    QString forgetOldId(const OathDevice &device);
+    void forgetOldIds(const QString &deviceId);
 
     /**
      * @brief Stores what a connected key tells about itself, and gives it a better name if the user has not chosen one

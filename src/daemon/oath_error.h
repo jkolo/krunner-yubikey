@@ -45,6 +45,8 @@ public:
 
     /// Whether only another password can help
     [[nodiscard]] bool isAboutPassword() const { return kind == Kind::PasswordRequired || kind == Kind::WrongPassword; }
+    /// Whether it can help to put the key back into its port or onto its reader. It does not while another application uses it.
+    [[nodiscard]] bool isAboutConnection() const { return kind == Kind::CardGone || kind == Kind::Pcsc; }
 
     bool operator==(const OathError &) const = default;
 };

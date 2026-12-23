@@ -16,7 +16,8 @@
 #include <QMetaObject>
 #include <QtConcurrent>
 
-#include <algorithm>
+#include <ranges>
+#include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -32,6 +33,20 @@ bool knowsMore(const OathDatabase::DeviceRecord &record, const OathDevice &devic
         return record.serialNumber != 0;
     }
     return !device.hasCompleteDetails() && record.deviceModel != 0;
+}
+
+bool hasDefaultName(const OathDatabase::DeviceRecord &record)
+{
+    return DeviceNameFormatter::isDefaultName(record.deviceName, record.deviceId, record.deviceModel, record.serialNumber);
+}
+
+/// @return Whether the records are of the same key. Only within a brand does each key have a serial number of its own.
+bool isSameKey(const OathDatabase::DeviceRecord &record, const OathDatabase::DeviceRecord &other)
+{
+    const DeviceBrand brand = DeviceModel(record.deviceModel).brand();
+    const DeviceBrand otherBrand = DeviceModel(other.deviceModel).brand();
+    return record.serialNumber != 0 && record.serialNumber == other.serialNumber
+        && (brand == otherBrand || brand == DeviceBrand::Unknown || otherBrand == DeviceBrand::Unknown);
 }
 
 } // namespace
@@ -235,11 +250,11 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
     device->setState(Shared::DeviceState::Connecting);
 
     if (!m_database->hasDevice(deviceId)) {
-        const QString oldName = forgetOldId(*device);
-        m_database->addDevice(deviceId, oldName.isEmpty() ? generateDefaultDeviceName(deviceId) : oldName, device->requiresPassword());
+        m_database->addDevice(deviceId, generateDefaultDeviceName(deviceId), device->requiresPassword());
     }
     onPasswordStateChanged(deviceId);  // by another program, while the key was not here
     updateRecord(*device);
+    forgetOldIds(deviceId);
 
     if (device->requiresPassword()) {
         qCDebug(OathDaemonLog) << "DeviceLifecycleService: Device requires password, loading ASYNCHRONOUSLY from KWallet:" << deviceId;
@@ -286,27 +301,40 @@ void DeviceLifecycleService::onPasswordStateChanged(const QString &deviceId)
     }
 }
 
-QString DeviceLifecycleService::forgetOldId(const OathDevice &device)
+void DeviceLifecycleService::forgetOldIds()
 {
     const QList<OathDatabase::DeviceRecord> records = m_database->getAllDevices();
-    const auto old = std::ranges::find_if(records, [&device](const OathDatabase::DeviceRecord &record) {
-        return record.serialNumber != 0 && record.serialNumber == device.serialNumber()
-            && DeviceModel(record.deviceModel).brand() == device.deviceModel().brand();
-    });
-    if (old == records.end()) {
-        return {};
+    for (const OathDatabase::DeviceRecord &record : records | std::views::reverse) {
+        forgetOldIds(record.deviceId);  // which does nothing for a record that is already gone
     }
-    qCInfo(OathDaemonLog) << "Device" << old->deviceId << "was reset. Its ID is now" << device.deviceId();
-    if (old->requiresPassword) {
-        // In the background, because KWallet can ask the user to unlock the wallet
-        [[maybe_unused]] const auto future = QtConcurrent::run([storage = m_secretStorage, deviceId = old->deviceId] {
-            storage->removePassword(deviceId);
-        });
+}
+
+void DeviceLifecycleService::forgetOldIds(const QString &deviceId)
+{
+    const std::optional<OathDatabase::DeviceRecord> current = m_database->getDevice(deviceId);
+    if (!current) {
+        return;
     }
-    m_database->removeDevice(old->deviceId);
-    clearDeviceFromMemory(old->deviceId);
-    const bool isDefault = DeviceNameFormatter::isDefaultName(old->deviceName, old->deviceId, old->deviceModel, old->serialNumber);
-    return isDefault ? QString() : old->deviceName;
+    bool needsName = hasDefaultName(*current);
+    const QList<OathDatabase::DeviceRecord> records = m_database->getAllDevices();
+    for (const OathDatabase::DeviceRecord &old : records | std::views::reverse) {
+        if (old.deviceId == deviceId || !isSameKey(old, *current)) {
+            continue;
+        }
+        qCInfo(OathDaemonLog) << "Device" << old.deviceId << "was reset. Its ID is now" << deviceId;
+        if (old.requiresPassword) {
+            // In the background, because KWallet can ask the user to unlock the wallet. If they refuse, an unused password stays there.
+            [[maybe_unused]] const auto future = QtConcurrent::run([storage = m_secretStorage, oldId = old.deviceId] {
+                storage->removePassword(oldId);
+            });
+        }
+        m_database->removeDevice(old.deviceId);
+        clearDeviceFromMemory(old.deviceId);
+        if (needsName && !hasDefaultName(old)) {
+            m_database->updateDeviceName(deviceId, old.deviceName);
+            needsName = false;
+        }
+    }
 }
 
 void DeviceLifecycleService::updateRecord(const OathDevice &device)
@@ -326,7 +354,7 @@ void DeviceLifecycleService::updateRecord(const OathDevice &device)
     // Only a name that the user has not changed, and only if there is more to tell now
     const bool isBetterKnown = model.brand() != DeviceBrand::Unknown
         && (old->deviceModel != model.code() || (old->serialNumber == 0 && serialNumber != 0));
-    if (isBetterKnown && DeviceNameFormatter::isDefaultName(old->deviceName, deviceId, old->deviceModel, old->serialNumber)) {
+    if (isBetterKnown && hasDefaultName(*old)) {
         m_database->updateDeviceName(deviceId, generateDefaultDeviceName(deviceId, model, serialNumber, m_database));
     }
 }

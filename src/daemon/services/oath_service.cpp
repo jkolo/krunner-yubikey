@@ -42,6 +42,7 @@ OathService::OathService(QObject *parent)
         qCWarning(OathDaemonLog) << "OathService: Failed to initialize database";
     }
     clearCredentialsCacheIfDisabled();  // The user can also switch it off while the daemon does not run
+    m_deviceLifecycleService->forgetOldIds();
 
     // Connect device lifecycle signals (delegate to DeviceLifecycleService)
     connect(m_deviceManager.get(), &OathDeviceManager::deviceConnected,
@@ -184,7 +185,7 @@ void OathService::onCredentialCacheFetched(const QString &deviceId,
 {
     if (!credentials) {
         qCWarning(OathDaemonLog) << "OathService: Could not read the credentials of" << deviceId << "-" << credentials.error();
-        if (credentials.error().kind != OathError::Kind::CardGone) {
+        if (!credentials.error().isAboutConnection()) {
             Q_EMIT deviceUnusable(deviceId, credentials.error());
         }
         return;

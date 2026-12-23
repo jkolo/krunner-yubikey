@@ -201,7 +201,7 @@ Q_SIGNALS:
      */
     void deviceConnectedAndAuthenticated(const QString &deviceId);
 
-    /// The accounts of a device could not be read, although it is still plugged in
+    /// The accounts of a device could not be read, and it does not help to unplug it and plug it in again
     void deviceUnusable(const QString &deviceId, const OathError &error);
 
     // ========================================================================

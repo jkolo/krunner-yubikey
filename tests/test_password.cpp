@@ -15,6 +15,8 @@
 
 #include <memory>
 
+#include <winscard.h>
+
 #include "daemon/oath/oath_device.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/oath_service.h"
@@ -412,20 +414,24 @@ private Q_SLOTS:
     void testTellsWhyWaitingActionFails_data()
     {
         QTest::addColumn<QByteArray>("answer");
+        QTest::addColumn<long>("error");
         QTest::addColumn<QString>("password");
         QTest::addColumn<QString>("text");
-        QTest::newRow("broken") << QByteArray::fromHex("6f00") << QString() << "Unexpected answer from the device (0x6f00)";
-        QTest::newRow("locked") << QByteArray() << PASSWORD << "Enter the password of the device first";
+        QTest::newRow("broken") << QByteArray::fromHex("6f00") << SCARD_S_SUCCESS << QString() << "Unexpected answer from the device (0x6f00)";
+        QTest::newRow("locked") << QByteArray() << SCARD_S_SUCCESS << PASSWORD << "Enter the password of the device first";
+        QTest::newRow("busy") << QByteArray() << SCARD_E_SHARING_VIOLATION << QString() << "Another application is using the device";
     }
 
     /// Or else the daemon would go on waiting, and then tell that the key was missing
     void testTellsWhyWaitingActionFails()
     {
         QFETCH(const QByteArray, answer);
+        QFETCH(const long, error);
         QFETCH(const QString, password);
         QFETCH(const QString, text);
         rememberAccountOfUnpluggedKey();
         m_key->setPassword(password);
+        VirtualPcsc::setErrorHook([error](const QByteArray &command) { return command.startsWith(CALCULATE_ALL) ? error : SCARD_S_SUCCESS; });
         VirtualPcsc::setAnswerHook([answer](const QByteArray &command, QByteArray &reply) {
             if (!answer.isEmpty() && command.startsWith(CALCULATE_ALL)) {
                 reply = answer;
@@ -440,18 +446,34 @@ private Q_SLOTS:
         QTRY_COMPARE(m_notifications->texts().last(), text);
     }
 
+    void testActionStillWaitsIfKeyIsUnpluggedAgain_data()
+    {
+        QTest::addColumn<bool>("isNfc");
+        QTest::newRow("in a USB port") << false;
+        QTest::newRow("on an NFC reader") << true;
+    }
+
     void testActionStillWaitsIfKeyIsUnpluggedAgain()
     {
+        QFETCH(const bool, isNfc);
         rememberAccountOfUnpluggedKey();
         copyCode();
         QTRY_VERIFY(!m_notifications->texts().isEmpty());
-        {
+        if (isNfc) {
+            // Such a reader only tells that the key is gone after the exchange has failed
+            VirtualPcsc::setErrorHook([](const QByteArray &command) {
+                return command.startsWith(CALCULATE_ALL) ? SCARD_E_NOT_TRANSACTED : SCARD_S_SUCCESS;
+            });
+            plugInKey();
+            QTRY_COMPARE(state(), DeviceState::Error);
+            VirtualPcsc::setErrorHook({});
+            unplugKey();
+        } else {
             HeldAnswers accounts(CALCULATE_ALL);
             plugInKey();
             QTRY_COMPARE(accounts.count(), 1);
-            VirtualPcsc::unplug(READER);
+            unplugKey();
             accounts.release();
-            QTRY_VERIFY(!device());
         }
 
         plugInKey();

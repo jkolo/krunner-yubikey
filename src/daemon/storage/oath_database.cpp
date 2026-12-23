@@ -481,7 +481,7 @@ QList<OathDatabase::DeviceRecord> OathDatabase::getAllDevices()
     QSqlQuery query(m_db);
     if (!query.exec(QStringLiteral(
         "SELECT device_id, device_name, requires_password, last_seen, created_at, "
-        "firmware_version, device_model, serial_number, form_factor FROM devices"
+        "firmware_version, device_model, serial_number, form_factor FROM devices ORDER BY rowid"
     ))) {
         qCWarning(OathDatabaseLog) << "OathDatabase: Failed to query devices:"
                                       << query.lastError().text();

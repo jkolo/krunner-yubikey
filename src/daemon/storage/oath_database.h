@@ -113,10 +113,7 @@ public:
      */
     std::optional<DeviceRecord> getDevice(const QString &deviceId);
 
-    /**
-     * @brief Gets all devices from database
-     * @return List of all device records
-     */
+    /// @return All known devices, in the order in which they were added
     QList<DeviceRecord> getAllDevices();
 
     /**

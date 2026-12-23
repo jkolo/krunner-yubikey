@@ -7,6 +7,10 @@
 #include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStandardPaths>
 #include <QTest>
 
 #include <memory>
@@ -37,6 +41,7 @@ const QString NITROKEY_ID = QStringLiteral("00000000218a715f");
 constexpr quint32 NITROKEY_3 = 0x83000000;
 /// Before firmware 1.5, a Nitrokey does not tell which one it is
 const QString OLD_NITROKEY_ID = QStringLiteral("4e6974726f6b6579");
+const QString OTHER_ID = QStringLiteral("fedcba0987654321");
 
 /// What a real YubiKey 5C NFC with firmware 5.4.3 tells, except for the serial number
 const QByteArray YUBIKEY_5C_NFC = QByteArray::fromHex("0102033f 0302033f 020400bc614e 040103 0503050403 0d02033f 0e02033f");
@@ -87,6 +92,15 @@ private Q_SLOTS:
             << nitrokey(Version(4, 10, 0)) << NITROKEY_READER << "Nitrokey 3" << NITROKEY_3 << 0U;
         QTest::newRow("Nitrokey that tells no serial number, on a reader")
             << nitrokey(Version(4, 10, 0)) << OTHER_READER << "Nitrokey 3" << NITROKEY_3 << 0U;
+        for (const auto &[application, number] : {std::pair(Version(4, 10, 0), 0U), std::pair(Version(4, 13, 0), NITROKEY_SERIAL_NUMBER)}) {
+            const QByteArray version = application.toString().toLatin1();
+            for (const QString &reader : {NITROKEY_READER, OTHER_READER}) {
+                const auto withPin = std::make_shared<VirtualNitrokey>(KEY_ID, application);
+                withPin->setPin();
+                QTest::addRow("Nitrokey with version %s and a PIN%s", version.constData(), reader == OTHER_READER ? ", on a reader" : "")
+                    << Key(withPin) << reader << "Nitrokey 3" << NITROKEY_3 << number;
+            }
+        }
     }
 
     void testRecognizesKey()
@@ -253,6 +267,129 @@ private Q_SLOTS:
         QTRY_COMPARE(m_wallet->password(QStringLiteral("yubikey_") + KEY_ID), QString());
     }
 
+    void testForgetsOldIdsAtStart_data()
+    {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("oldId");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("oldName");
+        QTest::addColumn<quint32>("oldCode");
+        QTest::addColumn<QString>("newName");
+        const quint32 code = 0x01000AFF;
+        const QString defaultName = QStringLiteral("YubiKey 5C NFC - 12345678");
+        QTest::newRow("no own name") << KEY_ID << OTHER_ID << defaultName << defaultName << code << defaultName;
+        QTest::newRow("no own name, other order") << OTHER_ID << KEY_ID << defaultName << defaultName << code << defaultName;
+        QTest::newRow("own name before the reset") << KEY_ID << OTHER_ID << defaultName << "Work" << code << "Work";
+        QTest::newRow("own name since the reset") << KEY_ID << OTHER_ID << "Work" << defaultName << code << "Work";
+        QTest::newRow("two own names") << KEY_ID << OTHER_ID << "Work" << "Home" << code << "Work";
+        // Version 2.6.0 could know the serial number, but not the model
+        QTest::newRow("unknown model") << KEY_ID << OTHER_ID << defaultName << "Unknown YubiKey - 12345678" << 0U << defaultName;
+    }
+
+    /// Version 2.6.0 took a key for another one after "ykman oath reset", but gave both the same path
+    void testForgetsOldIdsAtStart()
+    {
+        QFETCH(const QString, id);
+        QFETCH(const QString, oldId);
+        QFETCH(const QString, name);
+        QFETCH(const QString, oldName);
+        QFETCH(const quint32, oldCode);
+        QFETCH(const QString, newName);
+        const QString oldEntry = QStringLiteral("yubikey_") + oldId;
+        m_wallet->setPassword(oldEntry, "password");
+        stopDaemon();
+        addRecord(oldId, oldName, oldCode, SERIAL_NUMBER, true);
+        setLastSeen(oldId, "2099-01-01T12:00:00");  // The clock may have been put back since
+        addRecord(id, name, 0x01000AFF, SERIAL_NUMBER);
+        startDaemon();
+        const QString path = pathOf(id, SERIAL_NUMBER);
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
+
+        const QList<DeviceInfo> keys = service()->listDevices();
+        QCOMPARE(keys.size(), 1);
+        QCOMPARE(keys.first()._internalDeviceId, id);
+        QCOMPARE(propertyOf(path, "Name").toString(), newName);
+        QTRY_COMPARE(m_wallet->password(oldEntry), QString());
+
+        const auto key = std::make_shared<VirtualYubiKey>(id);
+        key->setManagementPages({YUBIKEY_5C_NFC});
+        VirtualPcsc::plugIn(READER, key);
+        QTRY_COMPARE(state(path), DeviceState::Ready);
+        QCOMPARE(propertyOf(path, "Name").toString(), newName);
+    }
+
+    void testKeepsLastNameAfterSeveralResets()
+    {
+        stopDaemon();
+        addRecord("0123456789abcdef", "Home", 0x01000AFF, SERIAL_NUMBER);
+        addRecord(OTHER_ID, "Work", 0x01000AFF, SERIAL_NUMBER);
+        addRecord(KEY_ID, "YubiKey 5C NFC - 12345678", 0x01000AFF, SERIAL_NUMBER);
+        startDaemon();
+        const QString path = pathOf(KEY_ID, SERIAL_NUMBER);
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
+
+        QCOMPARE(service()->listDevices().size(), 1);
+        QCOMPARE(propertyOf(path, "Name").toString(), "Work");
+    }
+
+    /// Forgetting a key deletes its password, too
+    void testKeepsOtherKeys_data()
+    {
+        QTest::addColumn<quint32>("serialNumber");
+        QTest::addColumn<quint32>("otherCode");
+        QTest::addColumn<quint32>("otherSerialNumber");
+        QTest::newRow("other serial number") << SERIAL_NUMBER << 0x01000AFFU << SERIAL_NUMBER + 1;
+        QTest::newRow("unknown serial number") << SERIAL_NUMBER << 0x01000AFFU << 0U;
+        QTest::newRow("two unknown serial numbers") << 0U << 0x01000AFFU << 0U;
+        QTest::newRow("other brand") << SERIAL_NUMBER << 0x83000000U << SERIAL_NUMBER;
+    }
+
+    void testKeepsOtherKeys()
+    {
+        QFETCH(const quint32, serialNumber);
+        QFETCH(const quint32, otherCode);
+        QFETCH(const quint32, otherSerialNumber);
+        const QString otherEntry = QStringLiteral("yubikey_") + OTHER_ID;
+        m_wallet->setPassword(otherEntry, "password");
+        stopDaemon();
+        addRecord(OTHER_ID, "Home", otherCode, otherSerialNumber, true);
+        addRecord(KEY_ID, "Work", 0x01000AFF, serialNumber);
+        startDaemon();
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(pathOf(OTHER_ID, otherSerialNumber)));
+        QCOMPARE(service()->listDevices().size(), 2);
+
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        if (serialNumber != 0) {
+            key->setManagementPages({YUBIKEY_5C_NFC});
+        }
+        VirtualPcsc::plugIn(READER, key);
+
+        QTRY_VERIFY(service()->getDevice(KEY_ID) && service()->getDevice(KEY_ID)->state() == DeviceState::Ready);
+        QCOMPARE(service()->listDevices().size(), 2);
+        QCOMPARE(m_wallet->password(otherEntry), "password");
+    }
+
+    /// The daemon could not know that it was the same key while an answer was missing
+    void testForgetsOldIdWhenSerialNumberIsKnown()
+    {
+        stopDaemon();
+        addRecord(OTHER_ID, "Work", 0x01000AFF, SERIAL_NUMBER);
+        addRecord(KEY_ID, "YubiKey 5 NFC", 0x010009FF, 0);
+        startDaemon();
+        const QString path = pathOf(KEY_ID, 0);
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
+        QCOMPARE(service()->listDevices().size(), 2);
+
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        key->setManagementPages({YUBIKEY_5C_NFC});
+        VirtualPcsc::plugIn(READER, key);
+
+        QTRY_COMPARE(state(path), DeviceState::Ready);
+        QCOMPARE(service()->listDevices().size(), 1);
+        QCOMPARE(propertyOf(path, "Name").toString(), "Work");
+        QVERIFY(!QDBusConnection::sessionBus().objectRegisteredAt(pathOf(OTHER_ID, SERIAL_NUMBER)));
+    }
+
     /// The daemon can know a key since a time when it could not read its details
     void testTellsClientsWhatIsNewAboutKey()
     {
@@ -291,12 +428,33 @@ private:
     void storeKey(const QString &id, const QString &name, quint32 modelCode, quint32 serialNumber)
     {
         stopDaemon();
-        OathDatabase database;
-        QVERIFY(database.initialize());
-        QVERIFY(database.addDevice(id, name, false));
-        QVERIFY(database.updateDeviceInfo(id, Version(5, 1, 2), modelCode, serialNumber, 0));
+        addRecord(id, name, modelCode, serialNumber);
         startDaemon();
         QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(pathOf(id, serialNumber)));
+    }
+
+    /// While the daemon does not run
+    static void addRecord(const QString &id, const QString &name, quint32 modelCode, quint32 serialNumber, bool requiresPassword = false)
+    {
+        OathDatabase database;
+        QVERIFY(database.initialize());
+        QVERIFY(database.addDevice(id, name, requiresPassword));
+        QVERIFY(database.updateDeviceInfo(id, Version(5, 1, 2), modelCode, serialNumber, 0));
+    }
+
+    static void setLastSeen(const QString &id, const QString &time)
+    {
+        const QString connection = QStringLiteral("test");
+        const auto close = qScopeGuard([&connection] { QSqlDatabase::removeDatabase(connection); });
+        QSqlDatabase database = QSqlDatabase::addDatabase("QSQLITE", connection);
+        database.setDatabaseName(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/krunner-yubikey/devices.db");
+        QVERIFY2(database.open(), qPrintable(database.lastError().text()));
+        QSqlQuery query(database);
+        query.prepare("UPDATE devices SET last_seen = ? WHERE device_id = ?");
+        query.addBindValue(time);
+        query.addBindValue(id);
+        QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
+        QCOMPARE(query.numRowsAffected(), 1);
     }
 
     static QString pathOf(const QString &id, quint32 serialNumber)

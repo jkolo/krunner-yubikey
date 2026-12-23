@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "../utils/base32.h"
+
 #include <QString>
 #include <QDebug>
 #include <KLocalizedString>
@@ -60,12 +62,8 @@ struct OathCredentialData {
             return i18n("Secret is required");
         }
 
-        // Validate Base32 format (A-Z, 2-7, optional padding =)
-        static const QString validBase32Chars = QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567=");
-        for (const QChar &ch : secret) {
-            if (!validBase32Chars.contains(ch.toUpper())) {
-                return i18n("Secret must be valid Base32 (A-Z, 2-7)");
-            }
+        if (decodeBase32(secret).isEmpty()) {
+            return i18n("Secret must be valid Base32 (A-Z, 2-7)");
         }
 
         if (digits < 6 || digits > 8) {

@@ -51,6 +51,7 @@ ecm_add_tests(
     test_action_executor.cpp
     test_action_readiness.cpp
     test_apdu.cpp
+    test_base32.cpp
     test_credential_finder.cpp
     test_credential_formatter.cpp
     test_credential_id_encoder.cpp
@@ -66,6 +67,7 @@ ecm_add_tests(
     test_oath_device.cpp
     test_oath_device_manager.cpp
     test_oath_protocol.cpp
+    test_otpauth_uri_parser.cpp
     test_password_derivation.cpp
     test_password_service.cpp
     test_pcsc_worker_pool.cpp
@@ -74,6 +76,7 @@ ecm_add_tests(
     test_settings.cpp
     test_touch_handler.cpp
     test_touch_workflow_coordinator.cpp
+    test_version.cpp
     test_virtual_key.cpp
     LINK_LIBRARIES test_environment test_mocks Qt6::Test
 )

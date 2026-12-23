@@ -6,70 +6,40 @@
 #pragma once
 
 #include <QString>
+#include <compare>
 
 namespace YubiKeyOath {
 namespace Shared {
 
-/**
- * @brief Represents a semantic version (major.minor.patch)
- *
- * Used primarily for YubiKey firmware version comparisons.
- */
+/// Version of a firmware or of an application on a key
 class Version
 {
 public:
-    /**
-     * @brief Constructs a Version object
-     * @param major Major version number
-     * @param minor Minor version number
-     * @param patch Patch version number
-     */
-    explicit Version(int major = 0, int minor = 0, int patch = 0) noexcept;
+    constexpr Version() = default;
+    constexpr explicit Version(int major, int minor = 0, int patch = 0)
+        : m_major(major)
+        , m_minor(minor)
+        , m_patch(patch)
+    {
+    }
 
-    /**
-     * @brief Gets the major version number
-     */
-    [[nodiscard]] int major() const noexcept { return m_major; }
+    [[nodiscard]] constexpr int major() const { return m_major; }
+    [[nodiscard]] constexpr int minor() const { return m_minor; }
+    [[nodiscard]] constexpr int patch() const { return m_patch; }
+    /// 0.0.0 stands for a version that nobody knows
+    [[nodiscard]] constexpr bool isValid() const { return *this != Version(); }
 
-    /**
-     * @brief Gets the minor version number
-     */
-    [[nodiscard]] int minor() const noexcept { return m_minor; }
-
-    /**
-     * @brief Gets the patch version number
-     */
-    [[nodiscard]] int patch() const noexcept { return m_patch; }
-
-    /**
-     * @brief Converts version to string format "major.minor.patch"
-     */
+    /// @return For example "5.4.3"
     [[nodiscard]] QString toString() const;
+    /// @return Not valid if the text looks different from what toString() returns
+    [[nodiscard]] static Version fromString(const QString &text);
 
-    /**
-     * @brief Parses version from string format "major.minor.patch"
-     * @param versionString String in format "X.Y.Z"
-     * @return Parsed Version object, or Version() if parsing fails
-     */
-    [[nodiscard]] static Version fromString(const QString &versionString);
-
-    /**
-     * @brief Checks if this version is valid (not 0.0.0)
-     */
-    [[nodiscard]] bool isValid() const noexcept;
-
-    // Comparison operators
-    [[nodiscard]] bool operator==(const Version& other) const noexcept;
-    [[nodiscard]] bool operator!=(const Version& other) const noexcept;
-    [[nodiscard]] bool operator<(const Version& other) const noexcept;
-    [[nodiscard]] bool operator<=(const Version& other) const noexcept;
-    [[nodiscard]] bool operator>(const Version& other) const noexcept;
-    [[nodiscard]] bool operator>=(const Version& other) const noexcept;
+    friend constexpr auto operator<=>(const Version &, const Version &) = default;
 
 private:
-    int m_major;
-    int m_minor;
-    int m_patch;
+    int m_major = 0;
+    int m_minor = 0;
+    int m_patch = 0;
 };
 
 } // namespace Shared

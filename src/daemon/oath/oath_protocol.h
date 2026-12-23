@@ -54,9 +54,6 @@ struct TimeStep {
 /// @return What a key stores of a name: at most 64 bytes in UTF-8, without a cut inside a letter
 [[nodiscard]] QByteArray storedName(const QString &name);
 
-/// @return The bytes of a secret, or none if it is not valid Base32 (RFC 4648). Padding can be missing.
-[[nodiscard]] QByteArray decodeBase32(const QString &base32);
-
 // Commands
 
 [[nodiscard]] CommandApdu createSelectCommand();

@@ -9,6 +9,7 @@ add_library(yubikey_oath_shared STATIC
     types/device_state.cpp
     types/oath_credential.cpp
     types/yubikey_value_types.cpp
+    utils/base32.cpp
     utils/credential_finder.cpp
     utils/version.cpp
 )

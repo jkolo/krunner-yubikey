@@ -518,6 +518,26 @@ private Q_SLOTS:
         QVERIFY(!openDialog());
     }
 
+    /// Many services show the secret in groups
+    void testAcceptsSecretInGroups_data()
+    {
+        QTest::addColumn<QString>("secret");
+        QTest::newRow("spaces") << "jbsw y3dp ehpk 3pxp";
+        QTest::newRow("hyphens") << "JBSW-Y3DP-EHPK-3PXP";
+        QTest::newRow("spaces of a web page") << QStringLiteral("JBSW\u00A0Y3DP\u00A0EHPK\u00A03PXP");
+    }
+
+    void testAcceptsSecretInGroups()
+    {
+        QFETCH(const QString, secret);
+        connectKey();
+
+        const AddCredentialResult result = add(NAME, secret);
+
+        QCOMPARE(result.status, QStringLiteral("Success"));
+        QCOMPARE(m_key->account(NAME.toUtf8())->secret.first(10), QByteArray::fromHex("48656c6c6f21deadbeef"));
+    }
+
     void testDoesNotAddAccountToKeyThatIsOffline()
     {
         connectKey({});

@@ -6,6 +6,7 @@
 #include "oath_protocol.h"
 #include "tlv.h"
 #include "../logging_categories.h"
+#include "shared/utils/base32.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -136,27 +137,6 @@ QByteArray storedName(const QString &name)
             --size;
         }
         bytes.truncate(size);
-    }
-    return bytes;
-}
-
-QByteArray decodeBase32(const QString &base32)
-{
-    static constexpr QLatin1StringView alphabet("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567");
-    QByteArray bytes;
-    quint32 buffer = 0;
-    int bits = 0;
-    for (const QChar character : base32.toUpper().remove(QLatin1Char('='))) {
-        const qsizetype value = alphabet.indexOf(character);
-        if (value < 0) {
-            return {};  // Not to be logged: it is a part of the secret
-        }
-        buffer = buffer << 5 | static_cast<quint32>(value);
-        bits += 5;
-        if (bits >= 8) {
-            bits -= 8;
-            bytes += static_cast<char>(buffer >> bits & 0xFF);
-        }
     }
     return bytes;
 }

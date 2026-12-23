@@ -10,81 +10,22 @@
 namespace YubiKeyOath {
 namespace Shared {
 
-Version::Version(int major, int minor, int patch) noexcept
-    : m_major(major)
-    , m_minor(minor)
-    , m_patch(patch)
-{
-}
-
 QString Version::toString() const
 {
     return QStringLiteral("%1.%2.%3").arg(m_major).arg(m_minor).arg(m_patch);
 }
 
-Version Version::fromString(const QString &versionString)
+Version Version::fromString(const QString &text)
 {
-    QStringList const parts = versionString.split(QLatin1Char('.'));
-
+    const QStringList parts = text.split(QLatin1Char('.'));
     if (parts.size() != 3) {
-        return Version();  // Return invalid version
+        return {};
     }
-
-    bool ok1 = false;
-    bool ok2 = false;
-    bool ok3 = false;
-    int const major = parts[0].toInt(&ok1);
-    int const minor = parts[1].toInt(&ok2);
-    int const patch = parts[2].toInt(&ok3);
-
-    if (!ok1 || !ok2 || !ok3) {
-        return Version();  // Return invalid version if parsing failed
-    }
-
-    return Version(major, minor, patch);
-}
-
-bool Version::isValid() const noexcept
-{
-    return m_major != 0 || m_minor != 0 || m_patch != 0;
-}
-
-bool Version::operator==(const Version& other) const noexcept
-{
-    return m_major == other.m_major &&
-           m_minor == other.m_minor &&
-           m_patch == other.m_patch;
-}
-
-bool Version::operator!=(const Version& other) const noexcept
-{
-    return !(*this == other);
-}
-
-bool Version::operator<(const Version& other) const noexcept
-{
-    if (m_major != other.m_major) {
-        return m_major < other.m_major;
-    }
-    if (m_minor != other.m_minor) {
-        return m_minor < other.m_minor;
-    }
-    return m_patch < other.m_patch;
-}
-
-bool Version::operator<=(const Version& other) const noexcept
-{
-    return *this < other || *this == other;
-}
-
-bool Version::operator>(const Version& other) const noexcept
-{
-    return !(*this <= other);
-}
-
-bool Version::operator>=(const Version& other) const noexcept
-{
-    return !(*this < other);
+    bool isMajorValid = false;
+    bool isMinorValid = false;
+    bool isPatchValid = false;
+    const Version version(parts.at(0).toInt(&isMajorValid), parts.at(1).toInt(&isMinorValid), parts.at(2).toInt(&isPatchValid));
+    return isMajorValid && isMinorValid && isPatchValid ? version : Version();
 }
 
 } // namespace Shared

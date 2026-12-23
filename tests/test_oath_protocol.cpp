@@ -6,7 +6,6 @@
 #include <QtTest>
 #include <functional>
 #include "daemon/oath/oath_protocol.h"
-#include "helpers/log_capture.h"
 
 using namespace YubiKeyOath::Shared;
 using namespace YubiKeyOath::Daemon;
@@ -53,7 +52,6 @@ class TestOathProtocol : public QObject
 private Q_SLOTS:
     void testFormatCode_data();
     void testFormatCode();
-    void testBase32();
     void testCurrentTimeStep();
 
     void testCommands_data();
@@ -97,16 +95,6 @@ void TestOathProtocol::testFormatCode()
     QFETCH(const QString, code);
 
     QCOMPARE(OathProtocol::formatCode(value), code);
-}
-
-void TestOathProtocol::testBase32()
-{
-    const LogCapture log;
-
-    QCOMPARE(OathProtocol::decodeBase32(QStringLiteral("jbswy3dpehpk3pxp")), QByteArray("Hello!\xde\xad\xbe\xef"));
-    QCOMPARE(OathProtocol::decodeBase32(QStringLiteral("JBSW!3DP")), QByteArray());
-
-    QCOMPARE(log.messagesWith(QStringLiteral("!")), QStringList());
 }
 
 void TestOathProtocol::testCurrentTimeStep()

@@ -17,7 +17,7 @@ NitrokeyOathSession::NitrokeyOathSession(CardConnection &card)
 OathResult<QList<OathCredential>> NitrokeyOathSession::calculateAll()
 {
     // Since firmware 1.5, the list can tell which accounts need a touch
-    const bool tellsTouch = version() >= Version(4, 11, 0);
+    const bool tellsTouch = selected().version >= Version(4, 11, 0);
     return ask(OathProtocol::createListCommand(tellsTouch)).and_then([tellsTouch](const QByteArray &answer) {
         return understood(OathProtocol::parseListResponse(answer, tellsTouch));
     });
@@ -28,6 +28,15 @@ OathResult<QStringList> NitrokeyOathSession::storedNames()
     return ask(OathProtocol::createListCommand()).and_then([](const QByteArray &answer) {
         return understood(OathProtocol::parseListedNames(answer));
     });
+}
+
+OathResult<DeviceDetails> NitrokeyOathSession::readDetails()
+{
+    return DeviceDetails{
+        .model = DeviceModel::nitrokey3(),
+        .firmwareVersion = selected().version,
+        .serialNumber = selected().serialNumber,
+    };
 }
 
 } // namespace Daemon

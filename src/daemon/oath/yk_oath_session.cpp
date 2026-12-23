@@ -4,7 +4,6 @@
  */
 
 #include "yk_oath_session.h"
-#include "extended_device_info_fetcher.h"
 #include "../logging_categories.h"
 #include "../pcsc/card_connection.h"
 #include "../utils/password_derivation.h"
@@ -193,11 +192,9 @@ QByteArray YkOathSession::deriveKey(const QString &password) const
                                                PasswordDerivation::OATH_DERIVED_KEY_LENGTH);
 }
 
-std::optional<ExtendedDeviceInfo> YkOathSession::getExtendedDeviceInfo(const QString &readerName)
+OathResult<DeviceDetails> YkOathSession::readDetails()
 {
-    ExtendedDeviceInfoFetcher fetcher([this](const CommandApdu &command) { return send(command); },
-                                      m_selected.deviceId, m_selected.serialNumber, m_selected.version);
-    return fetcher.fetch(readerName);
+    return readYubiKeyDetails([this](const CommandApdu &command) { return send(command); }, m_selected.version);
 }
 
 } // namespace Daemon

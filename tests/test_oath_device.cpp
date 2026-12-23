@@ -15,10 +15,7 @@
 #include <memory>
 #include <stop_token>
 
-#include "daemon/oath/nitrokey_oath_device.h"
-#include "daemon/oath/yubikey_oath_device.h"
-#include "daemon/pcsc/card_connection.h"
-#include "daemon/pcsc/card_transaction.h"
+#include "daemon/oath/oath_device.h"
 #include "helpers/log_capture.h"
 #include "helpers/outcome.h"
 #include "mocks/virtual_nitrokey.h"
@@ -31,7 +28,6 @@ using namespace YubiKeyOath::Shared;
 namespace {
 
 const QString DEVICE_ID = QStringLiteral("1234567890ABCDEF");
-const QString READER = QStringLiteral("Virtual reader");
 const QString NAME = QStringLiteral("GitHub:user");
 
 /// Nitrokeys also list saved passwords and other entries that give no codes
@@ -503,7 +499,7 @@ private Q_SLOTS:
         m_key->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
         readAccounts();
 
-        VirtualPcsc::resetCard(READER, reset);
+        VirtualPcsc::resetCard(reader(), reset);
 
         QCOMPARE(code(), QStringLiteral("755224"));
         QCOMPARE(VirtualPcsc::openHandles(), 1);  // PC/SC has only a few of them for each context
@@ -517,7 +513,7 @@ private Q_SLOTS:
         QFETCH(const VirtualPcsc::Reset, reset);
         putExistingCredentialOnKey();
         m_device.reset();
-        VirtualPcsc::resetCard(READER, reset);
+        VirtualPcsc::resetCard(reader(), reset);
 
         openDevice();
         QVERIFY(m_device);
@@ -531,7 +527,7 @@ private Q_SLOTS:
     {
         m_key->addAccount({.name = NAME.toUtf8(), .type = OathType::HOTP});
         readAccounts();
-        VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::PowerCut);
+        VirtualPcsc::resetCard(reader(), VirtualPcsc::Reset::PowerCut);
         VirtualPcsc::setCardsStarting(false);
         QVERIFY(!m_device->generateCode(NAME));
 
@@ -607,24 +603,22 @@ private:
     {
         m_device.reset();
         m_key = key;
-        VirtualPcsc::plugIn(READER, key);
+        VirtualPcsc::plugIn(reader(), key);
         openDevice();
     }
 
-    /// Does what OathDeviceManager does
-    void openDevice()
+    /// Only the name of the reader tells that an old Nitrokey is one
+    static QString reader()
     {
         QFETCH_GLOBAL(const bool, nitrokey);
-        QFETCH_GLOBAL(const QString, password);
-        auto card = CardConnection::open(READER);
-        QVERIFY(card);
-        const CardTransaction transaction(**card);
-        QVERIFY(transaction.begun());
-        if (nitrokey) {
-            m_device = std::make_unique<NitrokeyOathDevice>(DEVICE_ID, std::move(*card), false);
-        } else {
-            m_device = std::make_unique<YubiKeyOathDevice>(DEVICE_ID, std::move(*card), !password.isEmpty());
-        }
+        return nitrokey ? QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00") : QStringLiteral("Virtual reader");
+    }
+
+    void openDevice()
+    {
+        OathResult<std::unique_ptr<OathDevice>> opened = OathDevice::open(reader());
+        QCOMPARE(outcome(opened), "success");
+        m_device = *std::move(opened);
     }
 
     /// Codes can only be generated for accounts that the device knows

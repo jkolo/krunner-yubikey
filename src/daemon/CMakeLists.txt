@@ -32,16 +32,13 @@ add_library(yubikey_oath_core STATIC
     logging_categories.cpp
     notification/dbus_notification_manager.cpp
     oath/apdu.cpp
-    oath/extended_device_info_fetcher.cpp
-    oath/management_protocol.cpp
-    oath/nitrokey_oath_device.cpp
+    oath/device_details.cpp
     oath/nitrokey_oath_session.cpp
     oath/oath_device.cpp
     oath/oath_device_manager.cpp
     oath/oath_protocol.cpp
     oath/tlv.cpp
     oath/yk_oath_session.cpp
-    oath/yubikey_oath_device.cpp
     oath_dbus_service.cpp
     oath_error.cpp
     pcsc/card_connection.cpp

@@ -117,29 +117,6 @@ struct SelectResponse {
 /// @return Why a key has refused a command. It must not have been locked, except for SELECT and VALIDATE.
 [[nodiscard]] OathError errorOf(const CommandApdu &command, quint16 statusWord);
 
-// Serial number of a YubiKey
-
-[[nodiscard]] CommandApdu createSelectOtpCommand();
-[[nodiscard]] CommandApdu createOtpGetSerialCommand();
-[[nodiscard]] CommandApdu createSelectPivCommand();
-[[nodiscard]] CommandApdu createPivGetSerialCommand();
-/// Parses the answer of both applications
-[[nodiscard]] std::optional<quint32> parseSerialResponse(const QByteArray &data);
-
-/**
- * @brief What the name of a card reader tells about the key in it
- *
- * The YubiKey NEO does not know the Management application, but its reader is called for example
- * "Yubico YubiKey NEO OTP+U2F+CCID (0003507404) 00 00".
- */
-struct ReaderNameInfo {
-    bool isNEO = false;
-    quint32 serialNumber = 0;  ///< the ten digits in parentheses, 0 without them
-    quint8 formFactor = 0;     ///< USB-A keychain for a NEO, because there were no others, otherwise 0
-    bool valid = false;        ///< whether any of the above is known
-};
-[[nodiscard]] ReaderNameInfo parseReaderNameInfo(const QString &readerName);
-
 } // namespace OathProtocol
 } // namespace Daemon
 } // namespace YubiKeyOath

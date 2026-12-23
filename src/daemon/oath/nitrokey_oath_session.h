@@ -17,7 +17,7 @@ namespace Daemon {
  * - It has no CALCULATE ALL.
  * - It has no passwords.
  * - It also waits for a touch to delete a credential, or to add one that needs a touch.
- * - It tells its serial number in the answer to SELECT, and has no Management application.
+ * - It has no Management application, but tells its serial number when the OATH application is selected.
  *
  * NOT thread-safe, like YkOathSession.
  */
@@ -34,6 +34,8 @@ public:
      */
     OathResult<QList<OathCredential>> calculateAll() override;
     OathResult<QStringList> storedNames() override;
+    /// The version is the one of the OATH application, because no command tells that of the firmware
+    OathResult<DeviceDetails> readDetails() override;
 };
 
 } // namespace Daemon

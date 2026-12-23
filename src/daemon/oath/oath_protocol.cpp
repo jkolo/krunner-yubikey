@@ -406,49 +406,6 @@ OathError errorOf(const CommandApdu &command, quint16 statusWord)
     return {.kind = OathError::Kind::Protocol, .code = statusWord};
 }
 
-// Serial number of a YubiKey
-
-CommandApdu createSelectOtpCommand()
-{
-    return CommandApdu::select(QByteArray::fromHex("a000000527200101"));
-}
-
-CommandApdu createOtpGetSerialCommand()
-{
-    return {.instruction = 0x01, .p1 = 0x10};
-}
-
-CommandApdu createSelectPivCommand()
-{
-    return CommandApdu::select(QByteArray::fromHex("a00000030800001000"));
-}
-
-CommandApdu createPivGetSerialCommand()
-{
-    return {.instruction = 0xF8};
-}
-
-std::optional<quint32> parseSerialResponse(const QByteArray &data)
-{
-    return std::cmp_equal(data.size(), sizeof(quint32)) ? std::optional(qFromBigEndian<quint32>(data.constData())) : std::nullopt;
-}
-
-ReaderNameInfo parseReaderNameInfo(const QString &readerName)
-{
-    ReaderNameInfo info;
-    if (readerName.contains(QStringLiteral("NEO"), Qt::CaseInsensitive)) {
-        info.isNEO = true;
-        info.formFactor = 0x01;
-        info.valid = true;
-    }
-    static const QRegularExpression serialNumber(QStringLiteral("\\((\\d{10})\\)"));
-    if (const QRegularExpressionMatch match = serialNumber.match(readerName); match.hasMatch()) {
-        info.serialNumber = match.capturedView(1).toUInt();
-        info.valid = info.valid || info.serialNumber != 0;
-    }
-    return info;
-}
-
 } // namespace OathProtocol
 } // namespace Daemon
 } // namespace YubiKeyOath

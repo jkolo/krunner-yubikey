@@ -227,7 +227,7 @@ private Q_SLOTS:
 
 private:
     void connectToReader(const QString &readerName);
-    void onConnected(const QString &readerName, std::unique_ptr<OathDevice> device);
+    void onConnected(const QString &readerName, OathResult<std::unique_ptr<OathDevice>> device);
     void addDevice(std::unique_ptr<OathDevice> newDevice);
     void disconnectDevice(const QString &deviceId);
 

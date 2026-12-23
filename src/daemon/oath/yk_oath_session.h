@@ -6,6 +6,7 @@
 #pragma once
 
 #include "../oath_error.h"
+#include "device_details.h"
 #include "oath_protocol.h"
 #include "shared/types/oath_credential.h"
 #include "shared/types/oath_credential_data.h"
@@ -27,16 +28,6 @@ namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
 class CardConnection;
-
-/**
- * @brief Extended device information from Management/PIV APIs
- */
-struct ExtendedDeviceInfo {
-    Version firmwareVersion;    ///< Firmware version
-    DeviceModel model;
-    quint32 serialNumber{0};    ///< Device serial number
-    quint8 formFactor{0};       ///< Form factor code
-};
 
 /**
  * @brief Exchanges OATH commands and answers with a key
@@ -72,8 +63,8 @@ public:
     /// @param password is empty to remove the password
     OathResult<void> setPassword(const QString &password);
 
-    /// Asks other applications of the key and selects the OATH application again
-    std::optional<ExtendedDeviceInfo> getExtendedDeviceInfo(const QString &readerName);
+    /// Also asks other applications of the key, so the OATH application has to be selected again afterwards
+    virtual OathResult<DeviceDetails> readDetails();
 
     /// Some readers need a pause between two commands
     void setRateLimitMs(qint64 intervalMs) { m_rateLimitMs = intervalMs; }
@@ -95,7 +86,8 @@ protected:
     template<class T>
     static OathResult<T> understood(std::optional<T> parsed);
 
-    [[nodiscard]] const Version &version() const { return m_selected.version; }
+    /// @return What the key has answered when the application was selected
+    [[nodiscard]] const OathProtocol::SelectResponse &selected() const { return m_selected; }
 
 private:
     [[nodiscard]] QByteArray deriveKey(const QString &password) const;

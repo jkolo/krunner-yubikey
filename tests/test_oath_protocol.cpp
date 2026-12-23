@@ -208,8 +208,6 @@ void TestOathProtocol::testCommands_data()
                                                               QByteArray::fromHex("d9a165332c8ee235e0f0b39f82d91d8e2db7aece")),
            "0003000033731121000102030405060708090a0b0c0d0e0f7408a0a1a2a3a4a5a6a77514d9a165332c8ee235e0f0b39f82d91d8e2db7aece");
     addRow("remove password", OathProtocol::createRemoveCodeCommand(), "00030000027300");
-
-    addRow("serial number from OTP", OathProtocol::createOtpGetSerialCommand(), "0001100000");
 }
 
 void TestOathProtocol::testCommands()

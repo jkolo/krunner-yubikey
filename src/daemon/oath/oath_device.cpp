@@ -4,6 +4,7 @@
  */
 
 #include "oath_device.h"
+#include "nitrokey_oath_session.h"
 #include "oath_protocol.h"
 #include "yk_oath_session.h"
 #include "../logging_categories.h"
@@ -19,13 +20,79 @@
 namespace YubiKeyOath {
 namespace Daemon {
 
-// Constructor and destructor must be in .cpp for Qt MOC to generate vtable
+namespace {
+
+std::unique_ptr<YkOathSession> createSession(bool isNitrokey, CardConnection &card)
+{
+    if (isNitrokey) {
+        return std::make_unique<NitrokeyOathSession>(card);
+    }
+    return std::make_unique<YkOathSession>(card);
+}
+
+} // namespace
+
+OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerName)
+{
+    OathResult<std::unique_ptr<CardConnection>> card = CardConnection::open(readerName);
+    if (!card) {
+        return std::unexpected(card.error());
+    }
+    // Other applications notice a new key as well. None of them may select its applet in between.
+    const CardTransaction transaction(**card);
+    if (!transaction.begun()) {
+        return std::unexpected(transaction.begun().error());
+    }
+
+    const bool hasNitrokeyName = readerName.contains(QStringLiteral("nitrokey"), Qt::CaseInsensitive);
+    std::unique_ptr<YkOathSession> session = createSession(hasNitrokeyName, **card);
+    OathResult<OathProtocol::SelectResponse> selected = session->select();
+    // Through NFC, the reader has another name, but YubiKeys do not tell a serial number here
+    if (selected && selected->serialNumber != 0 && !hasNitrokeyName) {
+        session = createSession(true, **card);
+        selected = session->select();
+    }
+    if (!selected) {
+        return std::unexpected(selected.error());
+    }
+    const PasswordState passwordState = session->requiresPassword() ? PasswordState::Known : PasswordState::NotNeeded;
+
+    const OathResult<DeviceDetails> details = session->readDetails();
+    if (!details) {
+        return std::unexpected(details.error());
+    }
+    // Everything that can fail comes before, because the device takes the connection that the transaction still uses
+    return std::unique_ptr<OathDevice>(
+        new OathDevice(selected->deviceId, *details, passwordState, *std::move(card), std::move(session)));
+}
+
 OathDevice::OathDevice(QObject *parent)
     : QObject(parent)
 {
 }
 
+OathDevice::OathDevice(QString deviceId, DeviceDetails details, PasswordState passwordState,
+                       std::unique_ptr<CardConnection> card, std::unique_ptr<YkOathSession> session)
+    : m_deviceId(std::move(deviceId))
+    , m_details(details)
+    , m_card(std::move(card))
+    , m_session(std::move(session))
+    , m_passwordState(passwordState)
+{
+}
+
 OathDevice::~OathDevice() = default;
+
+QString OathDevice::readerName() const
+{
+    return m_card->readerName();
+}
+
+QList<OathCredential> OathDevice::credentials() const
+{
+    const QMutexLocker locker(&m_credentialsMutex);
+    return m_credentials;
+}
 
 // ============================================================================
 // State Management Implementation
@@ -102,7 +169,7 @@ void OathDevice::setPasswordState(PasswordState state)
 }
 
 // =============================================================================
-// OATH Operations - Common implementations using polymorphic m_session
+// OATH Operations
 // =============================================================================
 
 template<class Operation>

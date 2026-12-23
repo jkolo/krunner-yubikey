@@ -4,14 +4,8 @@
  */
 
 #include "oath_device_manager.h"
-#include "yubikey_oath_device.h"
-#include "nitrokey_oath_device.h"
-#include "yk_oath_session.h"
-#include "nitrokey_oath_session.h"
 #include "../logging_categories.h"
 #include "../infrastructure/pcsc_worker_pool.h"
-#include "../pcsc/card_connection.h"
-#include "../pcsc/card_transaction.h"
 #include "oath_settings.h"
 
 #include <QDebug>
@@ -25,52 +19,6 @@
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
-
-namespace {
-
-std::unique_ptr<YkOathSession> createSession(bool isNitrokey, CardConnection &card)
-{
-    if (isNitrokey) {
-        return std::make_unique<NitrokeyOathSession>(card);
-    }
-    return std::make_unique<YkOathSession>(card);
-}
-
-/**
- * @brief Connects to the card in a reader and creates the device for it
- * @return Null if there is no card with an OATH application
- *
- * To be called by a worker: PC/SC does not answer while another application uses the card.
- */
-std::unique_ptr<OathDevice> connectToDevice(const QString &readerName)
-{
-    auto card = CardConnection::open(readerName);
-    if (!card) {
-        qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "-" << card.error();
-        return nullptr;
-    }
-
-    // Other applications notice a new key as well. None of them may select its applet in between.
-    const CardTransaction transaction(**card);
-    if (!transaction.begun()) {
-        return nullptr;
-    }
-
-    // Through NFC, only the answer of the key tells the brand, because the name is the one of the reader
-    const bool hasNitrokeyName = readerName.contains(QStringLiteral("nitrokey"), Qt::CaseInsensitive);
-    const auto session = createSession(hasNitrokeyName, **card);
-    const auto selected = session->select();
-    if (!selected || selected->deviceId.isEmpty()) {
-        qCDebug(OathDeviceManagerLog) << "No OATH application on the card in" << readerName;
-        return nullptr;
-    }
-    if (hasNitrokeyName || selected->serialNumber != 0) {
-        return std::make_unique<NitrokeyOathDevice>(selected->deviceId, std::move(*card), session->requiresPassword());
-    }
-    return std::make_unique<YubiKeyOathDevice>(selected->deviceId, std::move(*card), session->requiresPassword());
-}
-
-} // namespace
 
 OathDeviceManager::OathDeviceManager(QObject* parent)
     : QObject(parent)
@@ -157,9 +105,9 @@ void OathDeviceManager::connectToReader(const QString &readerName)
     qCDebug(OathDeviceManagerLog) << "Connecting to the card in" << readerName;
     m_connecting.insert(readerName, {});
     PcscWorkerPool::instance().submit(readerName, [this, readerName] {
-        std::unique_ptr<OathDevice> device = connectToDevice(readerName);
+        OathResult<std::unique_ptr<OathDevice>> device = OathDevice::open(readerName);
         if (device) {
-            device->moveToThread(thread());
+            (*device)->moveToThread(thread());
         }
         QMetaObject::invokeMethod(this, [this, readerName, device = std::move(device)] mutable {
             onConnected(readerName, std::move(device));
@@ -167,15 +115,17 @@ void OathDeviceManager::connectToReader(const QString &readerName)
     }, PcscOperationPriority::Normal);
 }
 
-void OathDeviceManager::onConnected(const QString &readerName, std::unique_ptr<OathDevice> device)
+void OathDeviceManager::onConnected(const QString &readerName, OathResult<std::unique_ptr<OathDevice>> device)
 {
     const Connecting connecting = m_connecting.take(readerName);
-    if (!connecting.cardGone) {
-        if (device) {
-            addDevice(std::move(device));
+    if (connecting.cardGone) {
+        if (connecting.newCard) {
+            connectToReader(readerName);
         }
-    } else if (connecting.newCard) {
-        connectToReader(readerName);
+    } else if (device) {
+        addDevice(*std::move(device));
+    } else {
+        qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "-" << device.error();
     }
 }
 

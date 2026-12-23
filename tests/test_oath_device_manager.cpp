@@ -17,7 +17,7 @@
 #include <tuple>
 
 #include "daemon/infrastructure/pcsc_worker_pool.h"
-#include "daemon/oath/nitrokey_oath_device.h"
+#include "daemon/oath/oath_device.h"
 #include "daemon/oath/oath_device_manager.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/password_service.h"
@@ -159,7 +159,9 @@ private Q_SLOTS:
         m_manager->startMonitoring();
 
         QTRY_COMPARE(m_connected->count(), 1);
-        QVERIFY(qobject_cast<NitrokeyOathDevice *>(m_manager->getDevice(m_connected->first().first().toString())));
+        const OathDevice *const device = m_manager->getDevice(m_connected->first().first().toString());
+        QVERIFY(device);
+        QCOMPARE(device->deviceModel().brand(), DeviceBrand::Nitrokey);
     }
 
     void testConnectsEachKeyOnce()

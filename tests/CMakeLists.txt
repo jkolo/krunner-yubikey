@@ -55,10 +55,10 @@ ecm_add_tests(
     test_credential_formatter.cpp
     test_credential_id_encoder.cpp
     test_credential_service.cpp
+    test_device_details.cpp
     test_device_lifecycle_service.cpp
     test_device_model.cpp
     test_flexible_display_strategy.cpp
-    test_management_protocol.cpp
     test_modifier_key_checker.cpp
     test_notification_orchestrator.cpp
     test_notification_utils.cpp

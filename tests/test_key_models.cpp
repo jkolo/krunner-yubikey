@@ -31,6 +31,9 @@ constexpr quint32 NITROKEY_SERIAL_NUMBER = 0x218A715F;
 const QString NITROKEY_ID = QStringLiteral("00000000218a715f");
 constexpr quint32 NITROKEY_3 = 0x83000000;
 
+/// What a real YubiKey 5C NFC with firmware 5.4.3 tells, except for the serial number
+const QByteArray YUBIKEY_5C_NFC = QByteArray::fromHex("0102033f 0302033f 020400bc614e 040103 0503050403 0d02033f 0e02033f");
+
 /// Codes that version 2.6.0 stored for a Nitrokey 3, depending on what it guessed: 3A, 3C, with NFC, Mini
 constexpr quint32 GUESSED_CODES[] = {0x0100010F, 0x0100090F, 0x0200020F, 0x02000A0F, 0x0400010F, 0x0500020F};
 
@@ -50,7 +53,10 @@ private Q_SLOTS:
         QTest::addColumn<quint32>("code");
         QTest::addColumn<quint32>("serialNumber");
 
-        // The first two are keys that somebody uses. A new code would also give them a new name.
+        // The first three are keys that somebody uses. A new code would also give them a new name.
+        const auto yubiKey5C = std::make_shared<VirtualYubiKey>(KEY_ID);
+        yubiKey5C->setManagementPages({YUBIKEY_5C_NFC});  // but OTP is switched off, which is what most people do
+        QTest::newRow("YubiKey 5C NFC") << Key(yubiKey5C) << READER << "YubiKey 5C NFC" << 0x01000AFFU << SERIAL_NUMBER;
         const auto neo = std::make_shared<VirtualYubiKey>(KEY_ID, Version(0, 2, 1));
         neo->setOtp(Version(3, 4, 0), SERIAL_NUMBER);
         QTest::newRow("YubiKey NEO") << Key(neo) << QStringLiteral("Yubico Yubikey NEO OTP+U2F+CCID 00 00")
@@ -88,6 +94,17 @@ private Q_SLOTS:
         QTEST(propertyOf(path, "DeviceModelCode").toUInt(), "code");
         QCOMPARE(propertyOf(path, "SerialNumber").toUInt(), serialNumber);
         QTRY_COMPARE(stateOf(path), DeviceState::Ready);
+    }
+
+    /// With firmware older than 1.5, only the name of its own reader tells that a key is a Nitrokey
+    void testCopesWithOldNitrokeyOnReader()
+    {
+        const QString path = pathOf(KEY_ID, 0);
+
+        VirtualPcsc::plugIn(OTHER_READER, std::make_shared<VirtualNitrokey>(KEY_ID, Version(4, 10, 0)));
+
+        QTRY_COMPARE(stateOf(path), DeviceState::Error);
+        QCOMPARE(propertyOf(path, "StateMessage", DEVICE_SESSION).toString(), "The device does not support this");
     }
 
     void testKnowsUnpluggedNitrokey_data()

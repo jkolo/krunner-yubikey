@@ -19,8 +19,7 @@
 #include "types/oath_credential_data.h"
 #include "types/device_state.h"
 #include "types/yubikey_value_types.h"
-#include "shared/types/device_model.h"
-#include "shared/utils/version.h"
+#include "device_details.h"
 #include "../oath_error.h"
 #include "../utils/secure_memory.h"
 
@@ -33,14 +32,7 @@ class CardConnection;
 class YkOathSession;
 
 /**
- * @brief Abstract base class for OATH device implementations
- *
- * Base class for brand-specific OATH device implementations (YubiKey, Nitrokey, etc.)
- * Each device manages connection, authentication, and operations for a specific device.
- *
- * Single Responsibility Principle:
- * Each instance handles communication with ONE OATH device.
- * Methods do not require deviceId parameter - the instance represents a specific device.
+ * @brief A key with an OATH application, for as long as it stays in its reader
  *
  * The OATH operations wait for the card, which can take long. The getters never wait for it.
  */
@@ -49,18 +41,25 @@ class OathDevice : public QObject
     Q_OBJECT
 
 public:
-    explicit OathDevice(QObject *parent = nullptr);
+    /**
+     * @brief Connects to the key in a reader and asks it what it is
+     * @return NotSupported for a card without an OATH application
+     *
+     * Waits for the card, which another application can use, so only a worker may call it.
+     */
+    static OathResult<std::unique_ptr<OathDevice>> open(const QString &readerName);
+
     /// Closes the connection to the card
     ~OathDevice() override;
 
-    // Device information getters (pure virtual - must be implemented)
-    virtual QString deviceId() const = 0;
-    virtual QString readerName() const = 0;
-    virtual Version firmwareVersion() const = 0;
-    virtual DeviceModel deviceModel() const = 0;
-    virtual quint32 serialNumber() const = 0;
-    virtual quint8 formFactor() const = 0;
-    virtual QList<OathCredential> credentials() const = 0;
+    virtual QString deviceId() const { return m_deviceId; }
+    virtual QString readerName() const;
+    virtual Version firmwareVersion() const { return m_details.firmwareVersion; }
+    virtual DeviceModel deviceModel() const { return m_details.model; }
+    virtual quint32 serialNumber() const { return m_details.serialNumber; }
+    virtual quint8 formFactor() const { return m_details.formFactor; }
+    /// @return What was read from the key last
+    virtual QList<OathCredential> credentials() const;
 
     /// @return Whether credentials() come from the key. Before they are read for the first time, there are none.
     [[nodiscard]] bool hasReadCredentials() const { return m_hasReadCredentials; }
@@ -94,7 +93,7 @@ public:
     /// What addCredential() does if the device already has a credential with this name
     enum class IfExists : uint8_t { Overwrite, Refuse };
 
-    // OATH operations (implemented in base class using polymorphic m_session)
+    // OATH operations
     [[nodiscard]] virtual OathResult<GenerateCodeResult> generateCode(const QString &name);
     /// Tries a password, and uses it from now on if the key accepts it. A key without a password accepts everything.
     [[nodiscard]] virtual OathResult<void> authenticateWithPassword(const QString &password);
@@ -154,6 +153,9 @@ Q_SIGNALS:
     void stateChanged(Shared::DeviceState newState);
 
 protected:
+    /// For tests without a card, which replace everything that uses it
+    explicit OathDevice(QObject *parent = nullptr);
+
     enum class PasswordState : quint8 {
         NotNeeded,  ///< The key has no password.
         Known,      ///< The key accepts our password, or has not been asked yet.
@@ -161,47 +163,12 @@ protected:
     };
     void setPasswordState(PasswordState state);
 
-    // Common member variables shared by all OATH device implementations
-    // Moved from YubiKeyOathDevice and NitrokeyOathDevice to eliminate duplication
-
-    // Device identification
-    QString m_deviceId;
-
-    // Not to be used without a lock of m_cardMutex, except for the name of its reader
-    std::unique_ptr<CardConnection> m_card;
-
-    // Device info from SELECT response
-    Version m_firmwareVersion;
-    DeviceModel m_deviceModel;
-    quint32 m_serialNumber{0};
-    quint8 m_formFactor{0};
-
-    // Authentication state
-    std::atomic<PasswordState> m_passwordState = PasswordState::NotNeeded;
-    SecureMemory::SecureString m_password;  // Secure storage, auto-wiped on destruction
-    mutable QMutex m_passwordMutex;  // Protects m_password
-
-    // Credential cache. It has its own mutex, because m_cardMutex can be locked for long.
-    QList<OathCredential> m_credentials;
-    mutable QMutex m_credentialsMutex;
-    std::atomic<bool> m_hasReadCredentials{false};
-    std::atomic<bool> m_updateInProgress{false};
-    KeepAlive m_keepAlive;
-
-    // Device state machine
-    Shared::DeviceState m_state{Shared::DeviceState::Disconnected};
-    std::optional<OathError> m_lastError;
-    mutable QMutex m_stateMutex;  // Protects m_state and m_lastError
-
-    // Locked during an operation, also while that waits for a touch or for another application.
-    // OathDeviceManager::m_devicesMutex may be locked while holding it, but not the other way round.
-    QMutex m_cardMutex;
-
-    // OATH session (polymorphic base type)
-    // Each derived class provides brand-specific session implementation
-    std::unique_ptr<YkOathSession> m_session;
+    std::atomic<bool> m_hasReadCredentials = false;
 
 private:
+    OathDevice(QString deviceId, DeviceDetails details, PasswordState passwordState,
+               std::unique_ptr<CardConnection> card, std::unique_ptr<YkOathSession> session);
+
     /// Returns a copy, because another thread can set a new password at any time
     [[nodiscard]] SecureMemory::SecureString password() const;
 
@@ -212,6 +179,30 @@ private:
      */
     template<class Operation>
     std::invoke_result_t<Operation> withCard(const std::optional<QString> &enteredPassword, Operation operation);
+
+    const QString m_deviceId;
+    const DeviceDetails m_details;
+
+    // Locked during an operation, also while that waits for a touch or for another application.
+    // OathDeviceManager::m_devicesMutex may be locked while holding it, but not the other way round.
+    QMutex m_cardMutex;
+    // Not to be used without a lock of m_cardMutex, except for the name of the reader and the rate limit
+    const std::unique_ptr<CardConnection> m_card;
+    const std::unique_ptr<YkOathSession> m_session;
+
+    std::atomic<PasswordState> m_passwordState = PasswordState::NotNeeded;
+    SecureMemory::SecureString m_password;
+    mutable QMutex m_passwordMutex;  // Protects m_password
+
+    // The credentials have a mutex of their own, because m_cardMutex can be locked for long
+    QList<OathCredential> m_credentials;
+    mutable QMutex m_credentialsMutex;
+    std::atomic<bool> m_updateInProgress = false;
+    KeepAlive m_keepAlive;
+
+    Shared::DeviceState m_state = Shared::DeviceState::Disconnected;
+    std::optional<OathError> m_lastError;
+    mutable QMutex m_stateMutex;  // Protects m_state and m_lastError
 };
 
 } // namespace Daemon

@@ -53,6 +53,7 @@ OathService::OathService(QObject *parent)
     if (!m_database->initialize()) {
         qCWarning(OathDaemonLog) << "OathService: Failed to initialize database";
     }
+    clearCredentialsCacheIfDisabled();  // The user can also switch it off while the daemon does not run
 
     // Connect device lifecycle signals (delegate to DeviceLifecycleService)
     connect(m_deviceManager.get(), &OathDeviceManager::deviceConnected,

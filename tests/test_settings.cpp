@@ -5,7 +5,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include "shared/config/live_settings.h"
@@ -88,9 +90,23 @@ private Q_SLOTS:
         QCOMPARE(settings.deviceReconnectTimeout(), 120);
     }
 
+    void testFollowsFile_data()
+    {
+        QTest::addColumn<bool>("isLink");
+        QTest::newRow("no file yet") << false;
+        QTest::newRow("link to a file") << true;  // as in a repository with all settings of the user
+    }
+
     /// The settings window replaces the file, an editor may write into it
     void testFollowsFile()
     {
+        QFETCH(const bool, isLink);
+        QTemporaryDir repository;
+        if (isLink) {
+            const QString target = repository.filePath("yubikey-oathrc");
+            QVERIFY(QFile(target).open(QFile::WriteOnly));
+            QVERIFY(QFile::link(target, m_file));
+        }
         LiveSettings settings;
         QCOMPARE(settings.touchTimeout(), 10);
 
@@ -106,6 +122,7 @@ private Q_SLOTS:
             writeFile("[General]\nTouchTimeout=" + QByteArray::number(timeout) + "\n");
             QTRY_COMPARE(settings.touchTimeout(), timeout);
         }
+        QCOMPARE(QFileInfo(m_file).isSymLink(), isLink);
 
         QVERIFY(QFile::remove(m_file));
         QTRY_COMPARE(settings.touchTimeout(), 10);

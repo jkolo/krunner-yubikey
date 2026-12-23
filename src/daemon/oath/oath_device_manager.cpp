@@ -329,9 +329,11 @@ OathDeviceManager::ManagedDevice &OathDeviceManager::findDevice(const OathDevice
             return managed;
         }
     }
-    return *std::ranges::find_if(m_retiredDevices, [device](const ManagedDevice &retired) {
+    const auto it = std::ranges::find_if(m_retiredDevices, [device](const ManagedDevice &retired) {
         return retired.device.get() == device;
     });
+    Q_ASSERT(it != m_retiredDevices.end());
+    return *it;
 }
 
 OathDevice* OathDeviceManager::getDevice(const QString &deviceId)

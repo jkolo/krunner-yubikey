@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include <QDeadlineTimer>
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
@@ -32,7 +33,10 @@ private Q_SLOTS:
         QTest::qWait(200);
 
         m_daemon.send("plug in");
-        QThread::msleep(500);  // KRunner can be busy with something else while the key gets ready
+        // KRunner can be busy with something else while the key gets ready, so this does not run the event loop
+        for (const QDeadlineTimer end(5000); DaemonProcess::state() != DeviceState::Ready && !end.hasExpired();) {
+            QThread::msleep(10);
+        }
 
         QTRY_VERIFY(session() && session()->state() == DeviceState::Ready);
         QTRY_VERIFY(credential());

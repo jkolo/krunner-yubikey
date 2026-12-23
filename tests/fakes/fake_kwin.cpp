@@ -35,18 +35,21 @@ QImage FakeKWin::screenWithQrCode(const QString &text)
 
 QVariantMap FakeKWin::CaptureWorkspace(const QVariantMap &, const QDBusUnixFileDescriptor &pipe)
 {
-    const QMutexLocker locker(&m_mutex);
-    if (m_screen.isNull()) {
+    const QImage screen = [this] {
+        const QMutexLocker locker(&m_mutex);
+        return m_screen;
+    }();
+    if (screen.isNull()) {
         sendErrorReply(QStringLiteral("org.kde.KWin.ScreenShot2.Error.NoAuthorized"));
         return {};
     }
     setDelayedReply(true);
     connection().send(message().createReply(QVariantMap{
         {QStringLiteral("type"), QStringLiteral("raw")},
-        {QStringLiteral("format"), uint(m_screen.format())},
-        {QStringLiteral("width"), uint(m_screen.width())},
-        {QStringLiteral("height"), uint(m_screen.height())},
-        {QStringLiteral("stride"), uint(m_screen.bytesPerLine())},
+        {QStringLiteral("format"), uint(screen.format())},
+        {QStringLiteral("width"), uint(screen.width())},
+        {QStringLiteral("height"), uint(screen.height())},
+        {QStringLiteral("stride"), uint(screen.bytesPerLine())},
         {QStringLiteral("scale"), 1.0},
     }));
 
@@ -55,7 +58,7 @@ QVariantMap FakeKWin::CaptureWorkspace(const QVariantMap &, const QDBusUnixFileD
     QFile output;
     if (output.open(pipe.fileDescriptor(), QIODevice::WriteOnly | QIODevice::Unbuffered)) {
         constexpr qsizetype PART = 10'000;
-        const auto picture = QByteArray::fromRawData(reinterpret_cast<const char *>(m_screen.constBits()), m_screen.sizeInBytes());
+        const auto picture = QByteArray::fromRawData(reinterpret_cast<const char *>(screen.constBits()), screen.sizeInBytes());
         output.write(picture.first(PART));
         const QMutexLocker rest(&restOfPicture);
         output.write(picture.sliced(PART));

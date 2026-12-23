@@ -353,13 +353,13 @@ private Q_SLOTS:
         add({}, {});
         AddCredentialDialog *const dialog = openDialog();
         QVERIFY(dialog);
-        m_kwin->restOfPicture.lock();
+        QMutexLocker noMoreOfPicture(&m_kwin->restOfPicture);
         scanButton(dialog)->click();
 
         dialog->close();
 
         QTRY_VERIFY(!openDialog());
-        m_kwin->restOfPicture.unlock();
+        noMoreOfPicture.unlock();
         QVERIFY(QThreadPool::globalInstance()->waitForDone(5000));
         QCoreApplication::processEvents();
     }

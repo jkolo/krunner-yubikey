@@ -333,13 +333,6 @@ private Q_SLOTS:
     void testCredentialProxyToCredentialInfo();
 
     // YubiKeyDeviceProxy tests
-    void testDeviceProxyConstruction();
-    void testDeviceProxyProperties();
-    void testDeviceProxyCredentialManagement();
-    void testDeviceProxySavePassword();
-    void testDeviceProxyForget();
-    void testDeviceProxyToDeviceInfo();
-    void testDeviceProxySignals();
 
     // YubiKeyManagerProxy tests
     void testManagerProxySingleton();
@@ -661,52 +654,6 @@ void TestProxyUnit::testCredentialProxyToCredentialInfo()
     QCOMPARE(info.deviceId, proxy.deviceId());
 
     qDebug() << "✅ ToCredentialInfo conversion works";
-}
-
-// ========== YubiKeyDeviceProxy Tests ==========
-
-void TestProxyUnit::testDeviceProxyConstruction()
-{
-    qDebug() << "\n=== Test: DeviceProxy Construction ===";
-
-    // This test will be implemented after we verify manager proxy works
-    QSKIP("DeviceProxy is created by ManagerProxy, test via manager");
-}
-
-void TestProxyUnit::testDeviceProxyProperties()
-{
-    qDebug() << "\n=== Test: DeviceProxy Properties ===";
-    QSKIP("DeviceProxy is created by ManagerProxy, test via manager");
-}
-
-void TestProxyUnit::testDeviceProxyCredentialManagement()
-{
-    qDebug() << "\n=== Test: DeviceProxy Credential Management ===";
-    QSKIP("DeviceProxy is created by ManagerProxy, test via manager");
-}
-
-void TestProxyUnit::testDeviceProxySavePassword()
-{
-    qDebug() << "\n=== Test: DeviceProxy SavePassword ===";
-    QSKIP("DeviceProxy is created by ManagerProxy, test via manager");
-}
-
-void TestProxyUnit::testDeviceProxyForget()
-{
-    qDebug() << "\n=== Test: DeviceProxy Forget ===";
-    QSKIP("DeviceProxy is created by ManagerProxy, test via manager");
-}
-
-void TestProxyUnit::testDeviceProxyToDeviceInfo()
-{
-    qDebug() << "\n=== Test: DeviceProxy ToDeviceInfo ===";
-    QSKIP("DeviceProxy is created by ManagerProxy, test via manager");
-}
-
-void TestProxyUnit::testDeviceProxySignals()
-{
-    qDebug() << "\n=== Test: DeviceProxy Signals ===";
-    QSKIP("DeviceProxy is created by ManagerProxy, test via manager");
 }
 
 // ========== YubiKeyManagerProxy Tests ==========

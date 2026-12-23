@@ -111,11 +111,26 @@ private Q_SLOTS:
         SecretStorage storage;
         QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
         m_wallet->timesOpened = 0;
-        m_wallet->folderExists = false;
+        m_wallet->clear();
+
+        QVERIFY(storage.loadPasswordSync(KEY_ID).isEmpty());
+        QVERIFY(storage.savePassword(PASSWORD, KEY_ID));
 
         QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
-
         QCOMPARE(m_wallet->timesOpened.load(), 0);
+    }
+
+    /// The user closes the window that asks for the password of the wallet, and opens the wallet later
+    void testDoesWithoutWallet()
+    {
+        SecretStorage storage;
+        m_wallet->validHandle = -1;
+
+        QVERIFY(storage.loadPasswordSync(KEY_ID).isEmpty());
+        QVERIFY(!storage.savePassword(PASSWORD, KEY_ID));
+
+        m_wallet->validHandle = 1;
+        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
     }
 
     /// When a key with a password appears, a worker loads the password while the GUI thread checks whether there is one

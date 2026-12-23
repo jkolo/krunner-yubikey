@@ -19,6 +19,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "helpers/child_process.h"
 #include "helpers/daemon_process.h"
 #include "helpers/private_session.h"
 
@@ -38,6 +39,9 @@ private Q_SLOTS:
     void initTestCase()
     {
         QVERIFY(m_session.start());
+        for (QProcess *const process : {&m_ksecretd, &m_kwalletd}) {
+            endWithParent(*process);
+        }
         QVERIFY(openWallet());
         m_kwalletd.start(QStringLiteral("kwalletd6"), {});
         QTRY_VERIFY(isRunning("org.kde.kwalletd6"));

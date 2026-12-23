@@ -43,6 +43,8 @@ public:
 
     /// Changes something for the key, see fake_pcsc.cpp
     void send(const QByteArray &command);
+    /// Another application uses the key. Waits until the daemon wants to use it, too.
+    [[nodiscard]] bool waitsForKey();
 
     /// Asks the daemon to do something with that key, like another program
     static QDBusPendingCall call(const QString &interface, const QString &method, const QVariantList &arguments);

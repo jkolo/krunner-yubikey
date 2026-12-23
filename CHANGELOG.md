@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at that moment, for example right after the login, it missed that the accounts had been read.
 - **First change of a setting ignored until the next login**, because the daemon and KRunner only noticed changes of a
   file that already existed when they started.
+- **Names of accounts stayed on the disk** if the cache for them was switched off while the daemon did not run.
 - **Crashes when several things happened at once**: "Forget" while a password was being checked, a password
   that was replaced during a request, KWallet used by two requests, and a password change that was stored
   while the device list was read. "Forget" now also removes a password that is being saved at that moment.

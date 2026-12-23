@@ -10,9 +10,9 @@ cmake --build build-clang-debug -j$JOBS
 ctest --test-dir build-clang-debug --output-on-failure -j4
 ```
 
-One test: `ctest --test-dir build-clang-debug -R test_oath_device$ --output-on-failure`. One test function:
-`build-clang-debug/bin/test_oath_device testCalculatesHotpCode`. For something that only fails sometimes, add
-`-repeat 50`.
+One test: `ctest --test-dir build-clang-debug -R test_oath_device$ --output-on-failure`. For something that only fails
+sometimes, add `--repeat until-fail:50`. One test function:
+`build-clang-debug/bin/test_oath_device testCalculatesHotpCode`.
 
 ## Which test for what
 
@@ -34,7 +34,7 @@ specifications, the RFCs or another program such as `yubikit`, never from our ow
 ## Isolation
 
 Every test links the object library `test_environment`. Its `helpers/isolation.cpp` runs before `main()`. It gives the test
-directories of its own, no screen, no message bus and no `pcscd`. The PC/SC functions come from
+directories of its own, no screen, no keyboard, no message bus and no `pcscd`. The PC/SC functions come from
 `mocks/virtual_pcsc.cpp`.
 
 A test that needs a message bus starts one with `PrivateSession` (`helpers/private_session.h`). `offer<Service>()` puts a
@@ -43,7 +43,7 @@ stand-in for another service on it:
 | Stand-in | For | Can |
 |---|---|---|
 | `fakes/fake_notifications.h` | Plasma's notifications | tell what the user has seen |
-| `fakes/fake_wallet.h` | KWallet | keep passwords, take long to open, invalidate handles |
+| `fakes/fake_wallet.h` | KWallet | keep passwords, take long to open, stay locked, invalidate handles |
 | `fakes/fake_kwin.h` | KWin's screenshots | show a QR code, refuse, stop in the middle of the picture |
 
 ## Emulated keys
@@ -73,7 +73,8 @@ QTRY_VERIFY(m_notifications->texts().contains(...));         // what the user se
 ```
 
 `HeldAnswers` keeps back the answers of a key, so that something else can happen in the meantime. The daemon runs in the
-thread of the test: do not block it, use `QTRY_` and pending calls. Each function fails if Qt warns about threads.
+thread of the test: do not block it, use `QTRY_` and pending calls. Each function fails if Qt warns about threads. Wait for
+what has to happen first, never for a time that should be long enough.
 
 `DaemonProcess` (`helpers/daemon_process.h`) runs the finished program instead, with the module `fakes/fake_pcsc.cpp` in place of
 `pcscd`. Use it only for what `main()` does, or for programs that talk to the daemon.

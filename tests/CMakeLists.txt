@@ -174,3 +174,7 @@ ecm_add_test(test_kcm.cpp
 )
 target_compile_definitions(test_kcm PRIVATE KCM_FILE="$<TARGET_FILE:kcm_krunner_yubikey>")
 add_dependencies(test_kcm kcm_krunner_yubikey)
+
+# A test that hangs must not hold up the others for 25 minutes, which is what ctest allows by default
+get_directory_property(tests TESTS)
+set_tests_properties(${tests} PROPERTIES TIMEOUT 180)

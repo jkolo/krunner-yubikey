@@ -51,10 +51,13 @@ void DaemonTest::init()
     m_notifications->clear();
     m_wallet->clear();
     m_kwin->setScreen({});
-    QFile::remove(QStandardPaths::locate(QStandardPaths::GenericConfigLocation, "yubikey-oathrc"));
+    QFile::remove(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/yubikey-oathrc");
     OathDatabase database;
     QVERIFY(database.initialize());
-    QVERIFY(!database.hasDevice(KEY_ID) || database.removeDevice(KEY_ID));
+    const auto keys = database.getAllDevices();
+    for (const auto &key : keys) {
+        QVERIFY(database.removeDevice(key.deviceId));
+    }
     startDaemon();
 }
 

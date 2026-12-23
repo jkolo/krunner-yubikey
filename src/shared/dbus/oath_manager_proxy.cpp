@@ -370,7 +370,8 @@ void OathManagerProxy::onInterfacesAdded(const QDBusMessage &message)
 
         QHash<QString, QVariantMap> const emptyCredentials; // New device has no credentials yet
         addDeviceProxy(path, deviceProps, sessionProps, emptyCredentials);
-        // The new proxies listen to the signals of the device only from now on. Get what they have missed.
+        // The new proxies listen to the signals of the device only from now on. Get the state and the accounts
+        // that they have missed.
         refreshManagedObjects();
     }
 

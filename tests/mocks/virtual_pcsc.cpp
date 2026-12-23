@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QGlobalStatic>
 #include <QHash>
 #include <QMutex>
 #include <QThread>
@@ -80,9 +81,10 @@ struct World {
     QStringList misuse;
 };
 
-QMutex mutex;  ///< protects the world
-QWaitCondition changed;
-World world;
+// fake_pcsc.cpp starts a thread that uses these two while the module is still being loaded
+Q_GLOBAL_STATIC(World, world)
+Q_GLOBAL_STATIC(QWaitCondition, changed)
+QMutex mutex;        ///< protects the world
 QMutex lookupMutex;  ///< every call takes it to find its context, and waits for the context with it
 QMutex cardMutex;    ///< a card executes one command at a time
 
@@ -94,7 +96,7 @@ bool inGuiThread()
 void report(const QString &problem)
 {
     const QMutexLocker locker(&mutex);
-    world.misuse.append(problem);
+    world->misuse.append(problem);
 }
 
 /// A call of a PC/SC function: waits for its context and keeps it locked
@@ -106,9 +108,9 @@ public:
         const QMutexLocker lookupLocker(&lookupMutex);
         {
             const QMutexLocker locker(&mutex);
-            const auto it = world.contexts.find(id);
-            if (it == world.contexts.end()) {
-                world.misuse.append(QStringLiteral("%1() with a context that is not open").arg(QLatin1String(function)));
+            const auto it = world->contexts.find(id);
+            if (it == world->contexts.end()) {
+                world->misuse.append(QStringLiteral("%1() with a context that is not open").arg(QLatin1String(function)));
                 return;
             }
             m_context = it->second;
@@ -122,9 +124,9 @@ public:
         const QMutexLocker lookupLocker(&lookupMutex);
         {
             const QMutexLocker locker(&mutex);
-            const auto it = world.connections.find(handle);
-            if (it == world.connections.end()) {
-                world.misuse.append(QStringLiteral("%1() with a handle that is not open").arg(QLatin1String(function)));
+            const auto it = world->connections.find(handle);
+            if (it == world->connections.end()) {
+                world->misuse.append(QStringLiteral("%1() with a handle that is not open").arg(QLatin1String(function)));
                 return;
             }
             connection = it->second;
@@ -178,11 +180,11 @@ void expectWorker(const char *function)
 
 LONG checkCard(const Connection &connection)
 {
-    const auto reader = world.readers.find(connection.reader);
+    const auto reader = world->readers.find(connection.reader);
     if (connection.context->lost) {
         return SCARD_E_NO_SERVICE;
     }
-    if (reader == world.readers.end()) {
+    if (reader == world->readers.end()) {
         return SCARD_E_READER_UNAVAILABLE;
     }
     if (reader->second.cardId != connection.cardId) {
@@ -194,12 +196,12 @@ LONG checkCard(const Connection &connection)
 /// Waits until no other application has a transaction on the card
 std::map<QString, Reader>::iterator awaitReader(const Context &context, const QString &name)
 {
-    auto reader = world.readers.find(name);
-    while (!context.lost && reader != world.readers.end()
-           && (world.cardsInUse || reader->second.transactionOwner != 0)) {
-        world.cardAwaited = true;
-        changed.wait(&mutex);
-        reader = world.readers.find(name);
+    auto reader = world->readers.find(name);
+    while (!context.lost && reader != world->readers.end()
+           && (world->cardsInUse || reader->second.transactionOwner != 0)) {
+        world->cardAwaited = true;
+        changed->wait(&mutex);
+        reader = world->readers.find(name);
     }
     return reader;
 }
@@ -207,8 +209,8 @@ std::map<QString, Reader>::iterator awaitReader(const Context &context, const QS
 /// @return Whether the reader has something new for the caller
 bool updateReaderState(SCARD_READERSTATE &state)
 {
-    const auto reader = world.readers.find(QString::fromUtf8(state.szReader));
-    if (reader == world.readers.end()) {
+    const auto reader = world->readers.find(QString::fromUtf8(state.szReader));
+    if (reader == world->readers.end()) {
         state.dwEventState = SCARD_STATE_UNKNOWN | SCARD_STATE_UNAVAILABLE;
         return !(state.dwCurrentState & SCARD_STATE_UNKNOWN);
     }
@@ -229,7 +231,7 @@ void putCard(Reader &reader, const std::shared_ptr<VirtualOathDevice> &card)
 {
     reader.card = card;
     reader.power = Power::On;
-    reader.cardId = card ? ++world.lastCardId : 0;
+    reader.cardId = card ? ++world->lastCardId : 0;
     reader.transactionOwner = 0;
 }
 
@@ -243,7 +245,7 @@ LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
     std::function<void()> hook;
     {
         const QMutexLocker locker(&mutex);
-        hook = world.commandHook;
+        hook = world->commandHook;
     }
     if (hook) {
         hook();
@@ -253,9 +255,9 @@ LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
         if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
             return error;
         }
-        const Reader &reader = world.readers.at(connection->reader);
+        const Reader &reader = world->readers.at(connection->reader);
         if (reader.transactionOwner != handle) {
-            world.misuse.append(QStringLiteral("SCardTransmit() without a transaction"));
+            world->misuse.append(QStringLiteral("SCardTransmit() without a transaction"));
         }
         if (!reader.protocolAgreed) {
             return SCARD_E_PROTO_MISMATCH;
@@ -271,10 +273,10 @@ LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
 
 void endTransaction(const QString &readerName, SCARDHANDLE handle)
 {
-    const auto reader = world.readers.find(readerName);
-    if (reader != world.readers.end() && reader->second.transactionOwner == handle) {
+    const auto reader = world->readers.find(readerName);
+    if (reader != world->readers.end() && reader->second.transactionOwner == handle) {
         reader->second.transactionOwner = 0;
-        changed.wakeAll();
+        changed->wakeAll();
     }
 }
 
@@ -285,44 +287,44 @@ namespace VirtualPcsc {
 void reset()
 {
     const QMutexLocker locker(&mutex);
-    world = World();
+    *world = World();
 }
 
 void plugIn(const QString &reader, const std::shared_ptr<VirtualOathDevice> &key)
 {
     const QMutexLocker locker(&mutex);
-    Reader &newReader = world.readers[reader];
+    Reader &newReader = world->readers[reader];
     newReader.starting = false;
     putCard(newReader, key);
-    ++world.readerEvents;
-    changed.wakeAll();
+    ++world->readerEvents;
+    changed->wakeAll();
 }
 
 void beginPlugIn(const QString &reader)
 {
     const QMutexLocker locker(&mutex);
-    world.readers[reader].starting = true;
-    changed.wakeAll();
+    world->readers[reader].starting = true;
+    changed->wakeAll();
 }
 
 void unplug(const QString &reader)
 {
     const QMutexLocker locker(&mutex);
-    world.readers.erase(reader);
-    ++world.readerEvents;
-    changed.wakeAll();
+    world->readers.erase(reader);
+    ++world->readerEvents;
+    changed->wakeAll();
 }
 
 void placeCard(const QString &reader, const std::shared_ptr<VirtualOathDevice> &key)
 {
     const QMutexLocker locker(&mutex);
-    const auto [it, isNew] = world.readers.try_emplace(reader);
+    const auto [it, isNew] = world->readers.try_emplace(reader);
     if (isNew) {
-        ++world.readerEvents;
+        ++world->readerEvents;
     }
     putCard(it->second, key);
     ++it->second.cardEvents;
-    changed.wakeAll();
+    changed->wakeAll();
 }
 
 void takeCard(const QString &reader)
@@ -333,9 +335,9 @@ void takeCard(const QString &reader)
 void resetCard(const QString &readerName, Reset reset)
 {
     const QMutexLocker locker(&mutex);
-    Reader &reader = world.readers.at(readerName);
+    Reader &reader = world->readers.at(readerName);
     while (reader.transactionOwner != 0) {
-        changed.wait(&mutex);
+        changed->wait(&mutex);
     }
     reader.card->reset();
     if (reset != Reset::WarmWhileConnecting && reset != Reset::PowerCutWhileConnecting) {
@@ -360,20 +362,20 @@ void resetCard(const QString &readerName, Reset reset)
 void setCardsStarting(bool starting)
 {
     const QMutexLocker locker(&mutex);
-    world.cardsStarting = starting;
+    world->cardsStarting = starting;
 }
 
 void setServiceRunning(bool running)
 {
     const QMutexLocker locker(&mutex);
-    for (const auto &[id, context] : world.contexts) {
+    for (const auto &[id, context] : world->contexts) {
         context->lost = true;
     }
-    for (auto &[name, reader] : world.readers) {
+    for (auto &[name, reader] : world->readers) {
         reader.transactionOwner = 0;
     }
-    world.serviceRunning = running;
-    changed.wakeAll();
+    world->serviceRunning = running;
+    changed->wakeAll();
 }
 
 void restartService()
@@ -384,75 +386,75 @@ void restartService()
 void setCardsInUse(bool inUse)
 {
     const QMutexLocker locker(&mutex);
-    world.cardsInUse = inUse;
-    world.cardAwaited = false;
-    changed.wakeAll();
+    world->cardsInUse = inUse;
+    world->cardAwaited = false;
+    changed->wakeAll();
 }
 
 bool isCardAwaited()
 {
     const QMutexLocker locker(&mutex);
-    return world.cardAwaited;
+    return world->cardAwaited;
 }
 
 void setConnectHook(std::function<void()> hook)
 {
     const QMutexLocker locker(&mutex);
-    world.connectHook = std::move(hook);
+    world->connectHook = std::move(hook);
 }
 
 void setCommandHook(std::function<void()> hook)
 {
     const QMutexLocker locker(&mutex);
-    world.commandHook = std::move(hook);
+    world->commandHook = std::move(hook);
 }
 
 void setAnswerHook(std::function<void(const QByteArray &, QByteArray &)> hook)
 {
     const QMutexLocker locker(&mutex);
-    world.answerHook = std::move(hook);
+    world->answerHook = std::move(hook);
 }
 
 void setListHook(std::function<void()> hook)
 {
     const QMutexLocker locker(&mutex);
-    world.listHook = std::move(hook);
+    world->listHook = std::move(hook);
 }
 
 int connections(const QString &reader)
 {
     const QMutexLocker locker(&mutex);
-    return world.connected.value(reader);
+    return world->connected.value(reader);
 }
 
 int statusCalls()
 {
     const QMutexLocker locker(&mutex);
-    return world.statusCalls;
+    return world->statusCalls;
 }
 
 int statusTimeouts()
 {
     const QMutexLocker locker(&mutex);
-    return world.statusTimeouts;
+    return world->statusTimeouts;
 }
 
 int openHandles()
 {
     const QMutexLocker locker(&mutex);
-    return static_cast<int>(world.connections.size());
+    return static_cast<int>(world->connections.size());
 }
 
 int openContexts()
 {
     const QMutexLocker locker(&mutex);
-    return static_cast<int>(world.contexts.size());
+    return static_cast<int>(world->contexts.size());
 }
 
 QStringList misuse()
 {
     const QMutexLocker locker(&mutex);
-    return world.misuse;
+    return world->misuse;
 }
 
 } // namespace VirtualPcsc
@@ -467,11 +469,11 @@ LONG SCardEstablishContext(DWORD, LPCVOID, LPCVOID, LPSCARDCONTEXT id)
 {
     const QMutexLocker lookupLocker(&lookupMutex);
     const QMutexLocker locker(&mutex);
-    if (!world.serviceRunning) {
+    if (!world->serviceRunning) {
         return SCARD_E_NO_SERVICE;
     }
-    *id = ++world.lastId;
-    world.contexts[*id] = std::make_shared<Context>();
+    *id = ++world->lastId;
+    world->contexts[*id] = std::make_shared<Context>();
     return SCARD_S_SUCCESS;
 }
 
@@ -483,12 +485,12 @@ LONG SCardReleaseContext(SCARDCONTEXT id)
     }
     const QMutexLocker locker(&mutex);
     if (call.context().callers > 1) {
-        world.misuse.append(QStringLiteral("SCardReleaseContext() while another thread waits for this context"));
+        world->misuse.append(QStringLiteral("SCardReleaseContext() while another thread waits for this context"));
     }
-    std::erase_if(world.connections, [&call](const auto &entry) {
+    std::erase_if(world->connections, [&call](const auto &entry) {
         return entry.second.context.get() == &call.context();
     });
-    world.contexts.erase(id);
+    world->contexts.erase(id);
     return SCARD_S_SUCCESS;
 }
 
@@ -496,13 +498,13 @@ LONG SCardCancel(SCARDCONTEXT id)
 {
     const QMutexLocker lookupLocker(&lookupMutex);
     const QMutexLocker locker(&mutex);
-    const auto it = world.contexts.find(id);
-    if (it == world.contexts.end()) {
-        world.misuse.append(QStringLiteral("SCardCancel() with a context that is not open"));
+    const auto it = world->contexts.find(id);
+    if (it == world->contexts.end()) {
+        world->misuse.append(QStringLiteral("SCardCancel() with a context that is not open"));
         return SCARD_E_INVALID_HANDLE;
     }
     it->second->cancelled = it->second->waiting;
-    changed.wakeAll();
+    changed->wakeAll();
     return SCARD_S_SUCCESS;
 }
 
@@ -516,10 +518,10 @@ LONG SCardListReaders(SCARDCONTEXT id, LPCSTR, LPSTR names, LPDWORD length)
     std::function<void()> hook;
     {
         const QMutexLocker locker(&mutex);
-        for (const auto &[name, reader] : world.readers) {
+        for (const auto &[name, reader] : world->readers) {
             list += name.toUtf8() + '\0';
         }
-        hook = world.listHook;
+        hook = world->listHook;
     }
     if (hook) {
         hook();
@@ -550,21 +552,21 @@ LONG SCardGetStatusChange(SCARDCONTEXT id, DWORD timeout, SCARD_READERSTATE *rea
     const auto isPnp = [](const SCARD_READERSTATE &state) { return std::strcmp(state.szReader, PNP_READER) == 0; };
 
     const QMutexLocker locker(&mutex);
-    ++world.statusCalls;
+    ++world->statusCalls;
     for (const SCARD_READERSTATE &state : states) {
-        if (!isPnp(state) && !world.readers.contains(QString::fromUtf8(state.szReader))) {
+        if (!isPnp(state) && !world->readers.contains(QString::fromUtf8(state.szReader))) {
             return SCARD_E_UNKNOWN_READER;
         }
     }
 
     bool news = false;
-    size_t knownReaders = world.readers.size();
+    size_t knownReaders = world->readers.size();
     for (SCARD_READERSTATE &state : states) {
         state.dwEventState = 0;
         if (isPnp(state)) {
             const DWORD knownEvents = state.dwCurrentState >> 16;
-            state.dwEventState = world.readerEvents << 16;
-            if (knownEvents != 0 && knownEvents != world.readerEvents) {
+            state.dwEventState = world->readerEvents << 16;
+            if (knownEvents != 0 && knownEvents != world->readerEvents) {
                 state.dwEventState |= SCARD_STATE_CHANGED;
                 news = true;
             }
@@ -577,9 +579,9 @@ LONG SCardGetStatusChange(SCARDCONTEXT id, DWORD timeout, SCARD_READERSTATE *rea
     while (true) {
         for (SCARD_READERSTATE &state : states) {
             if (isPnp(state)) {
-                if (world.readers.size() != knownReaders) {
-                    knownReaders = world.readers.size();
-                    state.dwEventState = (world.readerEvents << 16) | SCARD_STATE_CHANGED;
+                if (world->readers.size() != knownReaders) {
+                    knownReaders = world->readers.size();
+                    state.dwEventState = (world->readerEvents << 16) | SCARD_STATE_CHANGED;
                     news = true;
                 }
             } else if (updateReaderState(state)) {
@@ -591,7 +593,7 @@ LONG SCardGetStatusChange(SCARDCONTEXT id, DWORD timeout, SCARD_READERSTATE *rea
             return SCARD_S_SUCCESS;
         }
         context.waiting = true;
-        const bool woken = changed.wait(&mutex, deadline);
+        const bool woken = changed->wait(&mutex, deadline);
         context.waiting = false;
         if (std::exchange(context.cancelled, false)) {
             return SCARD_E_CANCELLED;
@@ -600,7 +602,7 @@ LONG SCardGetStatusChange(SCARDCONTEXT id, DWORD timeout, SCARD_READERSTATE *rea
             return SCARD_F_COMM_ERROR;
         }
         if (!woken) {
-            ++world.statusTimeouts;
+            ++world->statusTimeouts;
             return SCARD_E_TIMEOUT;
         }
     }
@@ -621,7 +623,7 @@ LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD shareMode, DWORD, LP
         if (call.context().lost) {
             return SCARD_E_NO_SERVICE;
         }
-        if (it == world.readers.end()) {
+        if (it == world->readers.end()) {
             return SCARD_E_UNKNOWN_READER;
         }
         Reader &reader = it->second;
@@ -629,18 +631,18 @@ LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD shareMode, DWORD, LP
         if (!reader.card && !toReaderOnly) {
             return SCARD_E_NO_SMARTCARD;
         }
-        if (reader.power == Power::Off && world.cardsStarting && !toReaderOnly) {
+        if (reader.power == Power::Off && world->cardsStarting && !toReaderOnly) {
             reader.power = Power::On;
         }
         if (reader.power != Power::On && !toReaderOnly) {
             return SCARD_W_UNPOWERED_CARD;
         }
-        ++world.connected[name];
-        *handle = ++world.lastId;
+        ++world->connected[name];
+        *handle = ++world->lastId;
         reader.protocolAgreed |= !toReaderOnly;
         *protocol = reader.protocolAgreed ? SCARD_PROTOCOL_T1 : SCARD_PROTOCOL_UNDEFINED;
-        world.connections[*handle] = {world.contexts[id], reader.card, name, reader.cardId, reader.resets};
-        hook = world.connectHook;
+        world->connections[*handle] = {world->contexts[id], reader.card, name, reader.cardId, reader.resets};
+        hook = world->connectHook;
     }
     if (hook) {
         hook();
@@ -661,24 +663,24 @@ LONG SCardReconnect(SCARDHANDLE handle, DWORD, DWORD, DWORD initialization, LPDW
     if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS && error != SCARD_W_RESET_CARD) {
         return error;
     }
-    Reader &reader = world.readers.at(connection->reader);
+    Reader &reader = world->readers.at(connection->reader);
     if (!reader.card) {
         return SCARD_E_NO_SMARTCARD;
     }
     if (initialization == SCARD_LEAVE_CARD) {
         if (reader.power != Power::On) {
             reader.power = Power::Lost;
-            world.misuse.append(QStringLiteral("SCardReconnect() makes a card useless that has no power"));
+            world->misuse.append(QStringLiteral("SCardReconnect() makes a card useless that has no power"));
         }
     } else {
         reader.card->reset();
         ++reader.resets;
-        if (!world.cardsStarting) {
+        if (!world->cardsStarting) {
             return SCARD_W_UNRESPONSIVE_CARD;
         }
         reader.power = Power::On;
     }
-    world.connections.at(handle).resets = reader.resets;
+    world->connections.at(handle).resets = reader.resets;
     reader.protocolAgreed = true;
     *protocol = SCARD_PROTOCOL_T1;
     return SCARD_S_SUCCESS;
@@ -693,7 +695,7 @@ LONG SCardDisconnect(SCARDHANDLE handle, DWORD)
     }
     const QMutexLocker locker(&mutex);
     endTransaction(connection->reader, handle);
-    world.connections.erase(handle);
+    world->connections.erase(handle);
     return SCARD_S_SUCCESS;
 }
 
@@ -708,7 +710,7 @@ LONG SCardStatus(SCARDHANDLE handle, LPSTR, LPDWORD, LPDWORD state, LPDWORD prot
     if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
         return error;
     }
-    const Reader &reader = world.readers.at(connection->reader);
+    const Reader &reader = world->readers.at(connection->reader);
     if (state) {
         *state = reader.power == Power::On ? SCARD_PRESENT | SCARD_POWERED | SCARD_NEGOTIABLE : SCARD_PRESENT;
     }
@@ -732,12 +734,12 @@ LONG SCardBeginTransaction(SCARDHANDLE handle)
             if (const LONG error = checkCard(*connection); error != SCARD_S_SUCCESS) {
                 return error;
             }
-            SCARDHANDLE &owner = world.readers.at(connection->reader).transactionOwner;
-            if (!world.cardsInUse && (owner == 0 || owner == handle)) {
+            SCARDHANDLE &owner = world->readers.at(connection->reader).transactionOwner;
+            if (!world->cardsInUse && (owner == 0 || owner == handle)) {
                 owner = handle;
                 return SCARD_S_SUCCESS;
             }
-            world.cardAwaited = true;
+            world->cardAwaited = true;
         }
         // pcsc-lite polls as well, without keeping the context locked
         QThread::msleep(5);
@@ -768,7 +770,7 @@ LONG SCardTransmit(SCARDHANDLE handle, const SCARD_IO_REQUEST *, LPCBYTE command
     std::function<void(const QByteArray &, QByteArray &)> hook;
     {
         const QMutexLocker locker(&mutex);
-        hook = world.answerHook;
+        hook = world->answerHook;
     }
     if (hook) {
         hook(apdu, answer);

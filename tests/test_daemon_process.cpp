@@ -20,6 +20,9 @@ namespace {
 /// After this time, main() ends the process, whatever still runs
 constexpr int MAX_MS_TO_STOP = 3000;
 
+/// After this time, systemd kills the process (TimeoutStopSec)
+constexpr int MS_UNTIL_KILLED = 5000;
+
 } // namespace
 
 /**
@@ -105,7 +108,7 @@ private Q_SLOTS:
         connectKey();
         m_daemon->send("use");
         const QDBusPendingCall reply = DaemonProcess::addCredential("new");
-        QTest::qWait(200);
+        QVERIFY(m_daemon->waitsForKey());
 
         m_daemon->requestStop();
         QTest::qWait(500);
@@ -122,11 +125,26 @@ private Q_SLOTS:
         connectKey();
         m_daemon->send("use");
         DaemonProcess::addCredential("new");
-        QTest::qWait(200);
+        QVERIFY(m_daemon->waitsForKey());
 
         m_daemon->requestStop();
 
         QCOMPARE(m_daemon->exitCode(), 0);
+        QVERIFY(m_daemon->msToStop() < MS_UNTIL_KILLED);
+    }
+
+    void testStopsAlthoughWalletIsLocked()
+    {
+        connectKey();
+        const int timesOpened = m_wallet->timesOpened;
+        m_wallet->lock();
+        DaemonProcess::call(DaemonProcess::DEVICE, "Forget", {});
+        QTRY_VERIFY(m_wallet->timesOpened > timesOpened);
+
+        m_daemon->requestStop();
+
+        QCOMPARE(m_daemon->exitCode(), 0);
+        QVERIFY(m_daemon->msToStop() < MS_UNTIL_KILLED);
     }
 
 private:

@@ -34,7 +34,7 @@ namespace Daemon {
  * auto *overlay = new ProcessingOverlay(parentWidget);
  * overlay->show("Processing");  // Show with message, the overlay adds the dots
  * overlay->updateStatus("Almost done"); // Update message with fade
- * overlay->hide();  // Hide overlay
+ * overlay->finish();  // Hide overlay
  * @endcode
  */
 class ProcessingOverlay : public QWidget

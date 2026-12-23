@@ -16,7 +16,6 @@
 #include <QSignalSpy>
 #include <QTest>
 #include <QThread>
-#include <QThreadPool>
 #include <QWidget>
 #include <QtEndian>
 
@@ -155,7 +154,7 @@ private Q_SLOTS:
     /// Different every time, so it can only show that something is wrong
     void testSurvivesUnpluggingDuringRequests()
     {
-        connectKey();
+        connectKey({{.name = "GitHub:user"}, {.name = "GitLab:user", .type = OathType::HOTP}});
         VirtualPcsc::setCommandHook([] { QThread::msleep(5); });
         const QList<QDBusMessage> requests = {
             message(CREDENTIAL_PATH, CREDENTIAL, "GenerateCode", {}),
@@ -177,15 +176,12 @@ private Q_SLOTS:
             QTest::qWait(random->bounded(30));
         }
 
-        if (!pluggedIn) {
-            plugInKey();
-        }
-        QTRY_VERIFY(isReady());
-        const auto codes = [this] { return m_key->commands(0xA2).size(); };
-        QThreadPool::globalInstance()->waitForDone();
-        const qsizetype codesBefore = codes();
-        call(CREDENTIAL_PATH, CREDENTIAL, "GenerateCode", {});
-        QTRY_VERIFY(codes() > codesBefore);
+        unplugKey();
+        plugInKey();
+        QTRY_VERIFY(isReady() && hasObject(QStringLiteral("GitLab:user")));
+        // None of the requests was for this account, so the daemon has to ask the key, which counts these codes
+        call(credentialPath(QStringLiteral("GitLab:user")), CREDENTIAL, "GenerateCode", {});
+        QTRY_COMPARE(m_key->account("GitLab:user")->counter, 1U);
     }
 
     void testKeyCanBeForgottenWhileItWorks_data()
@@ -248,15 +244,29 @@ private Q_SLOTS:
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("755224"));
     }
 
+    void testForgetsAccountsWhenCacheIsSwitchedOff_data()
+    {
+        QTest::addColumn<bool>("running");
+        QTest::newRow("while the daemon runs") << true;
+        QTest::newRow("while it does not run") << false;
+    }
+
     void testForgetsAccountsWhenCacheIsSwitchedOff()
     {
+        QFETCH(const bool, running);
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
         connectKey();
         OathDatabase database;
         QVERIFY(database.initialize());
         QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
 
+        if (!running) {
+            stopDaemon();
+        }
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(false); });
+        if (!running) {
+            startDaemon();
+        }
 
         QVERIFY(database.getCredentials(KEY_ID).isEmpty());
     }
@@ -300,6 +310,24 @@ private Q_SLOTS:
     }
 
     /// People send logs around when something does not work
+    void testKeepsKeysApart()
+    {
+        connectKey({{.name = "GitHub:user"}});
+        const auto other = std::make_shared<VirtualYubiKey>(QStringLiteral("fedcba0987654321"));
+        other->addAccount({.name = "GitHub:user", .type = OathType::HOTP});
+        VirtualPcsc::plugIn(QStringLiteral("Another reader"), other);
+        const QString otherAccount = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_fedcba0987654321/credentials/github_colon_user");
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(otherAccount));
+
+        call(otherAccount, CREDENTIAL, "CopyToClipboard", {});
+        QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("755224"));  // RFC 4226, appendix D
+        QCOMPARE(m_key->commands(0xA2).size(), 0);
+
+        unplugKey();
+        call(otherAccount, CREDENTIAL, "CopyToClipboard", {});
+        QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));
+    }
+
     void testLogsNoSecrets()
     {
         stopDaemon();
@@ -314,6 +342,7 @@ private Q_SLOTS:
         call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
         QTRY_VERIFY(hasObject(QStringLiteral("new")));
 
+        QVERIFY(!log.messages().isEmpty());
         for (const char *secret : {"755224", "287082", "JBSWY3DPEHPK3PXP"}) {
             QCOMPARE(log.messagesWith(QString::fromLatin1(secret)), QStringList());
         }

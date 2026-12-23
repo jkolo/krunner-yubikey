@@ -165,9 +165,12 @@ namespace {
         g_keyboards.clear();  // drop any stale descriptors before re-enumerating (RAII closes fds)
         qCDebug(TextInputLog) << "Initializing evdev keyboard devices...";
 
+        // Tests must not read the keyboard of whoever has started them
+        const QString directory = qEnvironmentVariable("YUBIKEY_OATH_INPUT_DEVICES", QStringLiteral("/dev/input"));
+
         // Enumerate /dev/input/event0 through event1023 (supports hot-plug USB devices with high numbers)
         for (int i = 0; i < 1024; ++i) {
-            QString const device_path = QStringLiteral("/dev/input/event%1").arg(i);
+            QString const device_path = QStringLiteral("%1/event%2").arg(directory).arg(i);
 
             // Try to open device (non-blocking, read-only)
             int const fd = open(device_path.toUtf8().constData(), O_RDONLY | O_NONBLOCK);

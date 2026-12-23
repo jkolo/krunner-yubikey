@@ -10,7 +10,6 @@
 #include <QDBusError>
 #include <QDebug>
 #include <KLocalizedString>
-#include <KSignalHandler>
 
 #include <chrono>
 #include <csignal>
@@ -19,6 +18,13 @@
 
 int main(int argc, char *argv[])
 {
+    // This is how systemd stops the daemon. By default, it would end in the middle of whatever it does. All threads
+    // inherit this, so that only the one below gets the signal.
+    sigset_t stopSignal{};
+    sigemptyset(&stopSignal);
+    sigaddset(&stopSignal, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &stopSignal, nullptr);
+
     const QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("yubikey-oath-daemon"));
     QApplication::setOrganizationName(QStringLiteral("jkolo"));
@@ -45,17 +51,16 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    // This is how systemd stops the daemon. By default, it would end in the middle of whatever it does.
-    KSignalHandler::self()->watchSignal(SIGTERM);
-    QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QCoreApplication::quit);
+    std::thread([stopSignal] {
+        int signal = 0;
+        sigwait(&stopSignal, &signal);
+        QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
 
-    const int exitCode = QApplication::exec();
-
-    // ~OathDBusService() waits for the requests that still use it, but another application can hold a
-    // device for any length of time
-    std::thread([exitCode] {
+        // The main thread can wait for the user to unlock the wallet, and ~OathDBusService() for a device that
+        // another application holds
         std::this_thread::sleep_for(std::chrono::seconds(3));
-        std::_Exit(exitCode);
+        std::_Exit(0);
     }).detach();
-    return exitCode;
+
+    return QApplication::exec();
 }

@@ -9,6 +9,8 @@
 #include <KRunner/AbstractRunner>
 
 #include <QCheckBox>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <algorithm>
@@ -22,8 +24,17 @@ class TestTranslations : public QObject
     Q_OBJECT
 
 public:
-    /// gettext does not translate anything in the locales C and C.UTF-8. The language comes from setLanguages().
-    static void initMain() { qputenv("LC_ALL", "en_US.UTF-8"); }
+    /**
+     * gettext does not translate anything in the locales C and C.UTF-8, and not every system has another one. This
+     * gives another name to C.UTF-8. The language comes from setLanguages().
+     */
+    static void initMain()
+    {
+        static const QTemporaryDir locales;
+        QFile::link(QStringLiteral("/usr/lib/locale/C.utf8"), locales.filePath(QStringLiteral("en_US.UTF-8")));
+        qputenv("LOCPATH", QFile::encodeName(locales.path()));
+        qputenv("LC_ALL", "en_US.UTF-8");
+    }
 
 private Q_SLOTS:
     void initTestCase()
@@ -50,9 +61,7 @@ private Q_SLOTS:
         const auto module = KPluginFactory::instantiatePlugin<KCModule>(KPluginMetaData(QStringLiteral(SETTINGS)), &window);
 
         QVERIFY2(module, qPrintable(module.errorString));
-        if (qstrcmp(setlocale(LC_MESSAGES, nullptr), "en_US.UTF-8") != 0) {
-            QSKIP("Needs the locale en_US.UTF-8");
-        }
+        QCOMPARE(setlocale(LC_MESSAGES, nullptr), "en_US.UTF-8");
         const QList<QCheckBox *> options = module.plugin->widget()->findChildren<QCheckBox *>();
         QVERIFY(std::ranges::contains(options, QStringLiteral("Pokazuj powiadomienia systemowe"), &QCheckBox::text));
     }

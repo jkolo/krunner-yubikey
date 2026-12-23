@@ -7,10 +7,10 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 64 usterki w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 65 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
-A58–A60 przy recenzji, A61–A64 w etapie 2 przy nowych testach.
+A58–A60 przy recenzji, A61–A64 w etapie 2 przy nowych testach, A65 przy recenzji tego etapu.
 
 ## Decyzje właściciela
 
@@ -110,8 +110,9 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A60 | Konto HOTP, którego nazwa zaczyna się od liczby i ukośnika, traci tę część nazwy; okres zapisuje się tak tylko dla TOTP | `daemon/oath/oath_protocol.cpp` (`parseCredentialId()`) | niska | recenzja etapu 1, yubikit | 3 | otwarte |
 | A61 | Otwarte okno dodawania konta przeżywało usługę: zostawało razem z sekretem, a jego przyciski odwoływały się do usługi, której już nie było (tylko między zamknięciem usługi a końcem procesu) | `daemon/services/credential_service.cpp` | niska | test | 2 | naprawione: `test_oath_dbus_service` (`testStopsWithOpenDialog`) |
 | A62 | Po dodaniu konta przez okno klucz był odczytywany dwa razy | `daemon/services/credential_service.cpp` (`saveCredentialToDeviceAsync()`) | niska | test | 2 | naprawione: `test_add_credential` (`testDialogSavesOnlyOnce`) |
-| A63 | `systemctl stop` i wylogowanie (SIGTERM) kończyły daemona w środku pracy, np. między zmianą hasła klucza a zapisaniem go w portfelu | `daemon/main.cpp` | średnia | test | 2 | naprawione: `test_daemon_process` (`testStops`, `testFinishesRequestBeforeItStops`, `testStopsAlthoughOtherApplicationKeepsKey`) |
+| A63 | `systemctl stop` i wylogowanie (SIGTERM) kończyły daemona w środku pracy, np. między zmianą hasła klucza a zapisaniem go w portfelu | `daemon/main.cpp` | średnia | test | 2 | naprawione: `test_daemon_process` (`testStops`, `testFinishesRequestBeforeItStops`, `testStopsAlthoughOtherApplicationKeepsKey`, `testStopsAlthoughWalletIsLocked`) |
 | A64 | KRunner i okno ustawień zapisują się na sygnały klucza dopiero po jego zgłoszeniu. Klucz, który zdążył wczytać konta wcześniej, zostawał u nich bez kont do następnego włożenia | `shared/dbus/oath_manager_proxy.cpp` (`onInterfacesAdded()`) | wysoka | test | 2 | naprawione: `test_yubikey_proxy` (`initTestCase`). Nowy model w etapie 6 ma zapisać się na sygnały przed `GetManagedObjects()` |
+| A65 | Nazwy kont zostają w bazie, jeśli pamięć podręczną wyłączono, gdy daemon nie działał | `daemon/services/oath_service.cpp` | niska | recenzja, test | 2 | naprawione: `test_oath_dbus_service` (`testForgetsAccountsWhenCacheIsSwitchedOff`) |
 
 ### B. Budowa programu
 

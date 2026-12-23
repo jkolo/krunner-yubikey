@@ -11,6 +11,7 @@
  *   unplug
  *   use                   another application has a transaction on the key
  *   release               the end of that transaction
+ *   wait                  answers with a line as soon as the daemon wants to use the key, too
  */
 
 #include <QByteArray>
@@ -18,6 +19,7 @@
 #include <QString>
 
 #include <chrono>
+#include <cstdio>
 #include <memory>
 #include <thread>
 
@@ -67,6 +69,12 @@ void obeyStandardInput()
             VirtualPcsc::setCardsInUse(true);
         } else if (command == QStringLiteral("release")) {
             VirtualPcsc::setCardsInUse(false);
+        } else if (command == QStringLiteral("wait")) {
+            while (!VirtualPcsc::isCardAwaited()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            std::puts("The daemon waits for the key");
+            std::fflush(stdout);
         } else {
             qFatal("fake_pcsc does not know the command \"%s\"", qUtf8Printable(command));
         }

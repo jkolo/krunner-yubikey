@@ -17,6 +17,8 @@
 #include <memory>
 #include <vector>
 
+#include "child_process.h"
+
 /**
  * @brief A message bus for the test alone
  *
@@ -28,6 +30,7 @@ public:
     PrivateSession() = default;
     ~PrivateSession()
     {
+        m_serviceThread.requestInterruption();  // for a service that keeps the daemon waiting
         m_serviceThread.quit();
         m_serviceThread.wait();
         m_bus.kill();
@@ -42,9 +45,11 @@ public:
         if (!m_directory.isValid() || !config.open(QIODevice::WriteOnly)) {
             return false;
         }
-        config.write("<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context=\"default\">"
-                     "<allow send_destination=\"*\"/><allow receive_sender=\"*\"/><allow own=\"*\"/></policy></busconfig>");
+        config.write("<busconfig><type>session</type><listen>unix:path=" + QFile::encodeName(m_directory.filePath(QStringLiteral("bus")))
+                     + "</listen><policy context=\"default\"><allow send_destination=\"*\"/><allow receive_sender=\"*\"/>"
+                       "<allow own=\"*\"/></policy></busconfig>");
         config.close();
+        endWithParent(m_bus);
         m_bus.start(QStringLiteral("dbus-daemon"), {QStringLiteral("--nofork"), QStringLiteral("--print-address"),
                                                     QStringLiteral("--config-file=") + config.fileName()});
         if (!m_bus.waitForReadyRead()) {

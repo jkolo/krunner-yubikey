@@ -30,8 +30,14 @@ public:
 
     std::atomic<int> msToOpen = 0;
     std::atomic<int> timesOpened = 0;
-    std::atomic<int> validHandle = 1;  ///< a wallet that was closed gets a new one
-    std::atomic<bool> folderExists = false;
+    std::atomic<int> validHandle = 1;  ///< a wallet that was closed gets a new one, and nobody can open -1
+
+    /// From now on, KWallet waits for the password of the wallet, which the user has not entered yet
+    void lock()
+    {
+        m_locked = true;
+        ++validHandle;
+    }
 
     [[nodiscard]] QString password(const QString &entry) const
     {
@@ -42,13 +48,15 @@ public:
     {
         const QMutexLocker locker(&m_mutex);
         m_passwords.insert(entry, password);
-        folderExists = true;
+        m_folderExists = true;
     }
+    /// The folder with the passwords is gone, too
     void clear()
     {
         const QMutexLocker locker(&m_mutex);
         m_passwords.clear();
-        folderExists = false;
+        m_folderExists = false;
+        m_locked = false;
     }
 
 public Q_SLOTS:
@@ -56,16 +64,19 @@ public Q_SLOTS:
     QString localWallet() const { return QStringLiteral("wallet"); }
     int open(const QString &, qlonglong, const QString &)
     {
-        QThread::msleep(msToOpen);
         ++timesOpened;
+        QThread::msleep(msToOpen);
+        while (m_locked && !QThread::currentThread()->isInterruptionRequested()) {
+            QThread::msleep(10);
+        }
         return validHandle;
     }
-    bool isOpen(int handle) const { return handle == validHandle; }
+    bool isOpen(int handle) const { return handle > 0 && handle == validHandle; }
     int close(int, bool, const QString &) const { return 0; }
-    bool hasFolder(int handle, const QString &, const QString &) const { return isOpen(handle) && folderExists; }
+    bool hasFolder(int handle, const QString &, const QString &) const { return isOpen(handle) && m_folderExists; }
     bool createFolder(int handle, const QString &, const QString &)
     {
-        folderExists = folderExists || isOpen(handle);
+        m_folderExists = m_folderExists || isOpen(handle);
         return isOpen(handle);
     }
     QString readPassword(int handle, const QString &, const QString &entry, const QString &) const
@@ -89,4 +100,6 @@ public Q_SLOTS:
 private:
     mutable QMutex m_mutex;
     QHash<QString, QString> m_passwords;
+    std::atomic<bool> m_folderExists = false;
+    std::atomic<bool> m_locked = false;
 };

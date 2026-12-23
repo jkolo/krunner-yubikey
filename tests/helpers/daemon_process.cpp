@@ -13,6 +13,8 @@
 #include <QProcessEnvironment>
 #include <QTest>
 
+#include "child_process.h"
+
 using namespace YubiKeyOath::Shared;
 
 namespace {
@@ -41,7 +43,8 @@ bool DaemonProcess::start()
     }
     environment.insert(QStringLiteral("XDG_DATA_HOME"), m_data.path());
     m_process.setProcessEnvironment(environment);
-    m_process.setProcessChannelMode(QProcess::ForwardedChannels);
+    m_process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    endWithParent(m_process);
     m_process.start(QStringLiteral(DAEMON), {});
     return m_process.waitForStarted()
         && QTest::qWaitFor([] { return QDBusConnection::sessionBus().interface()->isServiceRegistered(SERVICE); }, 15'000);
@@ -64,6 +67,12 @@ void DaemonProcess::send(const QByteArray &command)
 {
     m_process.write(command + '\n');
     m_process.waitForBytesWritten();
+}
+
+bool DaemonProcess::waitsForKey()
+{
+    send("wait");
+    return QTest::qWaitFor([this] { return m_process.canReadLine(); }) && !m_process.readLine().isEmpty();
 }
 
 QDBusPendingCall DaemonProcess::call(const QString &interface, const QString &method, const QVariantList &arguments)

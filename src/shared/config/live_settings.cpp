@@ -7,7 +7,9 @@
 
 #include <KDirWatch>
 
+#include <QFileInfo>
 #include <QStandardPaths>
+#include <QStringList>
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -16,8 +18,9 @@ LiveSettings::LiveSettings(QObject *parent)
     : OathSettings(parent)
 {
     const QString file = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QLatin1Char('/') + config()->name();
-    const auto reload = [this, file](const QString &path) {
-        if (path == file) {
+    const QStringList paths = {file, QFileInfo(file).canonicalFilePath()};  // KDirWatch does not follow links
+    const auto reload = [this, paths](const QString &path) {
+        if (paths.contains(path)) {
             load();
         }
     };
@@ -25,7 +28,9 @@ LiveSettings::LiveSettings(QObject *parent)
     connect(watch, &KDirWatch::created, this, reload);
     connect(watch, &KDirWatch::dirty, this, reload);
     connect(watch, &KDirWatch::deleted, this, reload);
-    watch->addFile(file);
+    for (const QString &path : paths) {
+        watch->addFile(path);
+    }
     load();
 }
 

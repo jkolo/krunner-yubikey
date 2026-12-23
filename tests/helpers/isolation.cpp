@@ -11,8 +11,8 @@ namespace {
 
 /**
  * Every test program contains this object. Before main(), it separates the program from the session of whoever has
- * started it: there is no message bus, no pcscd and no screen, and all directories are its own. PrivateSession adds a
- * message bus.
+ * started it: there is no message bus, no pcscd, no keyboard and no screen, and all directories are its own.
+ * PrivateSession adds a message bus.
  */
 struct Isolation {
     Isolation()
@@ -26,12 +26,13 @@ struct Isolation {
             QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
             qputenv(variable, QFile::encodeName(path));
         }
-        for (const char *variable : {"DISPLAY", "WAYLAND_DISPLAY", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS"}) {
+        for (const char *variable : {"DISPLAY", "LIBPCSCLITE_DELEGATE", "WAYLAND_DISPLAY", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS"}) {
             qunsetenv(variable);
         }
         qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
         qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
         qputenv("PCSCLITE_CSOCK_NAME", "/nonexistent");
+        qputenv("YUBIKEY_OATH_INPUT_DEVICES", "/nonexistent");
         qputenv("QT_QPA_PLATFORM", "offscreen");
         qputenv("QT_FORCE_STDERR_LOGGING", "1");  // otherwise the daemon may write to the journal
         // The tests compare the texts of the program

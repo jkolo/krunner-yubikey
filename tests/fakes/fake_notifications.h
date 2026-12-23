@@ -33,11 +33,11 @@ public:
 
 public Q_SLOTS:
     // NOLINTBEGIN(readability-identifier-naming) - the names are those of the specification
-    uint Notify(const QString &, uint, const QString &, const QString &, const QString &body, const QStringList &,
+    uint Notify(const QString &, uint replacesId, const QString &, const QString &, const QString &body, const QStringList &,
                 const QVariantMap &, int)
     {
         m_texts.append(body);
-        return ++m_lastId;
+        return replacesId != 0 ? replacesId : ++m_lastId;
     }
     void CloseNotification(uint) {}
     // NOLINTEND(readability-identifier-naming)

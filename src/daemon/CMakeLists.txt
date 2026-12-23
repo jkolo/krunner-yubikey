@@ -31,16 +31,16 @@ add_library(yubikey_oath_core STATIC
     input/x11_text_input.cpp
     logging_categories.cpp
     notification/dbus_notification_manager.cpp
+    oath/apdu.cpp
     oath/extended_device_info_fetcher.cpp
     oath/management_protocol.cpp
     oath/nitrokey_model_detector.cpp
     oath/nitrokey_oath_device.cpp
     oath/nitrokey_oath_session.cpp
-    oath/nitrokey_secrets_oath_protocol.cpp
     oath/oath_device.cpp
     oath/oath_device_manager.cpp
     oath/oath_protocol.cpp
-    oath/yk_oath_protocol.cpp
+    oath/tlv.cpp
     oath/yk_oath_session.cpp
     oath/yubikey_oath_device.cpp
     oath_dbus_service.cpp

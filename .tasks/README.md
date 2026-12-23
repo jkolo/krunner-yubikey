@@ -4,7 +4,7 @@ Backlog zadań z przeglądów kodu. **Trzy rundy:**
 
 - **Runda 1 (001–020)** — przegląd skupiony na złożoności/refaktoryzacji. **W zasadzie ukończona** (audyt 2026-06-22 potwierdził realizację w kodzie po pracach v2.5.0).
 - **Runda 2 (021–046)** — świeży przegląd kodu v2.5.0 (8-agentowy fan-out po podsystemach + adwersarialna weryfikacja każdego znaleziska + dyskusja z modelami GPT-5.2 i Gemini 2.5 Pro). **Skupienie przesunięte ze złożoności na KOREKTNOŚĆ** — dominują bezpieczeństwo wątkowe i pamięciowe w daemonie.
-- **Runda 3 (047)** — przegląd całej aplikacji z 2026-12-22 pod kątem błędów i nowszych Qt 6.12, KF 6.33 i Plasmy 6.8. 109 ustaleń w jednym rejestrze, bo realizuje je jeden refaktor podzielony na etapy: [047](047-refactor-plasma-6.8.md).
+- **Runda 3 (047)** — przegląd całej aplikacji z 2026-12-22 pod kątem błędów i nowszych Qt 6.12, KF 6.33 i Plasmy 6.8. 113 ustaleń w jednym rejestrze, bo realizuje je jeden refaktor podzielony na etapy: [047](047-refactor-plasma-6.8.md).
 
 ---
 

@@ -125,7 +125,8 @@ VirtualNitrokey::Answer VirtualNitrokey::list(const QByteArray &data) const
         if (withProperties) {
             entry += account.touch ? '\1' : '\0';
         }
-        answer += field(0x72, entry);
+        // The length is always a single byte in here, although commands need more than one from 128 on
+        answer += QByteArray::fromHex("72") + static_cast<char>(entry.size()) + entry;
     }
     return answer;
 }

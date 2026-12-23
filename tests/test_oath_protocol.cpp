@@ -4,165 +4,97 @@
  */
 
 #include <QtTest>
-#include <memory>
+#include <functional>
 #include "daemon/oath/oath_protocol.h"
-#include "daemon/oath/nitrokey_secrets_oath_protocol.h"
-#include "daemon/oath/yk_oath_protocol.h"
 #include "helpers/log_capture.h"
 
 using namespace YubiKeyOath::Shared;
 using namespace YubiKeyOath::Daemon;
 
+namespace {
+
+/// The secret of the examples in RFC 4226 and RFC 6238
+const QByteArray SECRET = "12345678901234567890";
+
+/// @return The bytes 0, 1, 2, …
+QByteArray countedBytes(int size)
+{
+    QByteArray bytes;
+    for (int i = 0; i < size; ++i) {
+        bytes += static_cast<char>(i);
+    }
+    return bytes;
+}
+
+QString base32(const QByteArray &bytes)
+{
+    static const QString alphabet = QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567");
+    QString text;
+    quint32 buffer = 0;
+    int bits = 0;
+    for (const char byte : bytes) {
+        buffer = buffer << 8 | static_cast<quint8>(byte);
+        for (bits += 8; bits >= 5; bits -= 5) {
+            text += alphabet.at(buffer >> (bits - 5) & 31);
+        }
+    }
+    return bits > 0 ? text + alphabet.at(buffer << (5 - bits) & 31) : text;
+}
+
+} // namespace
+
 /**
- * @brief Unit tests for OathProtocol
- *
- * Tests OATH protocol utility functions including:
- * - APDU command creation
- * - TLV response parsing
- * - Helper functions (status word, TLV, TOTP counter)
- * - Code formatting
+ * @brief Tests of what is sent to a key and of how its answers are read
  */
 class TestOathProtocol : public QObject
 {
     Q_OBJECT
 
 private Q_SLOTS:
-    void initTestCase()
-    {
-        m_protocol = std::make_unique<YKOathProtocol>();
-    }
-
-    // Helper function tests
-    void testGetStatusWord();
-    void testIsSuccess();
+    void testFormatCode_data();
     void testFormatCode();
-    void testFormatCodeOfUnusualKeys_data();
-    void testFormatCodeOfUnusualKeys();
     void testBase32();
-    void testFindTlvTag();
     void testCurrentTimeStep();
 
-    // Command creation tests
-    void testCreateSelectCommand();
-    void testCreateListCommand();
-    void testCreateCalculateCommand();
-    void testCreateCalculateAllCommand();
-    void testCreateValidateCommand();
-    void testCreateSendRemainingCommand();
+    void testCommands_data();
+    void testCommands();
 
-    // Response parsing tests
-    void testParseSelectResponse();
-    void testParseCredentialList();
-    void testParseCode();
-    void testParseCalculateAllResponse();
-
-    // Edge cases
-    void testParseSelectResponse_InvalidData();
-    void testParseCredentialList_EmptyResponse();
-    void testParseCode_TouchRequired();
-    void testFormatCode_InvalidData();
-
-private:
-    std::unique_ptr<YKOathProtocol> m_protocol;
+    void testSelectResponse_data();
+    void testSelectResponse();
+    void testListResponse();
+    void testListResponseWithProperties();
+    void testNames_data();
+    void testNames();
+    void testCalculateResponse();
+    void testCalculateAllResponse();
+    void testRefusesWrongFields_data();
+    void testRefusesWrongFields();
+    void testAnswersCutOff();
 };
 
-// ========== Helper Function Tests ==========
-
-void TestOathProtocol::testGetStatusWord()
+void TestOathProtocol::testFormatCode_data()
 {
-    // Test success status word (0x9000)
-    QByteArray response;
-    response.append((char)0x90);
-    response.append((char)0x00);
-    QCOMPARE(OathProtocol::getStatusWord(response), (quint16)0x9000);
-
-    // Test more data available (0x6100)
-    response.clear();
-    response.append((char)0x61);
-    response.append((char)0x00);
-    QCOMPARE(OathProtocol::getStatusWord(response), (quint16)0x6100);
-
-    // Test with data before status word
-    response.clear();
-    response.append("somedata");
-    response.append((char)0x90);
-    response.append((char)0x00);
-    QCOMPARE(OathProtocol::getStatusWord(response), (quint16)0x9000);
-
-    // Test empty response
-    response.clear();
-    QCOMPARE(OathProtocol::getStatusWord(response), (quint16)0);
-
-    // Test single byte response
-    response.clear();
-    response.append((char)0x90);
-    QCOMPARE(OathProtocol::getStatusWord(response), (quint16)0);
-}
-
-void TestOathProtocol::testIsSuccess()
-{
-    QVERIFY(OathProtocol::isSuccess(0x9000));   // SW_SUCCESS
-    QVERIFY(!OathProtocol::isSuccess(0x6100)); // More data
-    QVERIFY(!OathProtocol::isSuccess(0x6982)); // Security not satisfied
-    QVERIFY(!OathProtocol::isSuccess(0x6A80)); // Wrong data
-    QVERIFY(!OathProtocol::isSuccess(0x0000)); // Invalid
-}
-
-void TestOathProtocol::testFormatCode()
-{
-    // Test 6-digit code
-    QByteArray rawCode;
-    rawCode.append((char)0x06); // 6 digits
-    rawCode.append((char)0x00);
-    rawCode.append((char)0x00);
-    rawCode.append((char)0x0F);
-    rawCode.append((char)0x42); // Value: 3906 (decimal)
-
-    QString code = OathProtocol::formatCode(rawCode, 6);
-    QCOMPARE(code, QString("003906"));
-
-    // Test 8-digit code
-    rawCode.clear();
-    rawCode.append((char)0x08); // 8 digits
-    rawCode.append((char)0x00);
-    rawCode.append((char)0x98);
-    rawCode.append((char)0x96);
-    rawCode.append((char)0x80); // Value: 10000000 (decimal)
-
-    code = OathProtocol::formatCode(rawCode, 8);
-    QCOMPARE(code, QString("10000000"));
-
-    // Test with leading zeros
-    rawCode.clear();
-    rawCode.append((char)0x06); // 6 digits
-    rawCode.append((char)0x00);
-    rawCode.append((char)0x00);
-    rawCode.append((char)0x00);
-    rawCode.append((char)0x7B); // Value: 123 (decimal)
-
-    code = OathProtocol::formatCode(rawCode, 6);
-    QCOMPARE(code, QString("000123"));
-}
-
-void TestOathProtocol::testFormatCodeOfUnusualKeys_data()
-{
-    QTest::addColumn<QByteArray>("answer");
+    QTest::addColumn<QByteArray>("value");
     QTest::addColumn<QString>("code");
     // The first value of the example in RFC 4226, appendix D
     QTest::newRow("as in the RFC") << QByteArray::fromHex("064c93cf18") << QStringLiteral("755224");
     QTest::newRow("with the bit that does not count") << QByteArray::fromHex("06cc93cf18") << QStringLiteral("755224");
+    QTest::newRow("8 digits") << QByteArray::fromHex("0800989680") << QStringLiteral("10000000");
+    QTest::newRow("starts with zeros") << QByteArray::fromHex("060000007b") << QStringLiteral("000123");
+    // The key decides about the number of digits
     QTest::newRow("more digits than the value has") << QByteArray::fromHex("204c93cf18")
                                                   << QStringLiteral("00000000000000000000001284755224");
     QTest::newRow("no digits") << QByteArray::fromHex("004c93cf18") << QString();
+    QTest::newRow("too short") << QByteArray::fromHex("064c93cf") << QString();
+    QTest::newRow("empty") << QByteArray() << QString();
 }
 
-/// The key decides about the number of digits
-void TestOathProtocol::testFormatCodeOfUnusualKeys()
+void TestOathProtocol::testFormatCode()
 {
-    QFETCH(const QByteArray, answer);
+    QFETCH(const QByteArray, value);
     QFETCH(const QString, code);
 
-    QCOMPARE(OathProtocol::formatCode(answer, answer.front()), code);
+    QCOMPARE(OathProtocol::formatCode(value), code);
 }
 
 void TestOathProtocol::testBase32()
@@ -173,34 +105,6 @@ void TestOathProtocol::testBase32()
     QCOMPARE(OathProtocol::decodeBase32(QStringLiteral("JBSW!3DP")), QByteArray());
 
     QCOMPARE(log.messagesWith(QStringLiteral("!")), QStringList());
-}
-
-void TestOathProtocol::testFindTlvTag()
-{
-    // Create TLV data: TAG1(0x71) + LEN(4) + DATA("test") + TAG2(0x74) + LEN(2) + DATA("AB")
-    QByteArray data;
-    data.append((char)0x71);
-    data.append((char)0x04);
-    data.append("test");
-    data.append((char)0x74);
-    data.append((char)0x02);
-    data.append("AB");
-
-    // Find first tag
-    QByteArray value = OathProtocol::findTlvTag(data, 0x71);
-    QCOMPARE(value, QByteArray("test"));
-
-    // Find second tag
-    value = OathProtocol::findTlvTag(data, 0x74);
-    QCOMPARE(value, QByteArray("AB"));
-
-    // Find non-existent tag
-    value = OathProtocol::findTlvTag(data, 0x99);
-    QVERIFY(value.isEmpty());
-
-    // Empty data
-    value = OathProtocol::findTlvTag(QByteArray(), 0x71);
-    QVERIFY(value.isEmpty());
 }
 
 void TestOathProtocol::testCurrentTimeStep()
@@ -216,304 +120,342 @@ void TestOathProtocol::testCurrentTimeStep()
     QCOMPARE(step.challenge.toHex(), QByteArray::number(step.validUntil / 60 - 1, 16).rightJustified(16, '0'));
 }
 
-// ========== Command Creation Tests ==========
-
-void TestOathProtocol::testCreateSelectCommand()
+/// What yubikit 5.9.2 sends, recorded with a fake connection. The rows say where a command has to differ.
+void TestOathProtocol::testCommands_data()
 {
-    QByteArray cmd = OathProtocol::createSelectCommand();
+    QTest::addColumn<QByteArray>("command");
+    QTest::addColumn<QByteArray>("expected");
+    const auto addRow = [](const char *title, const CommandApdu &command, const QByteArray &expected) {
+        QTest::newRow(title) << command.toBytes().toHex() << expected;
+    };
 
-    // Verify APDU structure
-    QVERIFY(cmd.length() >= 5);
-    QCOMPARE((quint8)cmd[0], OathProtocol::CLA);
-    QCOMPARE((quint8)cmd[1], OathProtocol::INS_SELECT);
-    QCOMPARE((quint8)cmd[2], (quint8)0x04); // P1 = Select by name
-    QCOMPARE((quint8)cmd[3], (quint8)0x00); // P2
+    // A Nitrokey only answers at once if the command says how long the answer may be (last byte)
+    addRow("select", OathProtocol::createSelectCommand(), "00a4040007a000000527210100");
 
-    // Lc should be length of OATH_AID
-    QCOMPARE((quint8)cmd[4], (quint8)OathProtocol::OATH_AID.length());
+    const QString name = QStringLiteral("GitHub:user");
+    const QString minuteName = QStringLiteral("60/GitHub:user");
+    const QByteArray first = QByteArray::fromHex("0000000000000001");
+    const QByteArray minute = QByteArray::fromHex("00000000011a91f6");
+    addRow("calculate TOTP", OathProtocol::createCalculateCommand(name, first),
+           "00a2000117710b4769744875623a7573657274080000000000000001");
+    addRow("calculate TOTP of 60 s", OathProtocol::createCalculateCommand(minuteName, minute),
+           "00a200011a710e36302f4769744875623a75736572740800000000011a91f6");
+    addRow("calculate HOTP", OathProtocol::createCalculateCommand(name, {}), "00a200010f710b4769744875623a757365727400");
+    addRow("calculate all", OathProtocol::createCalculateAllCommand(first), "00a400010a74080000000000000001");
+    addRow("list", OathProtocol::createListCommand(), "00a1000000");
+    addRow("list with properties", OathProtocol::createListCommand(true), "00a10000010100");  // trussed-secrets-app
 
-    // Data should be OATH_AID + Le (for Nitrokey compatibility)
-    // Format: CLA INS P1 P2 Lc [AID data] Le
-    QByteArray aid = cmd.mid(5, OathProtocol::OATH_AID.length());
-    QCOMPARE(aid, OathProtocol::OATH_AID);
+    const auto addPut = [&addRow](const char *title, const QByteArray &secret, const QByteArray &expected,
+                                  const std::function<void(OathCredentialData &)> &change = {}) {
+        OathCredentialData data;
+        data.name = QStringLiteral("a");
+        data.secret = base32(secret);
+        if (change) {
+            change(data);
+        }
+        const std::optional<CommandApdu> command = OathProtocol::createPutCommand(data);
+        QVERIFY(command);
+        addRow(title, *command, expected);
+    };
+    addPut("put TOTP", SECRET, "0001000025710b4769744875623a75736572731621063132333435363738393031323334353637383930",
+           [&name](OathCredentialData &data) { data.name = name; });
+    addPut("put TOTP of 60 s", SECRET,
+           "0001000028710e36302f4769744875623a75736572731621063132333435363738393031323334353637383930",
+           [&minuteName](OathCredentialData &data) { data.name = minuteName; });
+    addPut("put short secret", QByteArray::fromHex("48656c6c6f21deadbeef"),
+           "00010000157101617310210648656c6c6f21deadbeef00000000");
+    addPut("put with touch", SECRET, "000100001d7101617316220831323334353637383930313233343536373839307802",
+           [](OathCredentialData &data) {
+               data.algorithm = OathAlgorithm::SHA256;
+               data.digits = 8;
+               data.requireTouch = true;
+           });
+    // yubikit leaves a counter of 0 out
+    addPut("put HOTP", SECRET, "00010000217101617316110631323334353637383930313233343536373839307a0400000000",
+           [](OathCredentialData &data) { data.type = OathType::HOTP; });
+    addPut("put HOTP with counter", SECRET, "00010000217101617316110631323334353637383930313233343536373839307a0401020304",
+           [](OathCredentialData &data) {
+               data.type = OathType::HOTP;
+               data.counter = 0x01020304;
+           });
+    addPut("put HOTP with touch", SECRET,
+           "000100002371016173161106313233343536373839303132333435363738393078027a0400000001",
+           [](OathCredentialData &data) {
+               data.type = OathType::HOTP;
+               data.counter = 1;
+               data.requireTouch = true;
+           });
+    // A key takes no secrets that are longer than a block of the hash function
+    const auto sha256 = [](OathCredentialData &data) { data.algorithm = OathAlgorithm::SHA256; };
+    const auto sha512 = [](OathCredentialData &data) { data.algorithm = OathAlgorithm::SHA512; };
+    addPut("put 64 bytes for SHA-1", countedBytes(64), "000100004771016173422106" + countedBytes(64).toHex());
+    addPut("put 65 bytes for SHA-1", countedBytes(65), "000100001b7101617316210669bd728ad6e13cd76ff19751fde427b00e395746");
+    addPut("put 65 bytes for SHA-256", countedBytes(65),
+           "0001000027710161732222064bfd2c8b6f1eec7a2afeb48b934ee4b2694182027e6d0fc075074f2fabb31781", sha256);
+    addPut("put 100 bytes for SHA-512", countedBytes(100), "000100006b71016173662306" + countedBytes(100).toHex(), sha512);
+    addPut("put 128 bytes for SHA-512", countedBytes(128), "00010000887101617381822306" + countedBytes(128).toHex(), sha512);
+    addPut("put 129 bytes for SHA-512", countedBytes(129),
+           "0001000047710161734223061d9da57fbbdab09afb3506ab2d223d06109d65c1c8ad197f50138f714bc4c3f2"
+           "fe5787922639c680acad1c651f955990425954ce2cba0c5cc83f2667d878eb0f", sha512);
+    addRow("delete", OathProtocol::createDeleteCommand(name), "000200000d710b4769744875623a75736572");
 
-    // Verify Le=0x00 is present at the end
-    QCOMPARE((quint8)cmd[cmd.length() - 1], (quint8)0x00);
+    const QByteArray challenge = QByteArray::fromHex("a0a1a2a3a4a5a6a7");
+    addRow("validate", OathProtocol::createValidateCommand(QByteArray::fromHex("bbc897374e60c2739a9001c4613cd364112a1a5e"), challenge),
+           "00a30000207514bbc897374e60c2739a9001c4613cd364112a1a5e7408a0a1a2a3a4a5a6a7");
+    addRow("set password", OathProtocol::createSetCodeCommand(QByteArray::fromHex("000102030405060708090a0b0c0d0e0f"), challenge,
+                                                              QByteArray::fromHex("d9a165332c8ee235e0f0b39f82d91d8e2db7aece")),
+           "0003000033731121000102030405060708090a0b0c0d0e0f7408a0a1a2a3a4a5a6a77514d9a165332c8ee235e0f0b39f82d91d8e2db7aece");
+    addRow("remove password", OathProtocol::createRemoveCodeCommand(), "00030000027300");
+
+    addRow("serial number from OTP", OathProtocol::createOtpGetSerialCommand(), "0001100000");
 }
 
-void TestOathProtocol::testCreateListCommand()
+void TestOathProtocol::testCommands()
 {
-    // CLA INS P1 P2, for version 1 with Lc and a data byte, and Le
-    QCOMPARE(NitrokeySecretsOathProtocol::createListCommand().toHex(), "00a1000000");
-    QCOMPARE(NitrokeySecretsOathProtocol::createListCommandV1().toHex(), "00a10000010100");
+    QFETCH(const QByteArray, command);
+    QFETCH(const QByteArray, expected);
+
+    QCOMPARE(command, expected);
 }
 
-void TestOathProtocol::testCreateCalculateCommand()
+void TestOathProtocol::testSelectResponse_data()
 {
-    QString name = "Google:user@example.com";
-    QByteArray challenge;
-    for (int i = 0; i < 8; i++) {
-        challenge.append((char)i);
+    QTest::addColumn<QByteArray>("data");
+    QTest::addColumn<QString>("deviceId");
+    QTest::addColumn<QByteArray>("salt");
+    QTest::addColumn<QByteArray>("challenge");
+    QTest::addColumn<QString>("version");
+    QTest::addColumn<quint32>("serialNumber");
+    const quint32 serialNumber = 0x218a715f;
+    QTest::newRow("YubiKey") << QByteArray("790305040371080102030405060708") << QStringLiteral("0102030405060708")
+                             << QByteArray("0102030405060708") << QByteArray() << QStringLiteral("5.4.3") << 0U;
+    QTest::newRow("YubiKey with password") << QByteArray("7903050403710801020304050607087408a0a1a2a3a4a5a6a77b0101")
+                                           << QStringLiteral("0102030405060708") << QByteArray("0102030405060708")
+                                           << QByteArray("a0a1a2a3a4a5a6a7") << QStringLiteral("5.4.3") << 0U;
+    QTest::newRow("Nitrokey") << QByteArray("7903040d00710801020304050607088f04218a715f") << QStringLiteral("00000000218a715f")
+                              << QByteArray("0102030405060708") << QByteArray() << QStringLiteral("4.13.0") << serialNumber;
+    QTest::newRow("Nitrokey with PIN") << QByteArray("7903040d008201088f04218a715f") << QStringLiteral("00000000218a715f")
+                                       << QByteArray() << QByteArray() << QStringLiteral("4.13.0") << serialNumber;
+    // Nothing tells the keys apart
+    QTest::newRow("without ID") << QByteArray("7903050403") << QString() << QByteArray() << QByteArray() << QString() << 0U;
+}
+
+void TestOathProtocol::testSelectResponse()
+{
+    QFETCH(const QByteArray, data);
+    QFETCH(const QString, deviceId);
+    QFETCH(const QByteArray, salt);
+    QFETCH(const QByteArray, challenge);
+    QFETCH(const QString, version);
+    QFETCH(const quint32, serialNumber);
+
+    const std::optional<OathProtocol::SelectResponse> response = OathProtocol::parseSelectResponse(QByteArray::fromHex(data));
+
+    QCOMPARE(response.has_value(), !deviceId.isEmpty());
+    if (response) {
+        QCOMPARE(response->deviceId, deviceId);
+        QCOMPARE(response->salt.toHex(), salt);
+        QCOMPARE(response->challenge.toHex(), challenge);
+        QCOMPARE(response->version.toString(), version);
+        QCOMPARE(response->serialNumber, serialNumber);
     }
-
-    QByteArray cmd = m_protocol->createCalculateCommand(name, challenge);
-
-    // Verify header
-    QCOMPARE((quint8)cmd[0], OathProtocol::CLA);
-    QCOMPARE((quint8)cmd[1], OathProtocol::INS_CALCULATE);
-    QCOMPARE((quint8)cmd[2], (quint8)0x00); // P1
-    QCOMPARE((quint8)cmd[3], (quint8)0x01); // P2 = Request response
-
-    // Verify data contains NAME and CHALLENGE tags
-    QByteArray data = cmd.mid(5);
-
-    // NAME tag
-    QCOMPARE((quint8)data[0], OathProtocol::TAG_NAME);
-    quint8 nameLen = data[1];
-    QCOMPARE(nameLen, (quint8)name.toUtf8().length());
-
-    // CHALLENGE tag should follow
-    int challengePos = 2 + nameLen;
-    QCOMPARE((quint8)data[challengePos], OathProtocol::TAG_CHALLENGE);
-    QCOMPARE((quint8)data[challengePos + 1], (quint8)8);
 }
 
-void TestOathProtocol::testCreateCalculateAllCommand()
-{
-    QByteArray challenge;
-    for (int i = 0; i < 8; i++) {
-        challenge.append((char)i);
-    }
-
-    QByteArray cmd = OathProtocol::createCalculateAllCommand(challenge);
-
-    // Verify header
-    QCOMPARE((quint8)cmd[0], OathProtocol::CLA);
-    QCOMPARE((quint8)cmd[1], OathProtocol::INS_CALCULATE_ALL);
-    QCOMPARE((quint8)cmd[2], (quint8)0x00); // P1
-    QCOMPARE((quint8)cmd[3], (quint8)0x01); // P2 = Truncate response
-
-    // Lc = 1 + 1 + 8 = 10
-    QCOMPARE((quint8)cmd[4], (quint8)10);
-
-    // Data: TAG_CHALLENGE + length + challenge
-    QCOMPARE((quint8)cmd[5], OathProtocol::TAG_CHALLENGE);
-    QCOMPARE((quint8)cmd[6], (quint8)8);
-}
-
-void TestOathProtocol::testCreateValidateCommand()
-{
-    QByteArray response = QByteArray::fromHex("1122334455667788");
-    QByteArray challenge = QByteArray::fromHex("aabbccdd");
-
-    QByteArray cmd = OathProtocol::createValidateCommand(response, challenge);
-
-    // Verify header
-    QCOMPARE((quint8)cmd[0], OathProtocol::CLA);
-    QCOMPARE((quint8)cmd[1], OathProtocol::INS_VALIDATE);
-
-    // Verify contains RESPONSE and CHALLENGE tags
-    QByteArray data = cmd.mid(5);
-    QCOMPARE((quint8)data[0], OathProtocol::TAG_RESPONSE);
-    QCOMPARE((quint8)data[1], (quint8)response.length());
-}
-
-void TestOathProtocol::testCreateSendRemainingCommand()
-{
-    QByteArray cmd = m_protocol->createSendRemainingCommand();
-
-    // SEND REMAINING: CLA INS P1 P2 Le
-    QCOMPARE(cmd.length(), 5);
-    QCOMPARE((quint8)cmd[0], OathProtocol::CLA);
-    QCOMPARE((quint8)cmd[1], OathProtocol::INS_SEND_REMAINING);
-    QCOMPARE((quint8)cmd[2], (quint8)0x00); // P1
-    QCOMPARE((quint8)cmd[3], (quint8)0x00); // P2
-    QCOMPARE((quint8)cmd[4], (quint8)0x00); // Le = 0 (get up to 256 bytes)
-}
-
-// ========== Response Parsing Tests ==========
-
-void TestOathProtocol::testParseSelectResponse()
-{
-    // Create valid SELECT response with device ID and challenge
-    QByteArray response;
-
-    // TAG_NAME_SALT (0x71) + length + device ID
-    response.append((char)0x71);
-    response.append((char)0x04);
-    response.append("ABCD"); // Device ID bytes
-
-    // TAG_CHALLENGE (0x74) + length + challenge
-    response.append((char)0x74);
-    response.append((char)0x08);
-    for (int i = 0; i < 8; i++) {
-        response.append((char)i);
-    }
-
-    // Status word (0x9000 = success)
-    response.append((char)0x90);
-    response.append((char)0x00);
-
-    QString deviceId;
-    QByteArray challenge;
-    Version firmwareVersion;
-    bool requiresPassword = false;
-    quint32 serialNumber = 0;
-    bool result = m_protocol->parseSelectResponse(response, deviceId, challenge, firmwareVersion,
-                                                     requiresPassword, serialNumber);
-
-    QVERIFY(result);
-    QCOMPARE(deviceId, QString("41424344")); // "ABCD" in hex
-    QCOMPARE(challenge.length(), 8);
-}
-
-void TestOathProtocol::testParseCredentialList()
+void TestOathProtocol::testListResponse()
 {
     // Tag 72, length, type (upper four bits) and algorithm (lower four bits), name
-    const QByteArray response = QByteArray::fromHex("7211" "21") + "Google:user@test"  // TOTP, SHA-1
-        + QByteArray::fromHex("7207" "12") + "GitHub"                                  // HOTP, SHA-256
-        + QByteArray::fromHex("7209" "41") + "HMAC key"                                // gives no codes
-        + QByteArray::fromHex("9000");
+    const QByteArray data = QByteArray::fromHex("7211" "21") + "Google:user@test"  // TOTP, SHA-1
+        + QByteArray::fromHex("7207" "12") + "GitHub"                              // HOTP, SHA-256
+        + QByteArray::fromHex("7209" "41") + "HMAC key";                           // gives no codes
 
-    const QList<OathCredential> credentials = OathProtocol::parseCredentialList(response);
+    const std::optional<QList<OathCredential>> credentials = OathProtocol::parseListResponse(data);
 
-    QCOMPARE(credentials.size(), 2);
+    QVERIFY(credentials);
+    QCOMPARE(credentials->size(), 2);
+    const OathCredential &totp = credentials->at(0);
+    QCOMPARE(totp.originalName, QStringLiteral("Google:user@test"));
+    QCOMPARE(totp.type, OathType::TOTP);
+    QCOMPARE(totp.algorithm, OathAlgorithm::SHA1);
+    QVERIFY(totp.isTotp);
+    const OathCredential &hotp = credentials->at(1);
+    QCOMPARE(hotp.originalName, QStringLiteral("GitHub"));
+    QCOMPARE(hotp.type, OathType::HOTP);
+    QCOMPARE(hotp.algorithm, OathAlgorithm::SHA256);
+    QVERIFY(!hotp.isTotp);
 
-    QCOMPARE(credentials[0].originalName, QString("Google:user@test"));
-    QCOMPARE(credentials[0].issuer, QString("Google"));
-    QCOMPARE(credentials[0].account, QString("user@test"));
-    QCOMPARE(credentials[0].type, OathType::TOTP);
-    QCOMPARE(credentials[0].algorithm, OathAlgorithm::SHA1);
-    QVERIFY(credentials[0].isTotp);
-
-    QCOMPARE(credentials[1].originalName, QString("GitHub"));
-    QCOMPARE(credentials[1].issuer, QString("")); // No colon, so no issuer
-    QCOMPARE(credentials[1].account, QString("GitHub")); // Entire name is account
-    QCOMPARE(credentials[1].type, OathType::HOTP);
-    QCOMPARE(credentials[1].algorithm, OathAlgorithm::SHA256);
-    QVERIFY(!credentials[1].isTotp);
+    // Here, the entry without codes counts, too: its name is not free
+    QCOMPARE(OathProtocol::parseListedNames(data),
+             QStringList({QStringLiteral("Google:user@test"), QStringLiteral("GitHub"), QStringLiteral("HMAC key")}));
+    // A key without entries
+    QCOMPARE(OathProtocol::parseListedNames({}), QStringList());
 }
 
-void TestOathProtocol::testParseCode()
+/// The last byte of an entry are its properties, of which 01 stands for touch
+void TestOathProtocol::testListResponseWithProperties()
 {
-    // Create CALCULATE response with code
-    QByteArray response;
+    const auto credentials = OathProtocol::parseListResponse(QByteArray::fromHex("7205" "21" "616263" "01"
+                                                                                 "7205" "21" "646566" "00"), true);
 
-    // TAG_TOTP_RESPONSE (0x76) + length + digits + code value
-    response.append((char)0x76);
-    response.append((char)0x05); // Length
-    response.append((char)0x06); // 6 digits
-    response.append((char)0x00);
-    response.append((char)0x00);
-    response.append((char)0x0F);
-    response.append((char)0x42); // Code value: 3906
-
-    // Status word
-    response.append((char)0x90);
-    response.append((char)0x00);
-
-    QString code = m_protocol->parseCode(response);
-    QCOMPARE(code, QString("003906"));
+    QVERIFY(credentials);
+    QCOMPARE(credentials->size(), 2);
+    QCOMPARE(credentials->at(0).originalName, QStringLiteral("abc"));
+    QVERIFY(credentials->at(0).requiresTouch);
+    QCOMPARE(credentials->at(1).originalName, QStringLiteral("def"));
+    QVERIFY(!credentials->at(1).requiresTouch);
 }
 
-void TestOathProtocol::testParseCalculateAllResponse()
+/// How yubikit splits names (_parse_cred_id)
+void TestOathProtocol::testNames_data()
 {
-    // Create CALCULATE ALL response with one credential + code
-    QByteArray response;
-
-    // NAME tag (0x71) + name
-    response.append((char)0x71);
-    response.append((char)0x10); // Length: 16 bytes
-    response.append("Google:user@test", 16); // 16 bytes (not null-terminated)
-
-    // TOTP_RESPONSE tag (0x76) + code
-    response.append((char)0x76);
-    response.append((char)0x05); // Length
-    response.append((char)0x06); // 6 digits
-    response.append((char)0x00);
-    response.append((char)0x00);
-    response.append((char)0x0F);
-    response.append((char)0x42); // Code: 3906
-
-    // Status word
-    response.append((char)0x90);
-    response.append((char)0x00);
-
-    QList<OathCredential> credentials = m_protocol->parseCalculateAllResponse(response, 1797961380);
-
-    QCOMPARE(credentials.size(), 1);
-    QCOMPARE(credentials[0].originalName, QString("Google:user@test"));
-    QCOMPARE(credentials[0].code, QString("003906"));
-    QCOMPARE(credentials[0].validUntil, 1797961380);
+    QTest::addColumn<QByteArray>("typeAndAlgorithm");
+    QTest::addColumn<QByteArray>("name");
+    QTest::addColumn<int>("period");
+    QTest::addColumn<QString>("issuer");
+    QTest::addColumn<QString>("account");
+    const QByteArray totp = "21";
+    const QByteArray hotp = "11";
+    const auto addRow = [](const QByteArray &type, const QByteArray &name, int period, const char *issuer, const char *account) {
+        QTest::addRow("%s %s", type == "21" ? "TOTP" : "HOTP", name.constData())
+            << type << name << period << QString::fromUtf8(issuer) << QString::fromUtf8(account);
+    };
+    addRow(totp, "GitHub:user", 30, "GitHub", "user");
+    addRow(totp, "60/GitHub:user", 60, "GitHub", "user");
+    addRow(totp, "user", 30, "", "user");
+    addRow(totp, "15/user", 15, "", "user");
+    addRow(totp, "a:b:c", 30, "a", "b:c");
+    addRow(totp, "a/b:c", 30, "a/b", "c");
+    addRow(totp, ":user", 30, "", ":user");
+    addRow(totp, "user:", 30, "", "user:");
+    addRow(totp, "60/", 30, "", "60/");
+    addRow(totp, "Zażółć:gęślą", 30, "Zażółć", "gęślą");
+    // A key counts these codes itself, so there is no period
+    addRow(hotp, "GitHub:user", 0, "GitHub", "user");
+    addRow(hotp, "60/GitHub:user", 0, "60/GitHub", "user");
+    addRow(hotp, "24/7", 0, "", "24/7");
 }
 
-// ========== Edge Cases ==========
-
-void TestOathProtocol::testParseSelectResponse_InvalidData()
+void TestOathProtocol::testNames()
 {
-    QString deviceId;
-    QByteArray challenge;
-    Version firmwareVersion;
-    bool requiresPassword = false;
-    quint32 serialNumber = 0;
+    QFETCH(const QByteArray, typeAndAlgorithm);
+    QFETCH(const QByteArray, name);
+    QFETCH(const int, period);
+    QFETCH(const QString, issuer);
+    QFETCH(const QString, account);
+    const QByteArray entry = QByteArray::fromHex(typeAndAlgorithm) + name;
 
-    // Empty response
-    QVERIFY(!m_protocol->parseSelectResponse(QByteArray(), deviceId, challenge, firmwareVersion,
-                                                requiresPassword, serialNumber));
+    const auto credentials = OathProtocol::parseListResponse(QByteArray::fromHex("72") + static_cast<char>(entry.size()) + entry);
 
-    // Single byte
-    QByteArray response;
-    response.append((char)0x90);
-    QVERIFY(!m_protocol->parseSelectResponse(response, deviceId, challenge, firmwareVersion,
-                                                requiresPassword, serialNumber));
-
-    // Error status word (0x6982)
-    response.clear();
-    response.append((char)0x69);
-    response.append((char)0x82);
-    QVERIFY(!m_protocol->parseSelectResponse(response, deviceId, challenge, firmwareVersion,
-                                                requiresPassword, serialNumber));
+    QVERIFY(credentials);
+    QCOMPARE(credentials->size(), 1);
+    const OathCredential &credential = credentials->first();
+    QCOMPARE(credential.originalName, QString::fromUtf8(name));
+    QCOMPARE(credential.period, period);
+    QCOMPARE(credential.issuer, issuer);
+    QCOMPARE(credential.account, account);
 }
 
-void TestOathProtocol::testParseCredentialList_EmptyResponse()
+void TestOathProtocol::testCalculateResponse()
 {
-    // Empty response
-    QList<OathCredential> creds = OathProtocol::parseCredentialList(QByteArray());
-    QVERIFY(creds.isEmpty());
-
-    // Just status word
-    QByteArray response;
-    response.append((char)0x90);
-    response.append((char)0x00);
-    creds = OathProtocol::parseCredentialList(response);
-    QVERIFY(creds.isEmpty());
+    QCOMPARE(OathProtocol::parseCalculateResponse(QByteArray::fromHex("7605" "064c93cf18")), QStringLiteral("755224"));
 }
 
-void TestOathProtocol::testParseCode_TouchRequired()
+void TestOathProtocol::testCalculateAllResponse()
 {
-    // Touch required status (0x6985)
-    QByteArray response;
-    response.append((char)0x69);
-    response.append((char)0x85);
+    constexpr qint64 validUntil = 1797961380;
+    // Tag 71, length, name; then a tag for the kind of credential, length, number of digits
+    const auto credentials = OathProtocol::parseCalculateAllResponse(QByteArray::fromHex("7104") + "TOTP"
+                                                                         + QByteArray::fromHex("7605" "084c93cf18" "7104") + "HOTP"
+                                                                         + QByteArray::fromHex("7701" "06" "7105") + "touch"
+                                                                         + QByteArray::fromHex("7c01" "07" "7109") + "60/minute"
+                                                                         + QByteArray::fromHex("7605" "064c93cf18"),
+                                                                     validUntil);
 
-    QString code = m_protocol->parseCode(response);
-    QVERIFY(code.isEmpty());
+    QVERIFY(credentials);
+    QCOMPARE(credentials->size(), 4);
+    const OathCredential &totp = credentials->at(0);
+    QCOMPARE(totp.originalName, QStringLiteral("TOTP"));
+    QVERIFY(totp.isTotp);
+    QVERIFY(!totp.requiresTouch);
+    QCOMPARE(totp.digits, 8);
+    QCOMPARE(totp.code, QStringLiteral("84755224"));
+    QCOMPARE(totp.validUntil, validUntil);
+    const OathCredential &hotp = credentials->at(1);
+    QVERIFY(!hotp.isTotp);
+    QCOMPARE(hotp.digits, 6);
+    QCOMPARE(hotp.code, QString());
+    const OathCredential &touch = credentials->at(2);
+    QVERIFY(touch.isTotp);
+    QVERIFY(touch.requiresTouch);
+    QCOMPARE(touch.digits, 7);
+    QCOMPARE(touch.code, QString());
+    // The key has calculated this one for a time step of 30 seconds
+    const OathCredential &minute = credentials->at(3);
+    QCOMPARE(minute.period, 60);
+    QCOMPARE(minute.code, QString());
+    QCOMPARE(minute.validUntil, 0);
 }
 
-void TestOathProtocol::testFormatCode_InvalidData()
+void TestOathProtocol::testRefusesWrongFields_data()
 {
-    // Too short data
-    QByteArray rawCode;
-    rawCode.append((char)0x06);
-    rawCode.append((char)0x00);
-
-    QString code = OathProtocol::formatCode(rawCode, 6);
-    QVERIFY(code.isEmpty());
-
-    // Empty data
-    code = OathProtocol::formatCode(QByteArray(), 6);
-    QVERIFY(code.isEmpty());
+    QTest::addColumn<QByteArray>("listed");
+    QTest::addColumn<QByteArray>("calculated");
+    QTest::newRow("other tag") << QByteArray("73022161") << QByteArray("7201617701" "06");
+    QTest::newRow("empty") << QByteArray("7200") << QByteArray("7101617700");
+    QTest::newRow("name without answer") << QByteArray("7101") << QByteArray("710161");
 }
 
-QTEST_MAIN(TestOathProtocol)
+void TestOathProtocol::testRefusesWrongFields()
+{
+    QFETCH(const QByteArray, listed);
+    QFETCH(const QByteArray, calculated);
+
+    QVERIFY(!OathProtocol::parseListResponse(QByteArray::fromHex(listed)));
+    QVERIFY(!OathProtocol::parseListedNames(QByteArray::fromHex(listed)));
+    QVERIFY(!OathProtocol::parseCalculateAllResponse(QByteArray::fromHex(calculated), 0));
+}
+
+/// If an answer ends too early, nothing is made up. An end between two entries is no different from a shorter list.
+void TestOathProtocol::testAnswersCutOff()
+{
+    const auto isBeginning = [](const std::optional<QList<OathCredential>> &part, const std::optional<QList<OathCredential>> &whole) {
+        return !part || (part->size() < whole->size() && std::ranges::equal(*part, whole->first(part->size()), {}, &OathCredential::originalName,
+                                                                            &OathCredential::originalName));
+    };
+    const QByteArray list = QByteArray::fromHex("7205" "21" "61626301" "7205" "11" "64656600" "7204" "22" "676801");
+    const auto listed = OathProtocol::parseListResponse(list);
+    const auto listedWithProperties = OathProtocol::parseListResponse(list, true);
+    QCOMPARE(listed->size(), 3);
+    for (qsizetype size = 0; size < list.size(); ++size) {
+        QVERIFY(isBeginning(OathProtocol::parseListResponse(list.first(size)), listed));
+        QVERIFY(isBeginning(OathProtocol::parseListResponse(list.first(size), true), listedWithProperties));
+        const auto names = OathProtocol::parseListedNames(list.first(size));
+        QVERIFY(!names || names->size() < 3);
+    }
+
+    const QByteArray all = QByteArray::fromHex("7103616263" "7605064c93cf18" "7103646566" "770106" "71026768" "7c0108");
+    const auto calculated = OathProtocol::parseCalculateAllResponse(all, 0);
+    QCOMPARE(calculated->size(), 3);
+    for (qsizetype size = 0; size < all.size(); ++size) {
+        QVERIFY(isBeginning(OathProtocol::parseCalculateAllResponse(all.first(size), 0), calculated));
+    }
+
+    const QByteArray code = QByteArray::fromHex("7605064c93cf18");
+    for (qsizetype size = 0; size < code.size(); ++size) {
+        QCOMPARE(OathProtocol::parseCalculateResponse(code.first(size)), std::nullopt);
+    }
+
+    const QByteArray proof = QByteArray::fromHex("7514bbc897374e60c2739a9001c4613cd364112a1a5e");
+    QCOMPARE(OathProtocol::parseValidateResponse(proof), proof.sliced(2));
+    for (qsizetype size = 0; size < proof.size(); ++size) {
+        QCOMPARE(OathProtocol::parseValidateResponse(proof.first(size)), std::nullopt);
+    }
+
+    const QByteArray selected = QByteArray::fromHex("790305040371080102030405060708" "7408a0a1a2a3a4a5a6a7");
+    for (qsizetype size = 0; size < selected.size(); ++size) {
+        const auto response = OathProtocol::parseSelectResponse(selected.first(size));
+        QVERIFY(!response || (response->deviceId == QStringLiteral("0102030405060708") && response->challenge.isEmpty()));
+    }
+}
+
+QTEST_GUILESS_MAIN(TestOathProtocol)
 #include "test_oath_protocol.moc"

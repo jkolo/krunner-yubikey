@@ -4,9 +4,10 @@
  */
 
 #include "management_protocol.h"
+#include "tlv.h"
 #include "../logging_categories.h"
 
-#include <QDebug>
+#include <QMap>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -20,61 +21,32 @@ const QByteArray ManagementProtocol::MANAGEMENT_AID = QByteArray::fromHex("a0000
 // Command Creation
 // =============================================================================
 
-QByteArray ManagementProtocol::createSelectCommand()
+CommandApdu ManagementProtocol::createSelectCommand()
 {
-    QByteArray command;
-    command.append(static_cast<char>(CLA));                         // CLA
-    command.append(static_cast<char>(0xA4));                                     // INS = SELECT
-    command.append(static_cast<char>(0x04));                                     // P1 = Select by name
-    command.append(static_cast<char>(0x00));                                     // P2
-    command.append(static_cast<char>(MANAGEMENT_AID.length()));     // Lc
-    command.append(MANAGEMENT_AID);                                 // Data = AID
-
-    return command;
+    return CommandApdu::select(MANAGEMENT_AID);
 }
 
-QByteArray ManagementProtocol::createGetDeviceInfoCommand()
+CommandApdu ManagementProtocol::createGetDeviceInfoCommand()
 {
-    QByteArray command;
-    command.append(static_cast<char>(CLA));                 // CLA = 0x00
-    command.append(static_cast<char>(INS_GET_DEVICE_INFO)); // INS = 0x01
-    command.append(static_cast<char>(P1_GET_DEVICE_INFO));  // P1 = 0x13
-    command.append(static_cast<char>(0x00));                             // P2 = 0x00
-    // No Lc, no data, no Le
-
-    return command;
+    return {.instruction = INS_GET_DEVICE_INFO, .p1 = P1_GET_DEVICE_INFO};
 }
 
 // =============================================================================
 // Response Parsing
 // =============================================================================
 
-bool ManagementProtocol::parseDeviceInfoResponse(const QByteArray &response,
+bool ManagementProtocol::parseDeviceInfoResponse(const QByteArray &data,
                                                 ManagementDeviceInfo &outInfo)
 {
-    // Response format: TLV data + status word (90 00)
-    if (response.length() < 2) {
-        qCWarning(YubiKeyOathDeviceLog) << "Device info response too short:" << response.length();
-        return false;
-    }
-
-    // Check status word
-    const quint16 sw = getStatusWord(response);
-    if (!isSuccess(sw)) {
-        qCWarning(YubiKeyOathDeviceLog) << "Device info failed, status word:"
-                                        << Qt::hex << Qt::showbase << sw;
-        return false;
-    }
-
-    // Parse TLV data
-    // Format: [LENGTH byte][TLV data][SW1 SW2]
-    // Skip first byte (length header) and last 2 bytes (status word)
-    const QByteArray tlvData = response.mid(1, response.length() - 3);
-    QMap<quint8, QByteArray> tlvMap = parseTlv(tlvData);
-
-    if (tlvMap.isEmpty()) {
+    // The first byte says how many bytes follow
+    const auto fields = data.isEmpty() ? std::nullopt : parseTlvs(data.mid(1, static_cast<quint8>(data.front())));
+    if (!fields || fields->isEmpty()) {
         qCWarning(YubiKeyOathDeviceLog) << "No TLV data in device info response";
         return false;
+    }
+    QMap<quint8, QByteArray> tlvMap;
+    for (const Tlv &field : *fields) {
+        tlvMap.insert(field.tag, field.value);
     }
 
     // Extract serial number (TAG_SERIAL = 0x02, 4 bytes big-endian)
@@ -201,65 +173,6 @@ bool ManagementProtocol::parseDeviceInfoResponse(const QByteArray &response,
 // =============================================================================
 // Helper Functions
 // =============================================================================
-
-QMap<quint8, QByteArray> ManagementProtocol::parseTlv(const QByteArray &data)
-{
-    QMap<quint8, QByteArray> result;
-
-    int pos = 0;
-    while (pos < data.length()) {
-        // Check if we've reached status word (0x90 0x00)
-        if (pos + 1 < data.length() &&
-            static_cast<quint8>(data[pos]) == 0x90 &&
-            static_cast<quint8>(data[pos + 1]) == 0x00) {
-            break; // Stop at status word
-        }
-
-        // Need at least tag + length
-        if (pos + 2 > data.length()) {
-            qCWarning(YubiKeyOathDeviceLog) << "Incomplete TLV at position" << pos;
-            break;
-        }
-
-        const auto tag = static_cast<quint8>(data[pos]);
-        const auto length = static_cast<quint8>(data[pos + 1]);
-
-        // Check if we have enough data for value
-        if (pos + 2 + length > data.length()) {
-            qCWarning(YubiKeyOathDeviceLog) << "TLV value extends beyond data:"
-                                            << "tag=" << Qt::hex << Qt::showbase << tag
-                                            << "length=" << length
-                                            << "pos=" << pos
-                                            << "dataLength=" << data.length();
-            break;
-        }
-
-        const QByteArray value = data.mid(pos + 2, length);
-        result[tag] = value;
-
-        pos += 2 + length;
-    }
-
-    return result;
-}
-
-quint16 ManagementProtocol::getStatusWord(const QByteArray &response)
-{
-    if (response.length() < 2) {
-        return 0;
-    }
-
-    // Status word is last 2 bytes: SW1 << 8 | SW2
-    const auto sw1 = static_cast<quint8>(response[response.length() - 2]);
-    const auto sw2 = static_cast<quint8>(response[response.length() - 1]);
-
-    return static_cast<quint16>((sw1 << 8) | sw2);
-}
-
-bool ManagementProtocol::isSuccess(quint16 sw)
-{
-    return sw == SW_SUCCESS;
-}
 
 QString ManagementProtocol::formFactorToString(quint8 formFactor)
 {

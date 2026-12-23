@@ -81,6 +81,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   correctly, but then made the key forget that before it set the new one.
 - **Code of the old account copied** after an account had been deleted or overwritten and added again under the
   same name, until the old code expired.
+- **Accounts with long secrets could not be added** if the secret had more than 64 bytes, or 128 with SHA-512. A key
+  only takes the hash of such a secret, which gives the same codes.
+- **Accounts with long names**: a name that is too long for a key could be cut in the middle of a letter, and then the
+  account gave no codes and could not be deleted. On a Nitrokey, accounts with names of 128 bytes or more gave no codes.
+- **Names of HOTP accounts that begin with a number and a slash** were shown without them.
+- **Damaged key whose answer never ends** no longer keeps a thread of the daemon busy for good.
 - "Add OATH to…" dialog: the label "Initial Counter:" was shown for TOTP, without its field; and the text
   "Waiting for device connection......" had twice as many dots as intended.
 - The "Credential Added" notification shows the credential name instead of `(I18N_ARGUMENT_MISSING)`.

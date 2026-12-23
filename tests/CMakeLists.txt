@@ -50,6 +50,7 @@ target_link_libraries(daemon_test PUBLIC yubikey_oath_core test_fakes Qt6::Test)
 ecm_add_tests(
     test_action_executor.cpp
     test_action_readiness.cpp
+    test_apdu.cpp
     test_brand_detection.cpp
     test_credential_finder.cpp
     test_credential_formatter.cpp

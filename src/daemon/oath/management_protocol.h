@@ -5,9 +5,10 @@
 
 #pragma once
 
+#include "apdu.h"
+
 #include <QByteArray>
 #include <QString>
-#include <QMap>
 #include "shared/utils/version.h"
 #include "shared/types/yubikey_model.h"
 
@@ -57,18 +58,11 @@ class ManagementProtocol
 public:
     ManagementProtocol() = delete;
 
-    // Class byte for Management commands
-    static constexpr quint8 CLA = 0x00;
-
     // Instruction codes
     static constexpr quint8 INS_GET_DEVICE_INFO = 0x01;
 
     // P1 parameter for GET DEVICE INFO
     static constexpr quint8 P1_GET_DEVICE_INFO = 0x13;
-
-    // Status words
-    static constexpr quint16 SW_SUCCESS = 0x9000;
-    static constexpr quint16 SW_INS_NOT_SUPPORTED = 0x6D00;
 
     // TLV tags for GET DEVICE INFO response
     static constexpr quint8 TAG_USB_SUPPORTED = 0x01;     ///< USB interfaces supported
@@ -100,7 +94,7 @@ public:
      * @brief Creates SELECT Management application command
      * @return APDU command bytes
      */
-    static QByteArray createSelectCommand();
+    static CommandApdu createSelectCommand();
 
     /**
      * @brief Creates GET DEVICE INFO command
@@ -113,16 +107,15 @@ public:
      * - P2:  0x00
      * - No data
      */
-    static QByteArray createGetDeviceInfoCommand();
+    static CommandApdu createGetDeviceInfoCommand();
 
     // Response parsing
     /**
      * @brief Parses GET DEVICE INFO response
-     * @param response Response data from GET DEVICE INFO command (TLV format)
+     * @param data Its length without this byte, followed by fields
      * @param outInfo Output parameter for parsed device information
      * @return true on success, false on parse error
      *
-     * Response format: TLV-encoded data followed by status word (90 00)
      * Each TLV: [TAG (1 byte)][LENGTH (1 byte)][VALUE (LENGTH bytes)]
      *
      * Common tags:
@@ -132,34 +125,10 @@ public:
      * - 0x01/0x03: USB capabilities
      * - 0x0D/0x0E: NFC capabilities
      */
-    static bool parseDeviceInfoResponse(const QByteArray &response,
+    static bool parseDeviceInfoResponse(const QByteArray &data,
                                        ManagementDeviceInfo &outInfo);
 
     // Helper functions
-    /**
-     * @brief Parses TLV data into tag-value map
-     * @param data TLV-encoded data
-     * @return Map of tag to value bytes
-     *
-     * Parses simple TLV format: [TAG][LENGTH][VALUE]...
-     * Stops at status word (0x90 0x00) or end of data.
-     */
-    static QMap<quint8, QByteArray> parseTlv(const QByteArray &data);
-
-    /**
-     * @brief Extracts status word from response
-     * @param response Response bytes
-     * @return Status word (SW1 << 8 | SW2)
-     */
-    static quint16 getStatusWord(const QByteArray &response);
-
-    /**
-     * @brief Checks if status word indicates success
-     * @param sw Status word
-     * @return true if success (0x9000)
-     */
-    static bool isSuccess(quint16 sw);
-
     /**
      * @brief Converts form factor byte to human-readable name
      * @param formFactor Form factor byte from device info

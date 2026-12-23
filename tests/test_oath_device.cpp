@@ -120,6 +120,55 @@ private Q_SLOTS:
         QVERIFY(m_key->account(NAME.toUtf8()));
     }
 
+    void testAddsLongSecrets_data()
+    {
+        QTest::addColumn<int>("length");
+        QTest::addColumn<OathAlgorithm>("algorithm");
+        QTest::addColumn<QString>("firstCode");  // from Python's hmac
+        QTest::newRow("70 bytes for SHA-1") << 70 << OathAlgorithm::SHA1 << QStringLiteral("503284");
+        QTest::newRow("70 bytes for SHA-256") << 70 << OathAlgorithm::SHA256 << QStringLiteral("446254");
+        QTest::newRow("120 bytes for SHA-512") << 120 << OathAlgorithm::SHA512 << QStringLiteral("851264");
+        QTest::newRow("128 bytes for SHA-512") << 128 << OathAlgorithm::SHA512 << QStringLiteral("743649");
+        QTest::newRow("130 bytes for SHA-512") << 130 << OathAlgorithm::SHA512 << QStringLiteral("920145");
+    }
+
+    /// A key takes at most as many bytes as a block of the hash function has
+    void testAddsLongSecrets()
+    {
+        QFETCH_GLOBAL(const bool, nitrokey);
+        QFETCH(const int, length);
+        QFETCH(const OathAlgorithm, algorithm);
+        QFETCH(const QString, firstCode);
+        if (nitrokey && algorithm == OathAlgorithm::SHA512) {
+            QSKIP("Nitrokeys do not know SHA-512");
+        }
+        OathCredentialData data = credential();
+        data.type = OathType::HOTP;
+        data.algorithm = algorithm;
+        // "1234567890" in Base32 takes 16 characters, so five bytes always take eight
+        data.secret = QStringLiteral("GEZDGNBVGY3TQOJQ").repeated(13).left((length * 8 + 4) / 5);
+
+        const Result<void> result = m_device->addCredential(data);
+
+        QVERIFY2(result.isSuccess(), qPrintable(result.error()));
+        readAccounts();
+        QCOMPARE(code(), firstCode);
+    }
+
+    /// A part of a letter in the name would make the account unusable, also in other programs
+    void testShortensNameAfterWholeLetter()
+    {
+        const QString shortened(63, QLatin1Char('x'));
+        OathCredentialData data = credential(shortened + QStringLiteral("żz"));
+        data.type = OathType::HOTP;
+
+        QVERIFY(m_device->addCredential(data).isSuccess());
+
+        readAccounts();
+        QCOMPARE(m_device->credentials().first().originalName, shortened);
+        QCOMPARE(code(shortened), QStringLiteral("282760"));
+    }
+
     void testRefusesToOverwrite_data()
     {
         QTest::addColumn<QByteArray>("nameOnKey");
@@ -128,7 +177,7 @@ private Q_SLOTS:
         // Devices store 64 bytes of a name, and "ż" takes two of them
         const QByteArray longName = QByteArrayLiteral("x").repeated(63);
         QTest::newRow("long name cut off") << longName + 'y' << QString::fromUtf8(longName + "yz");
-        QTest::newRow("letter cut in half") << longName + QByteArrayView("ż").first(1) << QString::fromUtf8(longName + "ż");
+        QTest::newRow("long name cut off before a letter") << longName << QString::fromUtf8(longName + "ż");
     }
 
     /// The device has not read the key yet here, so it must not rely on what it remembers
@@ -326,6 +375,41 @@ private Q_SLOTS:
         }
 
         QCOMPARE(listedNames(), names);
+    }
+
+    /// Other programs let the user choose names of up to 128 bytes
+    void testWorksWithLongNames()
+    {
+        QFETCH_GLOBAL(const bool, nitrokey);
+        if (!nitrokey) {
+            QSKIP("YubiKeys store 64 bytes of a name");
+        }
+        const QString longName(128, QLatin1Char('x'));
+        m_key->addAccount({.name = longName.toUtf8(), .type = OathType::HOTP});
+        m_key->addAccount({.name = NAME.toUtf8()});
+
+        m_device->updateCredentialCacheAsync();
+        QTRY_COMPARE(m_device->credentials().size(), 2);
+
+        QCOMPARE(m_device->credentials().first().originalName, longName);
+        QCOMPARE(m_device->credentials().last().originalName, NAME);
+        QCOMPARE(code(longName), QStringLiteral("755224"));
+    }
+
+    /// Whatever sends such answers must not keep a thread busy forever
+    void testGivesUpOnEndlessAnswer()
+    {
+        int parts = 0;
+        VirtualPcsc::setAnswerHook([&parts](const QByteArray &command, QByteArray &answer) {
+            const quint8 instruction = command.at(1);
+            if (isList(command) || instruction == 0xA5 || instruction == 0xC0) {
+                answer = QByteArray::fromHex(++parts < 2000 ? "6100" : "6f00");
+            }
+        });
+
+        QCOMPARE(listedNames(), QStringList());
+
+        QCOMPARE_LT(parts, 2000);
     }
 
     void testListsOnlyAccountsWithCodes()
@@ -555,10 +639,10 @@ private:
         QThreadPool::globalInstance()->waitForDone();
     }
 
-    /// @return The code for the account NAME, or why there is none
-    QString code()
+    /// @return The code for an account, or why there is none
+    QString code(const QString &name = NAME)
     {
-        const Result<GenerateCodeResult> result = m_device->generateCode(NAME);
+        const Result<GenerateCodeResult> result = m_device->generateCode(name);
         return result.isSuccess() ? result.value().code : result.error();
     }
 

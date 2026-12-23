@@ -7,10 +7,11 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 66 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 70 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
-A58–A60 przy recenzji, A61–A64 w etapie 2 przy nowych testach, A65 przy recenzji tego etapu, A66 w dzienniku usługi po pierwszym sprawdzeniu z kluczem.
+A58–A60 przy recenzji. A61–A64 pochodzą z etapu 2, z nowych testów, a A65 z recenzji tego etapu. A66 była w dzienniku
+usługi po pierwszym sprawdzeniu z kluczem. A67–A70 znalazły się w etapie 3, przy pisaniu protokołu od nowa.
 
 ## Decyzje właściciela
 
@@ -96,10 +97,10 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A46 | W logu długość hasła i pozostawione ostrzeżenie „>>> onCredentialCacheFetched CALLED” | `daemon/oath/oath_device.cpp:466`, `oath_service.cpp:218` | niska | czytanie | 1 | naprawione: `test_oath_device` (`testLogsNoSecrets`); usunięte też inne krzykliwe wpisy „>>>” |
 | A47 | Nitrokey z NFC dostaje nazwę ikony, której nie ma (`nitrokey-3c-nfc`), a YubiKey 4C `yubikey-4c`; pliku `yubikey-neo-n` nikt nie używa | `shared/utils/yubikey_icon_resolver.cpp` | średnia | czytanie, lista plików paczki | 3 | otwarte |
 | A48 | SHA-512 i dotyk proponowane także kluczom, które ich nie obsługują | `daemon/ui/add_credential_dialog.cpp:124,234,550` | niska | czytanie, ykman | 3 | otwarte |
-| A49 | Sekret dłuższy niż blok skrótu nie jest skracany, a jego długość od 128 bajtów zapisywana jest błędnie, więc takiego konta nie da się dodać | `oath_protocol.cpp:163-192` | niska | czytanie, yubikit | 3 | otwarte |
+| A49 | Sekret dłuższy niż blok skrótu nie jest skracany, a jego długość od 128 bajtów zapisywana jest błędnie, więc takiego konta nie da się dodać | `oath_protocol.cpp:163-192` | niska | czytanie, yubikit | 3 | naprawione: `test_oath_device` (`testAddsLongSecrets`), bajty jak w yubikit: `test_oath_protocol` (`testCommands`) |
 | A50 | Nitrokey 3 czeka na dotknięcie przy usuwaniu konta i przy dodawaniu konta z dotykiem, a program o tym nie mówi | `daemon/oath/oath_device.cpp` (`deleteCredential()`), `daemon/ui/add_credential_dialog.cpp` | średnia | czytanie, kod Nitrokey | 5 | otwarte |
 | A51 | Zmiana hasła proponowana także Nitrokeyom, które nie znają haseł OATH; błąd nic nie wyjaśnia | `config/device_delegate.cpp:185`, `yk_oath_session.cpp` | niska | czytanie, kod Nitrokey | 3 | otwarte |
-| A52 | SET CODE podaje klucz jako „HOTP z SHA-1” (`01`) zamiast „TOTP z SHA-1” (`21`); klucze czytają tylko algorytm, więc dziś bez skutku | `oath_protocol.cpp` (`createSetCodeCommand()`) | niska | czytanie, yubikit | 3 | otwarte |
+| A52 | SET CODE podaje klucz jako „HOTP z SHA-1” (`01`) zamiast „TOTP z SHA-1” (`21`); klucze czytają tylko algorytm, więc dziś bez skutku | `oath_protocol.cpp` (`createSetCodeCommand()`) | niska | czytanie, yubikit | 3 | naprawione: `test_oath_protocol` (`testCommands`) |
 | A53 | Nitrokey z kilkoma lub kilkunastoma kontami (lista dłuższa niż 256 bajtów) nie pokazuje żadnego | `yk_oath_session.cpp` (`sendApdu()`) | wysoka | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsMoreThanOneAnswerHolds`); do sprawdzenia na prawdziwym kluczu |
 | A54 | Zapisane hasła i inne wpisy Nitrokeya bez kodów pokazywane jako konta HOTP | `nitrokey_secrets_oath_protocol.cpp` (`parseCredentialListV1()`) | średnia | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsOnlyAccountsWithCodes`). Nowe konto nie może też zastąpić takiego wpisu o tej samej nazwie (`testRefusesToOverwriteOtherEntries`) |
 | A55 | Znany klucz ma w ustawieniach nazwę, model i numer seryjny z chwili startu usługi, także gdy przy podłączeniu okazały się inne | `daemon/dbus/oath_device_object.cpp` (`connectToDevice()`) | niska | czytanie | 3 | otwarte |
@@ -107,13 +108,17 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A57 | Uszkodzony klucz, który poda 32 cyfry kodu albo więcej, wywraca usługę zaraz po włożeniu (dzielenie przez zero) | `daemon/oath/oath_protocol.cpp` (`formatCode()`) | niska | test (`SIGFPE`) | 1 | naprawione: `test_oath_protocol` (`testFormatCodeOfUnusualKeys`) |
 | A58 | Nie da się zmienić ani usunąć hasła klucza, który już je ma: usługa wybiera aplikację OATH drugi raz, a klucz zapomina wtedy, że podano stare hasło | `daemon/oath/yk_oath_session.cpp` (`setPassword()`) | wysoka | recenzja etapu 1, test | 1 | naprawione: `test_oath_device` (`testChangesPassword`, `testChangesPasswordOnlyWithOldOne`) |
 | A59 | Po ponownym dodaniu konta pod tą samą nazwą usługa podaje kod ze starego sekretu, dopóki nie minie jego okres | `daemon/services/credential_service.cpp` (`m_codeCache`) | wysoka | recenzja etapu 1, test | 1 | naprawione: `test_oath_dbus_service` (`testCopiesCodeOfNewSecret`, `testUsesCodeAgainWhileItIsValid`) |
-| A60 | Konto HOTP, którego nazwa zaczyna się od liczby i ukośnika, traci tę część nazwy; okres zapisuje się tak tylko dla TOTP | `daemon/oath/oath_protocol.cpp` (`parseCredentialId()`) | niska | recenzja etapu 1, yubikit | 3 | otwarte |
+| A60 | Konto HOTP, którego nazwa zaczyna się od liczby i ukośnika, traci tę część nazwy; okres zapisuje się tak tylko dla TOTP | `daemon/oath/oath_protocol.cpp` (`parseCredentialId()`) | niska | recenzja etapu 1, yubikit | 3 | naprawione: `test_oath_protocol` (`testNames`) |
 | A61 | Otwarte okno dodawania konta przeżywało usługę: zostawało razem z sekretem, a jego przyciski odwoływały się do usługi, której już nie było (tylko między zamknięciem usługi a końcem procesu) | `daemon/services/credential_service.cpp` | niska | test | 2 | naprawione: `test_oath_dbus_service` (`testStopsWithOpenDialog`) |
 | A62 | Po dodaniu konta przez okno klucz był odczytywany dwa razy | `daemon/services/credential_service.cpp` (`saveCredentialToDeviceAsync()`) | niska | test | 2 | naprawione: `test_add_credential` (`testDialogSavesOnlyOnce`) |
 | A63 | `systemctl stop` i wylogowanie (SIGTERM) kończyły daemona w środku pracy, np. między zmianą hasła klucza a zapisaniem go w portfelu | `daemon/main.cpp` | średnia | test | 2 | naprawione: `test_daemon_process` (`testStops`, `testFinishesRequestBeforeItStops`, `testStopsAlthoughOtherApplicationKeepsKey`, `testStopsAlthoughWalletIsLocked`) |
 | A64 | KRunner i okno ustawień zapisują się na sygnały klucza dopiero po jego zgłoszeniu. Klucz, który zdążył wczytać konta wcześniej, zostawał u nich bez kont do następnego włożenia | `shared/dbus/oath_manager_proxy.cpp` (`onInterfacesAdded()`) | wysoka | test | 2 | naprawione: `test_yubikey_proxy` (`initTestCase`). Nowy model w etapie 6 ma zapisać się na sygnały przed `GetManagedObjects()` |
 | A65 | Nazwy kont zostają w bazie, jeśli pamięć podręczną wyłączono, gdy daemon nie działał | `daemon/services/oath_service.cpp` | niska | recenzja, test | 2 | naprawione: `test_oath_dbus_service` (`testForgetsAccountsWhenCacheIsSwitchedOff`) |
 | A66 | Powiadomienie z kodem zostaje na ekranie, dopóki ktoś go nie zamknie. Plasma odrzuca powiadomienie takie samo jak poprzednie, jeśli nie minęła sekunda, a program gubił wtedy numer pokazanego | `daemon/workflows/notification_orchestrator.cpp` | średnia | dziennik z pierwszego sprawdzenia, test | 3 | naprawione: `test_notification_orchestrator` (`testRefusedUpdate_DoesNotLeaveNotificationOpen`, `testShowCodeNotification_RefusedLeavesTheOldOneInUse`). W etapie 4 sprawdzić to samo dla `KNotification` |
+| A67 | Okno dodawania konta nie ma ikony: wczytuje ją z zasobu, którego nie ma | `daemon/ui/add_credential_dialog.cpp:46` | niska | czytanie | 3 | otwarte |
+| A68 | Konto Nitrokeya o nazwie od 128 bajtów nie daje kodów, bo komenda podaje jej długość w złym zapisie | `daemon/oath/oath_protocol.cpp` (`createCalculateCommand()`) | niska | kod Nitrokey, test | 3 | naprawione: `test_oath_device` (`testWorksWithLongNames`) |
+| A69 | Nowa nazwa dłuższa niż 64 bajty bywa ucięta w środku litery. Takie konto nie daje kodów i nie da się go usunąć | `daemon/oath/oath_protocol.cpp` (`storedName()`) | niska | czytanie, test | 3 | naprawione: `test_oath_device` (`testShortensNameAfterWholeLetter`) |
+| A70 | Uszkodzony klucz, którego odpowiedź się nie kończy, zajmuje wątek roboczy na zawsze | `daemon/oath/yk_oath_session.cpp` (`sendApdu()`) | niska | czytanie, test | 3 | naprawione: `test_oath_device` (`testGivesUpOnEndlessAnswer`) |
 
 ### B. Budowa programu
 

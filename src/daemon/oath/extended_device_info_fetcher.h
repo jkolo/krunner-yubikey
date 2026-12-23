@@ -8,8 +8,10 @@
 #include <QByteArray>
 #include <QString>
 #include <functional>
+#include <optional>
 #include "common/result.h"
 #include "shared/utils/version.h"
+#include "apdu.h"
 #include "management_protocol.h"
 #include "oath_protocol.h"
 
@@ -42,42 +44,17 @@ struct ExtendedDeviceInfo;  // Forward declaration
 class ExtendedDeviceInfoFetcher
 {
 public:
-    /**
-     * @brief Function type for sending APDU commands
-     * @param command APDU command bytes
-     * @return Response data including status word, or empty on error
-     */
-    using ApduSender = std::function<QByteArray(const QByteArray &command)>;
-
-    /**
-     * @brief Function type for parsing SELECT response
-     * @param response SELECT response data
-     * @param[out] deviceId Device ID from response
-     * @param[out] challenge Challenge for authentication
-     * @param[out] firmware Firmware version
-     * @param[out] requiresPassword Whether password is required
-     * @param[out] serialNumber Serial number (if present)
-     * @return true if parsing succeeded
-     */
-    using SelectResponseParser = std::function<bool(
-        const QByteArray &response,
-        QString &deviceId,
-        QByteArray &challenge,
-        Version &firmware,
-        bool &requiresPassword,
-        quint32 &serialNumber
-    )>;
+    /// Sends a command to the key. Returns nothing if there is no answer.
+    using ApduSender = std::function<std::optional<ResponseApdu>(const CommandApdu &command)>;
 
     /**
      * @brief Constructs the fetcher with required dependencies
      * @param sendApdu Function to send APDU commands
-     * @param parseSelectResponse Function to parse OATH SELECT response
      * @param deviceId Device ID for logging
      * @param selectSerialNumber Serial from initial SELECT (Strategy 0)
      * @param firmwareVersion Firmware from initial SELECT
      */
     ExtendedDeviceInfoFetcher(ApduSender sendApdu,
-                              SelectResponseParser parseSelectResponse,
                               QString deviceId,
                               quint32 selectSerialNumber,
                               const Version &firmwareVersion);
@@ -119,21 +96,16 @@ private:
      */
     [[nodiscard]] bool tryOathSelectOnly(ExtendedDeviceInfo &info);
 
-    /**
-     * @brief Re-selects OATH application after using other applets
-     * @return true if OATH re-selection succeeded
-     */
-    [[nodiscard]] bool reselectOath();
+    /// @return What the application answers, or nothing if it cannot be selected or used
+    std::optional<QByteArray> ask(const CommandApdu &select, const CommandApdu &command);
 
     /**
-     * @brief Updates info.firmwareVersion from OATH SELECT response
-     * @param[out] info Extended device info to update
-     * @return true if parsing succeeded
+     * @brief Selects the OATH application again after using others
+     * @return Its version
      */
-    [[nodiscard]] bool updateFirmwareFromOathSelect(ExtendedDeviceInfo &info);
+    std::optional<Version> reselectOath();
 
     ApduSender m_sendApdu;
-    SelectResponseParser m_parseSelectResponse;
     QString m_deviceId;
     quint32 m_selectSerialNumber;
     Version m_firmwareVersion;

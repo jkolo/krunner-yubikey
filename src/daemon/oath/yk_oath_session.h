@@ -6,15 +6,15 @@
 #pragma once
 
 #include <atomic>
-#include <memory>
+#include <optional>
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QString>
 #include <QList>
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
 #include "types/yubikey_value_types.h"
 #include "oath_protocol.h"
-#include "yk_oath_protocol.h"
 #include "management_protocol.h"
 #include "common/result.h"
 #include "shared/types/yubikey_model.h"
@@ -39,26 +39,12 @@ struct ExtendedDeviceInfo {
 };
 
 /**
- * @brief YubiKey-specific OATH session implementation (base class)
+ * @brief Exchanges OATH commands and answers with a key
  *
- * This class handles full OATH protocol communication with YubiKey devices:
- * - PC/SC I/O operations (sendApdu with chained response handling)
- * - High-level OATH operations (select, list, calculate, authenticate)
- * - Business logic (PBKDF2 key derivation, HMAC authentication)
+ * Works as it is for a YubiKey. NitrokeyOathSession adapts it to a Nitrokey.
  *
- * YubiKey-specific behavior:
- * - Uses CALCULATE_ALL (0xA4) command without fallback
- * - Touch required status word: 0x6985
- * - Serial number via Management/PIV APIs (not in SELECT response)
- *
- * Uses OathProtocol for command building and response parsing.
- *
- * Ownership:
- * - Does NOT own the CardConnection (passed in constructor)
- *
- * Thread Safety:
- * - NOT thread-safe - caller must serialize access with mutex
- * - All PC/SC operations are synchronous blocking calls
+ * Does not own the CardConnection. NOT thread-safe: the caller must take care that only one thread at a
+ * time uses it. All methods wait for the key.
  */
 class YkOathSession : public IOathSelector
 {
@@ -90,46 +76,30 @@ public:
     [[nodiscard]] virtual bool requiresPassword() const { return m_requiresPassword; }
     [[nodiscard]] virtual quint32 selectSerialNumber() const { return m_selectSerialNumber; }
 
-    /**
-     * @brief Sets the PC/SC rate limit for APDU operations
-     * @param intervalMs Minimum milliseconds between operations (0 = no delay)
-     *
-     * Default is 0 (no delay) for maximum performance.
-     * Users experiencing communication errors can increase this value.
-     */
+    /// Some readers need a pause between two commands
     void setRateLimitMs(qint64 intervalMs);
 
-    /**
-     * @brief Gets the current PC/SC rate limit setting
-     * @return Current rate limit in milliseconds (0 = no delay)
-     */
-    [[nodiscard]] qint64 rateLimitMs() const { return m_rateLimitMs; }
-
 protected:
-    /**
-     * @brief Sends APDU command to device with chained response handling
-     * @param command APDU command bytes
-     * @return Response data including status word, or empty on error
-     *
-     * Handles chained responses:
-     * - If SW=0x61XX (more data available), asks for the next part with the command of the brand
-     * - Accumulates all data parts into single response
-     * - Returns full data with final status word, or nothing if a part is missing
-     */
-    QByteArray sendApdu(const QByteArray &command);
+    /// How the brands differ in the commands that both know
+    struct Dialect {
+        quint8 nextPartInstruction;   ///< asks for the next part of a long answer
+        bool calculateExpectsData;    ///< see CommandApdu::expectsData
+    };
 
-    // Note: PBKDF2 derivation moved to PasswordDerivation::deriveKeyPbkdf2 utility.
-    // See src/daemon/utils/password_derivation.h
+    YkOathSession(CardConnection &card, QString deviceId, const Dialect &dialect);
 
-    // Protected member variables (accessible to derived classes)
+    /// Sends a command and collects all parts of the answer
+    /// @return Nothing if a part of it is missing
+    std::optional<ResponseApdu> send(const CommandApdu &command);
+
     CardConnection &m_card;
     QString m_deviceId;        ///< Device ID from SELECT response
     Version m_firmwareVersion;  ///< Firmware version from SELECT TAG_VERSION
     quint32 m_selectSerialNumber = 0;  ///< Serial number from SELECT TAG_SERIAL_NUMBER (0x8F), strategy #0
     bool m_requiresPassword = false;  ///< Password requirement from SELECT TAG_CHALLENGE presence
-    std::unique_ptr<OathProtocol> m_oathProtocol;  ///< Brand-specific OATH protocol implementation
-    qint64 m_lastPcscOperationTime = 0;  ///< Timestamp (ms since epoch) of last PC/SC operation for rate limiting
-    std::atomic<qint64> m_rateLimitMs = 0;  ///< Configurable rate limit in ms (0 = no delay, default for max performance), another thread can change it
+    const Dialect m_dialect;
+    QElapsedTimer m_sinceLastCommand;
+    std::atomic<qint64> m_rateLimitMs = 0;  ///< Another thread can change it.
 };
 
 } // namespace Daemon

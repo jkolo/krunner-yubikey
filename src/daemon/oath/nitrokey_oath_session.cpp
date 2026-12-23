@@ -5,20 +5,17 @@
 
 #include "nitrokey_oath_session.h"
 #include "../logging_categories.h"
-#include "../utils/secure_logging.h"
 #include "oath_error_codes.h"
 #include <KLocalizedString>
-#include <QDateTime>
 
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
 NitrokeyOathSession::NitrokeyOathSession(CardConnection &card, const QString &deviceId)
-    : YkOathSession(card, deviceId)
+    // It knows GET RESPONSE of ISO 7816-4 and drops the rest of an answer if another command follows
+    : YkOathSession(card, deviceId, {.nextPartInstruction = 0xC0, .calculateExpectsData = true})
 {
-    // Override with Nitrokey-specific protocol implementation
-    m_oathProtocol = std::make_unique<NitrokeySecretsOathProtocol>();
     qCDebug(YubiKeyOathDeviceLog) << "NitrokeyOathSession created for device" << deviceId;
 }
 
@@ -33,15 +30,16 @@ Result<QList<OathCredential>> NitrokeyOathSession::calculateAll()
 
     // Since firmware 1.5, the list can tell which accounts need a touch
     const bool tellsTouch = m_firmwareVersion >= Version(4, 11, 0);
-    const Result<QByteArray> response = list(tellsTouch ? NitrokeySecretsOathProtocol::createListCommandV1()
-                                                        : NitrokeySecretsOathProtocol::createListCommand());
+    const Result<QByteArray> response = list(tellsTouch);
     if (response.isError()) {
         return Result<QList<OathCredential>>::error(response.error());
     }
-    QList<OathCredential> credentials = tellsTouch ? NitrokeySecretsOathProtocol::parseCredentialListV1(response.value())
-                                                   : OathProtocol::parseCredentialList(response.value());
-
-    // Set device ID for all credentials
+    auto parsed = OathProtocol::parseListResponse(response.value(), tellsTouch);
+    if (!parsed) {
+        qCWarning(YubiKeyOathDeviceLog) << "The answer to LIST is not complete";
+        return Result<QList<OathCredential>>::error(i18n("Failed to list credentials"));
+    }
+    QList<OathCredential> &credentials = *parsed;
     for (auto &cred : credentials) {
         cred.deviceId = m_deviceId;
     }
@@ -62,46 +60,35 @@ Result<QList<OathCredential>> NitrokeyOathSession::calculateAll()
 
 Result<QStringList> NitrokeyOathSession::storedNames()
 {
-    const Result<QByteArray> response = list(NitrokeySecretsOathProtocol::createListCommand());
+    const Result<QByteArray> response = list(false);
     if (response.isError()) {
         return Result<QStringList>::error(response.error());
     }
-    QStringList names;
-    for (const QByteArray &entry : OathProtocol::listEntries(response.value())) {
-        names.append(QString::fromUtf8(entry.mid(1)));  // after the type and the algorithm
-    }
-    return Result<QStringList>::success(names);
+    const std::optional<QStringList> names = OathProtocol::parseListedNames(response.value());
+    return names ? Result<QStringList>::success(*names) : Result<QStringList>::error(i18n("Failed to list credentials"));
 }
 
-Result<QByteArray> NitrokeyOathSession::list(const QByteArray &command)
+Result<QByteArray> NitrokeyOathSession::list(bool withProperties)
 {
-    const QByteArray response = sendApdu(command);
-
-    if (response.isEmpty()) {
-        qCWarning(YubiKeyOathDeviceLog) << "Empty response from LIST";
+    const std::optional<ResponseApdu> response = send(OathProtocol::createListCommand(withProperties));
+    if (!response) {
         return Result<QByteArray>::error(i18n("Failed to list credentials"));
     }
-
-    const quint16 sw = OathProtocol::getStatusWord(response);
+    if (response->isSuccess()) {
+        return Result<QByteArray>::success(response->data);
+    }
+    const quint16 sw = response->statusWord;
+    qCWarning(YubiKeyOathDeviceLog) << "LIST failed: SW=" << QString::number(sw, 16);
 
     // Check for session loss (applet not selected)
     // NOTE: With CardTransaction doing SELECT before each operation, this should not happen
     if (sw == OathProtocol::SW_INS_NOT_SUPPORTED || sw == OathProtocol::SW_CLA_NOT_SUPPORTED) {
-        qCWarning(YubiKeyOathDeviceLog) << "Session lost (SW=" << QString::number(sw, 16) << ")";
         return Result<QByteArray>::error(i18n("Session lost"));
     }
-
-    // Check for authentication requirement (locale-independent error code)
     if (sw == OathProtocol::SW_SECURITY_STATUS_NOT_SATISFIED) {
-        qCDebug(YubiKeyOathDeviceLog) << "Password required for LIST";
         return Result<QByteArray>::error(OathErrorCodes::PASSWORD_REQUIRED);
     }
-
-    if (!OathProtocol::isSuccess(sw)) {
-        qCWarning(YubiKeyOathDeviceLog) << "LIST failed: SW=" << QString::number(sw, 16);
-        return Result<QByteArray>::error(i18n("Failed to list credentials (SW: %1)", QString::number(sw, 16)));
-    }
-    return Result<QByteArray>::success(response);
+    return Result<QByteArray>::error(i18n("Failed to list credentials (SW: %1)", QString::number(sw, 16)));
 }
 
 } // namespace Daemon

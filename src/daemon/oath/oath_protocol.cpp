@@ -4,522 +4,113 @@
  */
 
 #include "oath_protocol.h"
+#include "tlv.h"
 #include "../logging_categories.h"
-#include "../utils/secure_logging.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
-#include <QDebug>
 #include <QRegularExpression>
 #include <QtEndian>
 
+#include <utility>
+
 namespace YubiKeyOath {
 namespace Daemon {
-using namespace YubiKeyOath::Shared;
+namespace OathProtocol {
 
-// OATH Application Identifier
-const QByteArray OathProtocol::OATH_AID = QByteArray::fromHex("a0000005272101");
+namespace {
 
-// =============================================================================
-// Command Creation
-// =============================================================================
+constexpr quint8 TAG_NAME = 0x71;  // the salt in the answer to SELECT
+constexpr quint8 TAG_LIST_ENTRY = 0x72;
+constexpr quint8 TAG_KEY = 0x73;
+constexpr quint8 TAG_CHALLENGE = 0x74;
+constexpr quint8 TAG_RESPONSE = 0x75;
+constexpr quint8 TAG_TRUNCATED_RESPONSE = 0x76;
+constexpr quint8 TAG_HOTP = 0x77;
+constexpr quint8 TAG_PROPERTY = 0x78;
+constexpr quint8 TAG_VERSION = 0x79;
+constexpr quint8 TAG_COUNTER = 0x7A;
+constexpr quint8 TAG_TOUCH = 0x7C;
+constexpr quint8 TAG_SERIAL_NUMBER = 0x8F;
 
-QByteArray OathProtocol::createSelectCommand()
+constexpr char PROPERTY_TOUCH = 0x02;
+constexpr quint8 LISTED_PROPERTY_TOUCH = 0x01;
+
+constexpr qsizetype MAX_NAME_SIZE = 64;
+constexpr qsizetype MIN_SECRET_SIZE = 14;
+
+/// The upper four bits are the type, the lower four bits the algorithm
+char typeAndAlgorithm(OathType type, OathAlgorithm algorithm)
 {
-    QByteArray command;
-    command.append(static_cast<char>(CLA));           // CLA
-    command.append(static_cast<char>(INS_SELECT));    // INS
-    command.append(static_cast<char>(0x04));                       // P1 = Select by name
-    command.append(static_cast<char>(0x00));                       // P2
-    command.append(static_cast<char>(OATH_AID.length())); // Lc
-    command.append(OATH_AID);                         // Data = AID
-    command.append(static_cast<char>(0x00));                       // Le = expect response (Nitrokey 3 compatibility)
-
-    return command;
+    return static_cast<char>(static_cast<int>(type) << 4 | static_cast<int>(algorithm));
 }
 
-QByteArray OathProtocol::createCalculateCommand(const QString &name, const QByteArray &challenge) const
+QCryptographicHash::Algorithm hashAlgorithm(OathAlgorithm algorithm)
 {
-    QByteArray command;
-    command.append(static_cast<char>(CLA));           // CLA
-    command.append(static_cast<char>(INS_CALCULATE)); // INS
-    command.append(static_cast<char>(0x00));                       // P1
-    command.append(static_cast<char>(0x01));                       // P2 = Request response
-
-    // Data length: tag + length_byte + data for both NAME and CHALLENGE
-    QByteArray const nameBytes = name.toUtf8();
-    int const dataLen = static_cast<int>(1 + 1 + nameBytes.length() + 1 + 1 + challenge.length());
-    command.append(static_cast<char>(dataLen)); // Lc
-
-    // NAME tag + length + data
-    command.append(static_cast<char>(TAG_NAME));
-    command.append(static_cast<char>(nameBytes.length()));
-    command.append(nameBytes);
-
-    // CHALLENGE tag + length + data
-    command.append(static_cast<char>(TAG_CHALLENGE));
-    command.append(static_cast<char>(challenge.length()));
-    command.append(challenge);
-
-    // No Le per YubiKey OATH spec
-
-    return command;
-}
-
-QByteArray OathProtocol::createCalculateAllCommand(const QByteArray &challenge)
-{
-    QByteArray command;
-    command.append(static_cast<char>(CLA));               // CLA
-    command.append(static_cast<char>(INS_CALCULATE_ALL)); // INS
-    command.append(static_cast<char>(0x00));                           // P1
-    command.append(static_cast<char>(0x01));                           // P2 = Truncate response
-
-    // Data = CHALLENGE tag + length + challenge
-    command.append(static_cast<char>(1 + 1 + challenge.length())); // Lc
-    command.append(static_cast<char>(TAG_CHALLENGE));
-    command.append(static_cast<char>(challenge.length()));
-    command.append(challenge);
-
-    // No Le per YubiKey OATH spec
-    // NOTE: Nitrokey 3C requires Le=0x00 for SELECT but NOT for CALCULATE_ALL
-    // Adding Le here causes 0x6d00 (INS not supported) error on Nitrokey
-
-    return command;
-}
-
-QByteArray OathProtocol::createValidateCommand(const QByteArray &response, const QByteArray &challenge)
-{
-    QByteArray command;
-    command.append(static_cast<char>(CLA));           // CLA
-    command.append(static_cast<char>(INS_VALIDATE));  // INS
-    command.append(static_cast<char>(0x00));                       // P1
-    command.append(static_cast<char>(0x00));                       // P2
-
-    // Data = RESPONSE tag + length + response + CHALLENGE tag + length + challenge
-    int const dataLen = static_cast<int>(1 + 1 + response.length() + 1 + 1 + challenge.length());
-    command.append(static_cast<char>(dataLen)); // Lc
-
-    // RESPONSE tag
-    command.append(static_cast<char>(TAG_RESPONSE));
-    command.append(static_cast<char>(response.length()));
-    command.append(response);
-
-    // CHALLENGE tag (for mutual authentication)
-    command.append(static_cast<char>(TAG_CHALLENGE));
-    command.append(static_cast<char>(challenge.length()));
-    command.append(challenge);
-
-    // No Le per YubiKey OATH spec
-
-    return command;
-}
-
-QByteArray OathProtocol::createSendRemainingCommand() const
-{
-    QByteArray command;
-    command.append(static_cast<char>(CLA));                  // CLA
-    command.append(static_cast<char>(INS_SEND_REMAINING));   // INS = SEND REMAINING (OATH-specific)
-    command.append(static_cast<char>(0x00));                              // P1
-    command.append(static_cast<char>(0x00));                              // P2
-    command.append(static_cast<char>(0x00));                              // Le = 0 (get up to 256 bytes)
-
-    return command;
-}
-
-QByteArray OathProtocol::storedName(const QString &name)
-{
-    return name.toUtf8().left(64);
-}
-
-QByteArray OathProtocol::createPutCommand(const OathCredentialData &data)
-{
-    QByteArray command;
-    command.append(static_cast<char>(CLA));      // CLA
-    command.append(static_cast<char>(INS_PUT));  // INS = PUT
-    command.append(static_cast<char>(0x00));                  // P1
-    command.append(static_cast<char>(0x00));                  // P2
-
-    // Build TLV data
-    QByteArray tlvData;
-
-    // TAG_NAME (0x71): credential name in UTF-8
-    const QByteArray nameBytes = storedName(data.name);
-    tlvData.append(static_cast<char>(TAG_NAME));
-    tlvData.append(static_cast<char>(nameBytes.length()));
-    tlvData.append(nameBytes);
-
-    // TAG_KEY (0x73): [algo_byte][digits][key_bytes]
-    // Decode Base32 secret
-    QByteArray keyBytes = decodeBase32(data.secret);
-    if (keyBytes.isEmpty()) {
-        qCWarning(YubiKeyOathDeviceLog) << "The secret is not valid Base32";
-        return {}; // Return empty on error
+    switch (algorithm) {
+    case OathAlgorithm::SHA1:
+        return QCryptographicHash::Sha1;
+    case OathAlgorithm::SHA256:
+        return QCryptographicHash::Sha256;
+    case OathAlgorithm::SHA512:
+        return QCryptographicHash::Sha512;
     }
-
-    // Pad to minimum 14 bytes
-    while (keyBytes.length() < 14) {
-        keyBytes.append(static_cast<char>(0x00));
-    }
-
-    // Build KEY tag data
-    QByteArray keyTagData;
-
-    // algo_byte = (type << 4) | algorithm
-    quint8 const typeBits = static_cast<quint8>(data.type) & 0x0F;
-    quint8 const algoBits = static_cast<quint8>(data.algorithm) & 0x0F;
-    quint8 const algoByte = (typeBits << 4) | algoBits;
-    keyTagData.append(static_cast<char>(algoByte));
-
-    // digits
-    keyTagData.append(static_cast<char>(data.digits));
-
-    // key bytes
-    keyTagData.append(keyBytes);
-
-    // Append KEY tag
-    tlvData.append(static_cast<char>(TAG_KEY));
-    tlvData.append(static_cast<char>(keyTagData.length()));
-    tlvData.append(keyTagData);
-
-    // TAG_PROPERTY (0x78): 0x02 if requireTouch
-    // Note: TAG_PROPERTY uses Tag-Value format (not Tag-Length-Value)
-    if (data.requireTouch) {
-        tlvData.append(static_cast<char>(TAG_PROPERTY));
-        tlvData.append(static_cast<char>(0x02));  // Value = 0x02 (require touch) - NO length byte!
-    }
-
-    // TAG_IMF (0x7a): 4-byte counter (HOTP only)
-    if (data.type == OathType::HOTP) {
-        tlvData.append(static_cast<char>(TAG_IMF));
-        tlvData.append(static_cast<char>(0x04));  // Length = 4
-        // Big-endian counter
-        tlvData.append(static_cast<char>((data.counter >> 24) & 0xFF));
-        tlvData.append(static_cast<char>((data.counter >> 16) & 0xFF));
-        tlvData.append(static_cast<char>((data.counter >> 8) & 0xFF));
-        tlvData.append(static_cast<char>(data.counter & 0xFF));
-    }
-
-    // Append Lc (data length)
-    command.append(static_cast<char>(tlvData.length()));
-
-    // Append data
-    command.append(tlvData);
-
-    // No Le per YubiKey OATH spec
-
-    return command;
+    Q_UNREACHABLE_RETURN(QCryptographicHash::Sha1);
 }
 
-QByteArray OathProtocol::createDeleteCommand(const QString &name)
+/// Makes a secret as long as a key wants it. The codes stay the same, because HMAC does this, too (RFC 2104).
+QByteArray fitSecret(const QByteArray &secret, OathAlgorithm algorithm)
 {
-    // Format: CLA INS P1 P2 Lc Data
-    // CLA=0x00, INS=0x02 (DELETE), P1=0x00, P2=0x00
-    // Data: TAG_NAME (0x71) + length + name (UTF-8)
-
-    QByteArray command;
-    command.reserve(256);
-
-    // APDU header
-    command.append(static_cast<char>(CLA));         // CLA = 0x00
-    command.append(static_cast<char>(INS_DELETE));  // INS = 0x02
-    command.append(static_cast<char>(0x00));                     // P1 = 0x00
-    command.append(static_cast<char>(0x00));                     // P2 = 0x00
-
-    // Build TLV data
-    QByteArray tlvData;
-    QByteArray const nameBytes = name.toUtf8();
-
-    // TAG_NAME (0x71) + length + name
-    tlvData.append(static_cast<char>(TAG_NAME));
-    tlvData.append(static_cast<char>(nameBytes.length()));
-    tlvData.append(nameBytes);
-
-    // Append Lc (data length)
-    command.append(static_cast<char>(tlvData.length()));
-
-    // Append data
-    command.append(tlvData);
-
-    // No Le per YubiKey OATH spec
-
-    return command;
+    const qsizetype blockSize = algorithm == OathAlgorithm::SHA512 ? 128 : 64;
+    return secret.size() > blockSize ? QCryptographicHash::hash(secret, hashAlgorithm(algorithm))
+                                     : secret.leftJustified(MIN_SECRET_SIZE, '\0');
 }
 
-QByteArray OathProtocol::createSetCodeCommand(const QByteArray &key,
-                                               const QByteArray &challenge,
-                                               const QByteArray &response)
+/// Takes a name apart as yubikit does: "[issuer:]account", and for TOTP also "period/" in front of it
+OathCredential toCredential(const QByteArray &name, OathType type)
 {
-    // Format: CLA INS P1 P2 Lc Data
-    // CLA=0x00, INS=0x03 (SET_CODE), P1=0x00, P2=0x00
-    // Data: TAG_KEY (0x73) + TAG_CHALLENGE (0x74) + TAG_RESPONSE (0x75)
+    OathCredential credential;
+    credential.originalName = QString::fromUtf8(name);
+    credential.type = type;
+    credential.isTotp = type == OathType::TOTP;
+    credential.period = credential.isTotp ? DEFAULT_PERIOD : 0;
+    credential.account = credential.originalName;
 
-    QByteArray command;
-    command.reserve(256);
-
-    // APDU header
-    command.append(static_cast<char>(CLA));          // CLA = 0x00
-    command.append(static_cast<char>(INS_SET_CODE)); // INS = 0x03
-    command.append(static_cast<char>(0x00));                      // P1 = 0x00
-    command.append(static_cast<char>(0x00));                      // P2 = 0x00
-
-    // Build TLV data
-    QByteArray tlvData;
-
-    // TAG_KEY (0x73): algorithm (0x01=HMAC-SHA1) + key (16 bytes)
-    tlvData.append(static_cast<char>(TAG_KEY));
-    tlvData.append(static_cast<char>(1 + key.length())); // Length: 1 (algo) + 16 (key)
-    tlvData.append(static_cast<char>(0x01)); // Algorithm: HMAC-SHA1
-    tlvData.append(key);
-
-    // TAG_CHALLENGE (0x74): 8-byte challenge for mutual authentication
-    tlvData.append(static_cast<char>(TAG_CHALLENGE));
-    tlvData.append(static_cast<char>(challenge.length()));
-    tlvData.append(challenge);
-
-    // TAG_RESPONSE (0x75): HMAC response to device's challenge
-    tlvData.append(static_cast<char>(TAG_RESPONSE));
-    tlvData.append(static_cast<char>(response.length()));
-    tlvData.append(response);
-
-    // Append Lc (data length)
-    command.append(static_cast<char>(tlvData.length()));
-
-    // Append data
-    command.append(tlvData);
-
-    // No Le per YubiKey OATH spec
-
-    return command;
-}
-
-QByteArray OathProtocol::createRemoveCodeCommand()
-{
-    // Format: CLA INS P1 P2 Lc Data
-    // CLA=0x00, INS=0x03 (SET_CODE), P1=0x00, P2=0x00, Lc=0x02
-    // Data: TAG_KEY (0x73) + Length (0x00)
-    // Sending TAG_KEY with length 0 removes authentication requirement
-    // Based on official Yubico implementation: yubikey-manager/yubikit/oath.py
-
-    QByteArray command;
-    command.reserve(7);
-
-    // APDU header
-    command.append(static_cast<char>(CLA));          // CLA = 0x00
-    command.append(static_cast<char>(INS_SET_CODE)); // INS = 0x03
-    command.append(static_cast<char>(0x00));                      // P1 = 0x00
-    command.append(static_cast<char>(0x00));                      // P2 = 0x00
-    command.append(static_cast<char>(0x02));                      // Lc = 0x02 (tag + length)
-
-    // Data: TLV with TAG_KEY and length 0
-    command.append(static_cast<char>(TAG_KEY));      // TAG = 0x73
-    command.append(static_cast<char>(0x00));                      // Length = 0x00 (remove password)
-
-    // No Le per YubiKey OATH spec
-
-    return command;
-}
-
-// =============================================================================
-// Response Parsing
-// =============================================================================
-
-bool OathProtocol::parseSelectResponse(const QByteArray &response,
-                                       QString &outDeviceId,
-                                       QByteArray &outChallenge,
-                                       Version &outFirmwareVersion,
-                                       bool &outRequiresPassword,
-                                       quint32 &outSerialNumber) const
-{
-    if (response.length() < 2) {
-        return false;
-    }
-
-    // Check status word
-    quint16 const sw = getStatusWord(response);
-    if (!isSuccess(sw)) {
-        return false;
-    }
-
-    // Parse TLV data (excluding status word)
-    QByteArray data = response.left(response.length() - 2);
-
-    // Look for TAG_NAME_SALT (0x71), TAG_CHALLENGE (0x74), TAG_VERSION (0x79), and TAG_SERIAL_NUMBER (0x8F)
-    QByteArray nameSalt;
-    QByteArray serialNumber;
-    bool hasChallengeTag = false;
-
-    // Initialize output parameters
-    outRequiresPassword = false;
-    outSerialNumber = 0;
-
-    int pos = 0;
-    while (pos < data.length() - 1) {
-        if (pos + 2 > data.length()) { break;
-}
-
-        quint8 const tag = data[pos];
-        quint8 const len = data[pos + 1];
-
-        if (pos + 2 + len > data.length()) { break;
-}
-
-        if (tag == TAG_NAME_SALT) {
-            // Extract name/salt for device ID (fallback if no serial)
-            nameSalt = data.mid(pos + 2, len);
-        } else if (tag == TAG_CHALLENGE) {
-            // Extract challenge - presence indicates password is required
-            outChallenge = data.mid(pos + 2, len);
-            hasChallengeTag = true;
-        } else if (tag == TAG_VERSION) {
-            // Extract firmware version (3 bytes: major, minor, patch)
-            if (len == 3) {
-                int const major = static_cast<quint8>(data[pos + 2]);
-                int const minor = static_cast<quint8>(data[pos + 3]);
-                int const patch = static_cast<quint8>(data[pos + 4]);
-                outFirmwareVersion = Version(major, minor, patch);
-            }
-        } else if (tag == TAG_SERIAL_NUMBER && len == 4) {
-            // Extract serial number (4 bytes, big-endian) - Nitrokey 3
-            serialNumber = data.mid(pos + 2, len);
-            outSerialNumber = (static_cast<quint8>(serialNumber[0]) << 24) |
-                             (static_cast<quint8>(serialNumber[1]) << 16) |
-                             (static_cast<quint8>(serialNumber[2]) << 8) |
-                             (static_cast<quint8>(serialNumber[3]));
+    static const QRegularExpression periodPrefix(QStringLiteral("^(\\d+)/(?=.)"));
+    if (const QRegularExpressionMatch match = periodPrefix.match(credential.account); credential.isTotp && match.hasMatch()) {
+        if (const int period = match.capturedView(1).toInt(); period > 0) {
+            credential.period = period;
         }
-        // Ignore TAG_ALGORITHM (0x7B) - YubiKey-specific, not needed
-
-        pos += 2 + len;
+        credential.account.remove(0, match.capturedLength());
     }
-
-    // Device ID priority: serial number > name/salt
-    if (!serialNumber.isEmpty()) {
-        // Nitrokey: 4 bytes = 8 hex chars, pad to 16 for database compatibility
-        // YubiKey: doesn't send TAG_SERIAL_NUMBER, uses TAG_NAME instead
-        const QString serialHex = QString::fromLatin1(serialNumber.toHex());
-        outDeviceId = serialHex.rightJustified(16, QLatin1Char('0'));  // "218a715f" → "00000000218a715f"
-    } else if (!nameSalt.isEmpty()) {
-        outDeviceId = QString::fromLatin1(nameSalt.toHex());
+    const qsizetype colon = credential.account.indexOf(QLatin1Char(':'));
+    if (colon > 0 && colon < credential.account.size() - 1) {
+        credential.issuer = credential.account.first(colon);
+        credential.account.remove(0, colon + 1);
     }
-
-    // Password requirement detection: TAG_CHALLENGE presence
-    outRequiresPassword = hasChallengeTag;
-
-    return !outDeviceId.isEmpty();
+    return credential;
 }
 
-QList<QByteArray> OathProtocol::listEntries(const QByteArray &response)
+/// @return The entries, each of which starts with a byte for type and algorithm
+std::optional<QList<QByteArray>> parseList(const QByteArray &data)
 {
+    const std::optional<QList<Tlv>> fields = parseTlvs(data);
+    if (!fields) {
+        return std::nullopt;
+    }
     QList<QByteArray> entries;
-    if (!isSuccess(getStatusWord(response))) {
-        return entries;
-    }
-    const QByteArray data = response.chopped(2);
-    for (qsizetype i = 0; i + 2 <= data.size();) {
-        const auto tag = static_cast<quint8>(data.at(i));
-        const auto length = static_cast<quint8>(data.at(i + 1));
-        i += 2;
-        if (i + length > data.size()) {
-            break;
+    for (const Tlv &field : *fields) {
+        if (field.tag != TAG_LIST_ENTRY || field.value.isEmpty()) {
+            return std::nullopt;
         }
-        if (tag == TAG_NAME_LIST) {
-            entries.append(data.sliced(i, length));
-        }
-        i += length;
+        entries.append(field.value);
     }
     return entries;
 }
 
-QList<OathCredential> OathProtocol::parseCredentialList(const QByteArray &response)
-{
-    QList<OathCredential> credentials;
-    for (const QByteArray &entry : listEntries(response)) {
-        if (const std::optional<OathCredential> credential = parseListEntry(entry)) {
-            credentials.append(*credential);
-        }
-    }
-    return credentials;
-}
+} // namespace
 
-std::optional<OathCredential> OathProtocol::parseListEntry(const QByteArray &entry)
-{
-    if (entry.size() < 2) {
-        return std::nullopt;
-    }
-    const quint8 typeAndAlgorithm = entry.front();
-    const auto type = static_cast<OathType>(typeAndAlgorithm >> 4);
-    if (type != OathType::HOTP && type != OathType::TOTP) {
-        return std::nullopt;
-    }
-
-    OathCredential credential;
-    credential.originalName = QString::fromUtf8(entry.sliced(1));
-    credential.type = type;
-    credential.isTotp = type == OathType::TOTP;
-    credential.algorithm = static_cast<OathAlgorithm>(typeAndAlgorithm & 0x0F);
-    parseCredentialId(credential.originalName, credential.isTotp, credential.period, credential.issuer, credential.account);
-    return credential;
-}
-
-// parseCode() moved to brand-specific classes (YKOathProtocol, NitrokeySecretsOathProtocol)
-// - YubiKey: Uses 0x6985 for touch required
-// - Nitrokey: Uses 0x6982 for touch required
-
-// parseCalculateAllResponse() moved to brand-specific classes (YKOathProtocol, NitrokeySecretsOathProtocol)
-// - YubiKey: NAME (0x71) + RESPONSE (0x76) or TOUCH (0x7c) or HOTP (0x77) format
-// - Nitrokey: May use LIST v1 format, or return empty if CALCULATE_ALL unsupported (0x6D00)
-
-bool OathProtocol::parseSetCodeResponse(const QByteArray &response,
-                                        QByteArray &outVerificationResponse)
-{
-    if (response.length() < 2) {
-        return false;
-    }
-
-    // Check status word
-    quint16 const sw = getStatusWord(response);
-
-    // Extract response data (excluding status word)
-    QByteArray const data = response.left(response.length() - 2);
-
-    // Try to extract verification response (TAG_RESPONSE 0x75)
-    outVerificationResponse = findTlvTag(data, TAG_RESPONSE);
-
-    // Check for success
-    // All other status codes indicate failure:
-    // - 0x6984: Response verification failed (wrong old password)
-    // - 0x6982 (SW_SECURITY_STATUS_NOT_SATISFIED): Authentication required
-    // - 0x6a80 (SW_WRONG_DATA): Incorrect syntax
-    // - Other: Unspecified error
-    return sw == SW_SUCCESS;
-}
-
-// =============================================================================
-// Helper Functions
-// =============================================================================
-
-QByteArray OathProtocol::findTlvTag(const QByteArray &data, quint8 tag)
-{
-    int pos = 0;
-    while (pos < data.length() - 1) {
-        if (pos + 2 > data.length()) { break;
-}
-
-        quint8 const currentTag = data[pos];
-        quint8 const len = data[pos + 1];
-
-        if (pos + 2 + len > data.length()) { break;
-}
-
-        if (currentTag == tag) {
-            return data.mid(pos + 2, len);
-        }
-
-        pos += 2 + len;
-    }
-
-    return {};
-}
-
-OathProtocol::TimeStep OathProtocol::currentTimeStep(int period)
+TimeStep currentTimeStep(int period)
 {
     const qint64 step = QDateTime::currentSecsSinceEpoch() / period;
     QByteArray challenge(sizeof(step), Qt::Uninitialized);
@@ -527,279 +118,289 @@ OathProtocol::TimeStep OathProtocol::currentTimeStep(int period)
     return {.challenge = challenge, .validUntil = (step + 1) * period};
 }
 
-quint16 OathProtocol::getStatusWord(const QByteArray &response)
+QByteArray storedName(const QString &name)
 {
-    if (response.length() < 2) {
-        return 0;
+    QByteArray bytes = name.toUtf8();
+    if (bytes.size() > MAX_NAME_SIZE) {
+        // All bytes of a letter but the first one start with the bits 10
+        qsizetype size = MAX_NAME_SIZE;
+        while (size > 0 && (static_cast<quint8>(bytes.at(size)) & 0xC0) == 0x80) {
+            --size;
+        }
+        bytes.truncate(size);
     }
-
-    auto const sw1 = static_cast<quint8>(response[response.length() - 2]);
-    auto const sw2 = static_cast<quint8>(response[response.length() - 1]);
-
-    return (sw1 << 8) | sw2;
+    return bytes;
 }
 
-bool OathProtocol::isSuccess(quint16 sw)
+QByteArray decodeBase32(const QString &base32)
 {
-    return sw == SW_SUCCESS;
-}
-
-QString OathProtocol::formatCode(const QByteArray &rawCode, int digits)
-{
-    // The first byte is the number of digits, the other four are the value
-    if (rawCode.size() < 5) {
-        return {};
-    }
-    const quint32 value = qFromBigEndian<quint32>(QByteArrayView(rawCode).sliced(1).data()) & 0x7FFFFFFF;  // RFC 4226 leaves out the highest bit
-    return QString::number(value).rightJustified(digits, QLatin1Char('0')).right(digits);
-}
-
-QByteArray OathProtocol::decodeBase32(const QString &base32)
-{
-    // Remove padding and convert to uppercase
-    QString const cleaned = base32.toUpper().remove(QLatin1Char('='));
-
-    // Base32 alphabet: A-Z (0-25), 2-7 (26-31)
-    static constexpr QLatin1String alphabet("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567");
-
-    QByteArray result;
-    quint64 buffer = 0;
-    int bitsInBuffer = 0;
-
-    for (const QChar &ch : cleaned) {
-        // Find character position in alphabet
-        int const value = static_cast<int>(QString(alphabet).indexOf(ch));
+    static constexpr QLatin1StringView alphabet("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567");
+    QByteArray bytes;
+    quint32 buffer = 0;
+    int bits = 0;
+    for (const QChar character : base32.toUpper().remove(QLatin1Char('='))) {
+        const qsizetype value = alphabet.indexOf(character);
         if (value < 0) {
             return {};  // Not to be logged: it is a part of the secret
         }
-
-        // Accumulate bits
-        buffer = (buffer << 5) | value;
-        bitsInBuffer += 5;
-
-        // Extract bytes when we have at least 8 bits
-        if (bitsInBuffer >= 8) {
-            bitsInBuffer -= 8;
-            result.append(static_cast<char>((buffer >> bitsInBuffer) & 0xFF));
+        buffer = buffer << 5 | static_cast<quint32>(value);
+        bits += 5;
+        if (bits >= 8) {
+            bits -= 8;
+            bytes += static_cast<char>(buffer >> bits & 0xFF);
         }
     }
-
-    return result;
+    return bytes;
 }
 
-void OathProtocol::parseCredentialId(const QString &credentialId,
-                                     bool isTotp,
-                                     int &outPeriod,
-                                     QString &outIssuer,
-                                     QString &outAccount)
+// Commands
+
+CommandApdu createSelectCommand()
 {
-    // Default values
-    outPeriod = isTotp ? DEFAULT_PERIOD : 0;
-    outIssuer.clear();
-    outAccount = credentialId;
+    CommandApdu command = CommandApdu::select(QByteArray::fromHex("a0000005272101"));
+    command.expectsData = true;  // otherwise a Nitrokey only tells how much there is to fetch
+    return command;
+}
 
-    if (credentialId.isEmpty()) {
-        return;
+CommandApdu createListCommand(bool withProperties)
+{
+    return {.instruction = 0xA1, .data = withProperties ? QByteArray(1, 0x01) : QByteArray(), .expectsData = true};
+}
+
+CommandApdu createCalculateCommand(const QString &name, const QByteArray &challenge)
+{
+    CommandApdu command{.instruction = 0xA2, .p2 = 0x01};  // only the bytes that the code is made from
+    appendTlv(command.data, TAG_NAME, name.toUtf8());
+    appendTlv(command.data, TAG_CHALLENGE, challenge);
+    return command;
+}
+
+CommandApdu createCalculateAllCommand(const QByteArray &challenge)
+{
+    CommandApdu command{.instruction = 0xA4, .p2 = 0x01};
+    appendTlv(command.data, TAG_CHALLENGE, challenge);
+    return command;
+}
+
+CommandApdu createValidateCommand(const QByteArray &response, const QByteArray &challenge)
+{
+    CommandApdu command{.instruction = 0xA3};
+    appendTlv(command.data, TAG_RESPONSE, response);
+    appendTlv(command.data, TAG_CHALLENGE, challenge);
+    return command;
+}
+
+std::optional<CommandApdu> createPutCommand(const OathCredentialData &data)
+{
+    const QByteArray secret = decodeBase32(data.secret);
+    if (secret.isEmpty()) {
+        return std::nullopt;
     }
+    QByteArray key(1, typeAndAlgorithm(data.type, data.algorithm));
+    key += static_cast<char>(data.digits);
+    key += fitSecret(secret, data.algorithm);
 
-    // Regex pattern: ^((\d+)/)?(([^:]+):)?(.+)$
-    // Groups: 1=period with slash, 2=period number, 3=issuer with colon, 4=issuer, 5=account
-    static const QRegularExpression CREDENTIAL_ID_PATTERN(
-        QStringLiteral(R"(^((\d+)/)?(([^:]+):)?(.+)$)")
-    );
-
-    QRegularExpressionMatch const match = CREDENTIAL_ID_PATTERN.match(credentialId);
-    if (!match.hasMatch()) {
-        // Pattern didn't match - use whole string as account
-        return;
+    CommandApdu command{.instruction = 0x01};
+    appendTlv(command.data, TAG_NAME, storedName(data.name));
+    appendTlv(command.data, TAG_KEY, key);
+    if (data.requireTouch) {
+        command.data += static_cast<char>(TAG_PROPERTY);  // the only field without a length
+        command.data += PROPERTY_TOUCH;
     }
+    if (data.type == OathType::HOTP) {
+        QByteArray counter(sizeof(data.counter), Qt::Uninitialized);
+        qToBigEndian(data.counter, counter.data());
+        appendTlv(command.data, TAG_COUNTER, counter);
+    }
+    return command;
+}
 
-    // Extract period (group 2) - only for TOTP
-    if (isTotp) {
-        QString const periodStr = match.captured(2);
-        if (!periodStr.isEmpty()) {
-            bool ok = false;
-            int const period = periodStr.toInt(&ok);
-            if (ok && period > 0) {
-                outPeriod = period;
-            }
+CommandApdu createDeleteCommand(const QString &name)
+{
+    CommandApdu command{.instruction = 0x02};
+    appendTlv(command.data, TAG_NAME, name.toUtf8());
+    return command;
+}
+
+CommandApdu createSetCodeCommand(const QByteArray &key, const QByteArray &challenge, const QByteArray &response)
+{
+    QByteArray typedKey(1, typeAndAlgorithm(OathType::TOTP, OathAlgorithm::SHA1));
+    typedKey += key;
+
+    CommandApdu command{.instruction = 0x03};
+    appendTlv(command.data, TAG_KEY, typedKey);
+    appendTlv(command.data, TAG_CHALLENGE, challenge);
+    appendTlv(command.data, TAG_RESPONSE, response);
+    return command;
+}
+
+CommandApdu createRemoveCodeCommand()
+{
+    CommandApdu command{.instruction = 0x03};
+    appendTlv(command.data, TAG_KEY, {});
+    return command;
+}
+
+// Answers
+
+std::optional<SelectResponse> parseSelectResponse(const QByteArray &data)
+{
+    const std::optional<QList<Tlv>> fields = parseTlvs(data);
+    if (!fields) {
+        return std::nullopt;
+    }
+    SelectResponse response;
+    response.salt = findTlv(*fields, TAG_NAME).value_or(QByteArray());
+    response.challenge = findTlv(*fields, TAG_CHALLENGE).value_or(QByteArray());
+    const QByteArray version = findTlv(*fields, TAG_VERSION).value_or(QByteArray());
+    if (version.size() == 3) {
+        response.version = Version(static_cast<quint8>(version.at(0)), static_cast<quint8>(version.at(1)),
+                                   static_cast<quint8>(version.at(2)));
+    }
+    // A Nitrokey with a PIN sends no salt, so the ID of all Nitrokeys comes from the serial number
+    const QByteArray serialNumber = findTlv(*fields, TAG_SERIAL_NUMBER).value_or(QByteArray());
+    if (std::cmp_equal(serialNumber.size(), sizeof(response.serialNumber))) {
+        response.serialNumber = qFromBigEndian<quint32>(serialNumber.constData());
+        response.deviceId = QString::fromLatin1(serialNumber.toHex()).rightJustified(16, QLatin1Char('0'));
+    } else {
+        response.deviceId = QString::fromLatin1(response.salt.toHex());
+    }
+    return response.deviceId.isEmpty() ? std::nullopt : std::optional(response);
+}
+
+std::optional<QList<OathCredential>> parseListResponse(const QByteArray &data, bool withProperties)
+{
+    const std::optional<QList<QByteArray>> entries = parseList(data);
+    if (!entries) {
+        return std::nullopt;
+    }
+    QList<OathCredential> credentials;
+    for (const QByteArray &entry : *entries) {
+        const auto type = static_cast<OathType>(static_cast<quint8>(entry.front()) >> 4);
+        if (type != OathType::HOTP && type != OathType::TOTP) {
+            continue;
         }
+        QByteArray name = entry.sliced(1);
+        quint8 properties = 0;
+        if (withProperties && !name.isEmpty()) {
+            properties = static_cast<quint8>(name.back());
+            name.chop(1);
+        }
+        OathCredential credential = toCredential(name, type);
+        credential.algorithm = static_cast<OathAlgorithm>(entry.front() & 0x0F);
+        credential.requiresTouch = (properties & LISTED_PROPERTY_TOUCH) != 0;
+        credentials.append(credential);
     }
+    return credentials;
+}
 
-    // Extract issuer (group 4)
-    outIssuer = match.captured(4);
-
-    // Extract account (group 5)
-    outAccount = match.captured(5);
-    if (outAccount.isEmpty()) {
-        // Fallback: use original credential ID as account
-        outAccount = credentialId;
+std::optional<QStringList> parseListedNames(const QByteArray &data)
+{
+    const std::optional<QList<QByteArray>> entries = parseList(data);
+    if (!entries) {
+        return std::nullopt;
     }
-}
-
-// =============================================================================
-// OTP Application Support (for serial number retrieval on YubiKey NEO)
-// =============================================================================
-
-// OTP Application Identifier
-// A0 00 00 05 27 20 01 01
-const QByteArray OathProtocol::OTP_AID = QByteArray::fromHex("a000000527200101");
-
-QByteArray OathProtocol::createSelectOtpCommand()
-{
-    QByteArray command;
-    command.append(static_cast<char>(CLA));                // CLA = 0x00
-    command.append(static_cast<char>(0xA4));                            // INS = SELECT
-    command.append(static_cast<char>(0x04));                            // P1 = Select by name
-    command.append(static_cast<char>(0x00));                            // P2 = 0x00
-    command.append(static_cast<char>(OTP_AID.length()));   // Lc = 8
-    command.append(OTP_AID);                               // Data = AID
-
-    return command;
-}
-
-QByteArray OathProtocol::createOtpGetSerialCommand()
-{
-    QByteArray command;
-    command.append(static_cast<char>(CLA));                // CLA = 0x00
-    command.append(static_cast<char>(INS_OTP_CONFIG));     // INS = 0x01
-    command.append(static_cast<char>(CMD_DEVICE_SERIAL));  // P1 = 0x10
-    command.append(static_cast<char>(0x00));                            // P2 = 0x00
-    command.append(static_cast<char>(0x00));                            // Lc = 0 (no data)
-
-    return command;
-}
-
-bool OathProtocol::parseOtpSerialResponse(const QByteArray &response,
-                                          quint32 &outSerial)
-{
-    // Response format: 4 bytes serial (big-endian) + status word (90 00)
-    // Example: 00 35 7A 5C 90 00 → serial = 3504732
-    if (response.length() < 6) {
-        qCWarning(YubiKeyOathDeviceLog) << "OTP serial response too short:" << response.length();
-        return false;
+    QStringList names;
+    for (const QByteArray &entry : *entries) {
+        names.append(QString::fromUtf8(entry.sliced(1)));
     }
-
-    // Check status word
-    const quint16 sw = getStatusWord(response);
-    if (!isSuccess(sw)) {
-        qCWarning(YubiKeyOathDeviceLog) << "OTP GET_SERIAL failed, status word:"
-                                        << Qt::hex << Qt::showbase << sw;
-        return false;
-    }
-
-    // Parse serial number (4 bytes, big-endian)
-    const QByteArray serialBytes = response.left(4);
-    outSerial = (static_cast<quint8>(serialBytes[0]) << 24) |
-                (static_cast<quint8>(serialBytes[1]) << 16) |
-                (static_cast<quint8>(serialBytes[2]) << 8) |
-                (static_cast<quint8>(serialBytes[3]));
-
-    qCDebug(YubiKeyOathDeviceLog) << "OTP serial parsed successfully:" << SecureLogging::maskSerial(outSerial);
-    return true;
+    return names;
 }
 
-// =============================================================================
-// PIV Application Support (for serial number retrieval)
-// =============================================================================
-
-// PIV Application Identifier
-// A0 00 00 03 08 00 00 10 00
-const QByteArray OathProtocol::PIV_AID = QByteArray::fromHex("a00000030800001000");
-
-QByteArray OathProtocol::createSelectPivCommand()
+std::optional<QString> parseCalculateResponse(const QByteArray &data)
 {
-    QByteArray command;
-    command.append(static_cast<char>(CLA));                // CLA
-    command.append(static_cast<char>(0xA4));                            // INS = SELECT
-    command.append(static_cast<char>(0x04));                            // P1 = Select by name
-    command.append(static_cast<char>(0x00));                            // P2
-    command.append(static_cast<char>(PIV_AID.length()));   // Lc
-    command.append(PIV_AID);                               // Data = AID
-
-    return command;
+    const std::optional<QList<Tlv>> fields = parseTlvs(data);
+    const std::optional<QByteArray> value = fields ? findTlv(*fields, TAG_TRUNCATED_RESPONSE) : std::nullopt;
+    const QString code = formatCode(value.value_or(QByteArray()));
+    return code.isEmpty() ? std::nullopt : std::optional(code);
 }
 
-QByteArray OathProtocol::createGetSerialCommand()
+std::optional<QList<OathCredential>> parseCalculateAllResponse(const QByteArray &data, qint64 validUntil)
 {
-    QByteArray command;
-    command.append(static_cast<char>(CLA));               // CLA = 0x00
-    command.append(static_cast<char>(INS_GET_SERIAL));    // INS = 0xF8
-    command.append(static_cast<char>(0x00));                           // P1 = 0x00
-    command.append(static_cast<char>(0x00));                           // P2 = 0x00
-    // No Lc, no data, no Le
-
-    return command;
+    // Every name is followed by a field whose tag says what kind of credential it is
+    const std::optional<QList<Tlv>> fields = parseTlvs(data);
+    if (!fields || fields->size() % 2 != 0) {
+        return std::nullopt;
+    }
+    QList<OathCredential> credentials;
+    for (qsizetype i = 0; i < fields->size(); i += 2) {
+        const Tlv &name = fields->at(i);
+        const Tlv &answer = fields->at(i + 1);
+        if (name.tag != TAG_NAME || answer.value.isEmpty()) {
+            return std::nullopt;
+        }
+        OathCredential credential = toCredential(name.value, answer.tag == TAG_HOTP ? OathType::HOTP : OathType::TOTP);
+        credential.digits = static_cast<quint8>(answer.value.front());
+        credential.requiresTouch = answer.tag == TAG_TOUCH;
+        // The key knows no periods and has calculated all codes for the same moment
+        if (answer.tag == TAG_TRUNCATED_RESPONSE && credential.period == DEFAULT_PERIOD) {
+            credential.code = formatCode(answer.value);
+            credential.validUntil = validUntil;
+        }
+        credentials.append(credential);
+    }
+    return credentials;
 }
 
-bool OathProtocol::parseSerialResponse(const QByteArray &response,
-                                       quint32 &outSerial)
+std::optional<QByteArray> parseValidateResponse(const QByteArray &data)
 {
-    // Response format: 4 bytes serial (big-endian) + status word (90 00)
-    // Example: 00 AE 17 CB 90 00
-    if (response.length() < 6) {
-        qCWarning(YubiKeyOathDeviceLog) << "Serial response too short:" << response.length();
-        return false;
-    }
-
-    // Check status word
-    const quint16 sw = getStatusWord(response);
-    if (!isSuccess(sw)) {
-        qCWarning(YubiKeyOathDeviceLog) << "GET SERIAL failed, status word:"
-                                        << Qt::hex << Qt::showbase << sw;
-        return false;
-    }
-
-    // Parse 4-byte big-endian serial number
-    outSerial = (static_cast<quint8>(response[0]) << 24) |
-                (static_cast<quint8>(response[1]) << 16) |
-                (static_cast<quint8>(response[2]) << 8) |
-                (static_cast<quint8>(response[3]));
-
-    qCInfo(YubiKeyOathDeviceLog) << "PIV serial number retrieved:" << SecureLogging::maskSerial(outSerial);
-
-    return true;
+    const std::optional<QList<Tlv>> fields = parseTlvs(data);
+    return fields ? findTlv(*fields, TAG_RESPONSE) : std::nullopt;
 }
 
-// ==================== PC/SC Reader Name Parsing ====================
+QString formatCode(const QByteArray &value)
+{
+    if (value.size() < 5) {
+        return {};
+    }
+    const int digits = static_cast<quint8>(value.front());
+    const quint32 number = qFromBigEndian<quint32>(value.sliced(1).constData()) & 0x7FFFFFFF;  // RFC 4226 leaves out the highest bit
+    return QString::number(number).rightJustified(digits, QLatin1Char('0')).right(digits);
+}
 
-OathProtocol::ReaderNameInfo OathProtocol::parseReaderNameInfo(const QString &readerName)
+// Serial number of a YubiKey
+
+CommandApdu createSelectOtpCommand()
+{
+    return CommandApdu::select(QByteArray::fromHex("a000000527200101"));
+}
+
+CommandApdu createOtpGetSerialCommand()
+{
+    return {.instruction = 0x01, .p1 = 0x10};
+}
+
+CommandApdu createSelectPivCommand()
+{
+    return CommandApdu::select(QByteArray::fromHex("a00000030800001000"));
+}
+
+CommandApdu createPivGetSerialCommand()
+{
+    return {.instruction = 0xF8};
+}
+
+std::optional<quint32> parseSerialResponse(const QByteArray &data)
+{
+    return std::cmp_equal(data.size(), sizeof(quint32)) ? std::optional(qFromBigEndian<quint32>(data.constData())) : std::nullopt;
+}
+
+ReaderNameInfo parseReaderNameInfo(const QString &readerName)
 {
     ReaderNameInfo info;
-
-    if (readerName.isEmpty()) {
-        return info;
-    }
-
-    // Detect "NEO" substring (case-insensitive)
     if (readerName.contains(QStringLiteral("NEO"), Qt::CaseInsensitive)) {
         info.isNEO = true;
-        info.formFactor = 0x01;  // USB_A_KEYCHAIN - all NEO devices are USB-A keychain
+        info.formFactor = 0x01;
         info.valid = true;
-
-        qCDebug(YubiKeyOathDeviceLog) << "YubiKey NEO detected from reader name:" << readerName;
     }
-
-    // Extract serial number from format: "(XXXXXXXXXX)" or "(00XXXXXXXX)"
-    // Example: "Yubico YubiKey NEO OTP+U2F+CCID (0003507404) 00 00"
-    const QRegularExpression serialRegex(QStringLiteral(R"(\((\d{10})\))"));
-    const QRegularExpressionMatch match = serialRegex.match(readerName);
-
-    if (match.hasMatch()) {
-        const QString serialStr = match.captured(1);
-        bool ok = false;
-        const quint32 serial = serialStr.toUInt(&ok);
-
-        if (ok && serial > 0) {
-            info.serialNumber = serial;
-            info.valid = true;
-
-            qCDebug(YubiKeyOathDeviceLog) << "Serial number extracted from reader name:" << serial;
-        }
+    static const QRegularExpression serialNumber(QStringLiteral("\\((\\d{10})\\)"));
+    if (const QRegularExpressionMatch match = serialNumber.match(readerName); match.hasMatch()) {
+        info.serialNumber = match.capturedView(1).toUInt();
+        info.valid = info.valid || info.serialNumber != 0;
     }
-
     return info;
 }
 
+} // namespace OathProtocol
 } // namespace Daemon
 } // namespace YubiKeyOath

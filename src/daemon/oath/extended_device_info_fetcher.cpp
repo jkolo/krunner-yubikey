@@ -7,19 +7,16 @@
 #include "yk_oath_session.h"  // For ExtendedDeviceInfo definition
 #include "../logging_categories.h"
 #include "../utils/secure_logging.h"
-#include "yk_oath_protocol.h"
 
 namespace YubiKeyOath {
 namespace Daemon {
 
 ExtendedDeviceInfoFetcher::ExtendedDeviceInfoFetcher(
     ApduSender sendApdu,
-    SelectResponseParser parseSelectResponse,
     QString deviceId,
     quint32 selectSerialNumber,
     const Version &firmwareVersion)
     : m_sendApdu(std::move(sendApdu))
-    , m_parseSelectResponse(std::move(parseSelectResponse))
     , m_deviceId(std::move(deviceId))
     , m_selectSerialNumber(selectSerialNumber)
     , m_firmwareVersion(firmwareVersion)
@@ -89,28 +86,10 @@ bool ExtendedDeviceInfoFetcher::tryManagementApi(ExtendedDeviceInfo &info)
 {
     qCDebug(YubiKeyOathDeviceLog) << "Attempting Management GET DEVICE INFO";
 
-    // Select Management application
-    const QByteArray selectMgmtCmd = ManagementProtocol::createSelectCommand();
-    const QByteArray selectMgmtResp = m_sendApdu(selectMgmtCmd);
-
-    if (selectMgmtResp.isEmpty() ||
-        !ManagementProtocol::isSuccess(ManagementProtocol::getStatusWord(selectMgmtResp))) {
-        qCDebug(YubiKeyOathDeviceLog) << "Management application not available";
-        return false;
-    }
-
-    // Get device info
-    const QByteArray getInfoCmd = ManagementProtocol::createGetDeviceInfoCommand();
-    const QByteArray getInfoResp = m_sendApdu(getInfoCmd);
-
-    if (getInfoResp.isEmpty()) {
-        qCDebug(YubiKeyOathDeviceLog) << "Empty response from Management GET DEVICE INFO";
-        return false;
-    }
-
+    const auto answer = ask(ManagementProtocol::createSelectCommand(), ManagementProtocol::createGetDeviceInfoCommand());
     ManagementDeviceInfo mgmtInfo;
-    if (!ManagementProtocol::parseDeviceInfoResponse(getInfoResp, mgmtInfo)) {
-        qCDebug(YubiKeyOathDeviceLog) << "Failed to parse Management GET DEVICE INFO response";
+    if (!answer || !ManagementProtocol::parseDeviceInfoResponse(*answer, mgmtInfo)) {
+        qCDebug(YubiKeyOathDeviceLog) << "Management application not available";
         return false;
     }
 
@@ -147,38 +126,15 @@ bool ExtendedDeviceInfoFetcher::tryOtpApi(const QString &readerName, ExtendedDev
 {
     qCDebug(YubiKeyOathDeviceLog) << "Attempting OTP GET_SERIAL";
 
-    // Select OTP application
-    const QByteArray selectOtpCmd = OathProtocol::createSelectOtpCommand();
-    const QByteArray selectOtpResp = m_sendApdu(selectOtpCmd);
-
-    if (selectOtpResp.isEmpty() ||
-        !OathProtocol::isSuccess(OathProtocol::getStatusWord(selectOtpResp))) {
-        qCDebug(YubiKeyOathDeviceLog) << "OTP application not available";
-        return false;
-    }
-
-    // Get serial number
-    const QByteArray getSerialCmd = OathProtocol::createOtpGetSerialCommand();
-    const QByteArray getSerialResp = m_sendApdu(getSerialCmd);
-
-    if (getSerialResp.isEmpty()) {
-        qCDebug(YubiKeyOathDeviceLog) << "Empty response from OTP GET_SERIAL";
-        // Re-select OATH before returning (best-effort, ignore failures)
+    const auto answer = ask(OathProtocol::createSelectOtpCommand(), OathProtocol::createOtpGetSerialCommand());
+    const std::optional<quint32> serial = answer ? OathProtocol::parseSerialResponse(*answer) : std::nullopt;
+    if (!serial) {
+        qCDebug(YubiKeyOathDeviceLog) << "No serial number from the OTP application";
         (void)reselectOath();
         return false;
     }
-
-    quint32 serial = 0;
-    if (!OathProtocol::parseOtpSerialResponse(getSerialResp, serial)) {
-        qCDebug(YubiKeyOathDeviceLog) << "Failed to parse OTP GET_SERIAL response";
-        (void)reselectOath();
-        return false;
-    }
-
-    // Success! Got serial number
-    // Only override if OTP returned non-zero value
-    if (serial != 0) {
-        info.serialNumber = serial;
+    if (*serial != 0) {
+        info.serialNumber = *serial;
     }
 
     // Parse reader name for NEO detection (Yubico method)
@@ -203,13 +159,11 @@ bool ExtendedDeviceInfoFetcher::tryOtpApi(const QString &readerName, ExtendedDev
     }
 
     // Non-NEO device: get firmware from OATH SELECT
-    if (!reselectOath()) {
+    const std::optional<Version> version = reselectOath();
+    if (!version) {
         return false;
     }
-
-    if (!updateFirmwareFromOathSelect(info)) {
-        return false;
-    }
+    info.firmwareVersion = *version;
 
     // Derive device model from firmware only (no form factor available)
     info.formFactor = 0;  // Unavailable via OTP
@@ -226,47 +180,17 @@ bool ExtendedDeviceInfoFetcher::tryPivApi(ExtendedDeviceInfo &info)
 {
     qCDebug(YubiKeyOathDeviceLog) << "Attempting PIV GET SERIAL";
 
-    // Select PIV application
-    const QByteArray selectPivCmd = OathProtocol::createSelectPivCommand();
-    const QByteArray selectPivResp = m_sendApdu(selectPivCmd);
-
-    if (selectPivResp.isEmpty() ||
-        !OathProtocol::isSuccess(OathProtocol::getStatusWord(selectPivResp))) {
-        qCDebug(YubiKeyOathDeviceLog) << "PIV application not available";
+    const auto answer = ask(OathProtocol::createSelectPivCommand(), OathProtocol::createPivGetSerialCommand());
+    const std::optional<quint32> serial = answer ? OathProtocol::parseSerialResponse(*answer) : std::nullopt;
+    const std::optional<Version> version = reselectOath();
+    if (!serial || !version) {
+        qCDebug(YubiKeyOathDeviceLog) << "No serial number from the PIV application";
         return false;
     }
-
-    // Get serial number
-    const QByteArray getSerialCmd = OathProtocol::createGetSerialCommand();
-    const QByteArray getSerialResp = m_sendApdu(getSerialCmd);
-
-    if (getSerialResp.isEmpty()) {
-        qCDebug(YubiKeyOathDeviceLog) << "Empty response from PIV GET SERIAL";
-        (void)reselectOath();
-        return false;
+    if (*serial != 0) {
+        info.serialNumber = *serial;
     }
-
-    quint32 serial = 0;
-    if (!OathProtocol::parseSerialResponse(getSerialResp, serial)) {
-        qCDebug(YubiKeyOathDeviceLog) << "Failed to parse PIV GET SERIAL response";
-        (void)reselectOath();
-        return false;
-    }
-
-    // Success! Got serial number
-    // Only override if PIV returned non-zero value
-    if (serial != 0) {
-        info.serialNumber = serial;
-    }
-
-    // Get firmware from OATH SELECT
-    if (!reselectOath()) {
-        return false;
-    }
-
-    if (!updateFirmwareFromOathSelect(info)) {
-        return false;
-    }
+    info.firmwareVersion = *version;
 
     // Derive device model from firmware only (no form factor available)
     info.formFactor = 0;  // Unavailable via PIV
@@ -283,29 +207,11 @@ bool ExtendedDeviceInfoFetcher::tryOathSelectOnly(ExtendedDeviceInfo &info)
 {
     qCDebug(YubiKeyOathDeviceLog) << "Using OATH SELECT data as final fallback";
 
-    // Get firmware from OATH SELECT
-    const QByteArray selectOathCmd = OathProtocol::createSelectCommand();
-    const QByteArray selectOathResp = m_sendApdu(selectOathCmd);
-
-    if (selectOathResp.isEmpty() ||
-        !OathProtocol::isSuccess(OathProtocol::getStatusWord(selectOathResp))) {
-        qCWarning(YubiKeyOathDeviceLog) << "Failed to execute OATH SELECT";
+    const std::optional<Version> version = reselectOath();
+    if (!version) {
         return false;
     }
-
-    // Parse firmware from response
-    QString deviceId;
-    QByteArray challenge;
-    Version firmware;
-    bool requiresPassword = false;
-    quint32 serialNumber = 0;
-
-    const QByteArray selectData = selectOathResp.left(selectOathResp.length() - 2);
-    if (!m_parseSelectResponse(selectData, deviceId, challenge, firmware,
-                               requiresPassword, serialNumber)) {
-        qCWarning(YubiKeyOathDeviceLog) << "Failed to parse OATH SELECT response";
-        return false;
-    }
+    const Version firmware = *version;
 
     info.serialNumber = 0;  // Unavailable (final fallback - no serial available)
     info.firmwareVersion = firmware;
@@ -318,47 +224,25 @@ bool ExtendedDeviceInfoFetcher::tryOathSelectOnly(ExtendedDeviceInfo &info)
     return true;
 }
 
-bool ExtendedDeviceInfoFetcher::reselectOath()
+std::optional<QByteArray> ExtendedDeviceInfoFetcher::ask(const CommandApdu &select, const CommandApdu &command)
 {
-    const QByteArray selectOathCmd = OathProtocol::createSelectCommand();
-    const QByteArray selectOathResp = m_sendApdu(selectOathCmd);
-
-    if (selectOathResp.isEmpty() ||
-        !OathProtocol::isSuccess(OathProtocol::getStatusWord(selectOathResp))) {
-        qCWarning(YubiKeyOathDeviceLog) << "Failed to re-select OATH application";
-        return false;
+    const std::optional<ResponseApdu> selected = m_sendApdu(select);
+    if (!selected || !selected->isSuccess()) {
+        return std::nullopt;
     }
-
-    return true;
+    const std::optional<ResponseApdu> answer = m_sendApdu(command);
+    return answer && answer->isSuccess() ? std::optional(answer->data) : std::nullopt;
 }
 
-bool ExtendedDeviceInfoFetcher::updateFirmwareFromOathSelect(ExtendedDeviceInfo &info)
+std::optional<Version> ExtendedDeviceInfoFetcher::reselectOath()
 {
-    const QByteArray selectOathCmd = OathProtocol::createSelectCommand();
-    const QByteArray selectOathResp = m_sendApdu(selectOathCmd);
-
-    if (selectOathResp.isEmpty() ||
-        !OathProtocol::isSuccess(OathProtocol::getStatusWord(selectOathResp))) {
-        qCWarning(YubiKeyOathDeviceLog) << "Failed to get OATH SELECT for firmware";
-        return false;
+    const std::optional<ResponseApdu> answer = m_sendApdu(OathProtocol::createSelectCommand());
+    const auto selected = answer && answer->isSuccess() ? OathProtocol::parseSelectResponse(answer->data) : std::nullopt;
+    if (!selected) {
+        qCWarning(YubiKeyOathDeviceLog) << "Failed to re-select OATH application";
+        return std::nullopt;
     }
-
-    // Parse firmware from OATH SELECT response
-    QString deviceId;
-    QByteArray challenge;
-    Version firmware;
-    bool requiresPassword = false;
-    quint32 serialFromSelect = 0;
-
-    // Don't strip status word - parseSelectResponse() handles it internally
-    if (!m_parseSelectResponse(selectOathResp, deviceId, challenge, firmware,
-                               requiresPassword, serialFromSelect)) {
-        qCWarning(YubiKeyOathDeviceLog) << "Failed to parse OATH SELECT for firmware";
-        return false;
-    }
-
-    info.firmwareVersion = firmware;
-    return true;
+    return selected->version;
 }
 
 } // namespace Daemon

@@ -6,7 +6,6 @@
 #pragma once
 
 #include "yk_oath_session.h"
-#include "nitrokey_secrets_oath_protocol.h"
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -45,8 +44,8 @@ public:
     Result<QStringList> storedNames() override;
 
 private:
-    /// Sends a LIST command and checks its status word
-    Result<QByteArray> list(const QByteArray &command);
+    /// @return What the key answers to LIST
+    Result<QByteArray> list(bool withProperties);
 };
 
 } // namespace Daemon

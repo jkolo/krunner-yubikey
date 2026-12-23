@@ -33,17 +33,14 @@ private Q_SLOTS:
     void testMaskSerialString_Short();
     void testMaskSerialString_Long();
 
-    // maskCredentialName
-
     // apduDescription
     void testApduDescription_KnownInstructions();
     void testApduDescription_UnknownInstruction();
 
     // safeApduInfo
     void testSafeApduInfo_ValidApdu();
+    void testSafeApduInfo_SameInstruction();
     void testSafeApduInfo_TooShort();
-
-    // swDescription
 };
 
 void TestSecureLogging::testSafeByteInfo_Empty()
@@ -116,6 +113,12 @@ void TestSecureLogging::testSafeApduInfo_ValidApdu()
     // CLA=00, INS=A1 (LIST), P1=00, P2=00
     QByteArray apdu = QByteArray::fromHex("00A10000");
     QCOMPARE(SecureLogging::safeApduInfo(apdu), "LIST");
+}
+
+void TestSecureLogging::testSafeApduInfo_SameInstruction()
+{
+    QCOMPARE(SecureLogging::safeApduInfo(QByteArray::fromHex("00A4040007A0000005272101")), "SELECT");
+    QCOMPARE(SecureLogging::safeApduInfo(QByteArray::fromHex("00A400010A74080000000000000001")), "CALCULATE_ALL");
 }
 
 void TestSecureLogging::testSafeApduInfo_TooShort()

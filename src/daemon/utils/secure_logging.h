@@ -62,8 +62,8 @@ inline QString apduDescription(quint8 ins)
     case 0xA4: return QStringLiteral("SELECT");
     case 0xA1: return QStringLiteral("LIST");
     case 0xA2: return QStringLiteral("CALCULATE");
-    case 0xA4 + 0x10: return QStringLiteral("CALCULATE_ALL");  // 0xA4 with P1=0x00 is SELECT, with other is CALCULATE_ALL
     case 0xA5: return QStringLiteral("SEND_REMAINING");
+    case 0xC0: return QStringLiteral("GET_RESPONSE");
     case 0x01: return QStringLiteral("PUT");
     case 0x02: return QStringLiteral("DELETE");
     case 0x03: return QStringLiteral("SET_CODE");
@@ -79,7 +79,13 @@ inline QString apduDescription(quint8 ins)
  */
 inline QString safeApduInfo(const QByteArray &command)
 {
-    return command.length() < 4 ? QStringLiteral("[invalid APDU]") : apduDescription(static_cast<quint8>(command[1]));
+    if (command.length() < 4) {
+        return QStringLiteral("[invalid APDU]");
+    }
+    if (command.sliced(1, 3) == QByteArray::fromHex("A40001")) {
+        return QStringLiteral("CALCULATE_ALL");  // It has the same instruction as SELECT
+    }
+    return apduDescription(static_cast<quint8>(command[1]));
 }
 
 } // namespace SecureLogging

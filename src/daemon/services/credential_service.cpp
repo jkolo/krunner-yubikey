@@ -121,8 +121,8 @@ QList<OathCredential> CredentialService::getCredentials(const QString &deviceId)
 QFuture<OathResult<QString>> CredentialService::addCredential(const QString &deviceId, OathCredentialData account,
                                                               OathDevice::IfExists ifExists, const std::stop_token &cancelled)
 {
-    if (account.type == OathType::TOTP && account.period != 30) {
-        account.name = QStringLiteral("%1/%2").arg(account.period).arg(account.name);
+    if (account.type == OathType::TOTP) {
+        account.name = OathProtocol::nameWithPeriod(account.name, account.period);
     }
     const auto add = [account, ifExists, cancelled](OathDevice &device, const OathDevice::OnTouchRequired &onTouchRequired) {
         return device.addCredential(account, ifExists, cancelled, onTouchRequired);

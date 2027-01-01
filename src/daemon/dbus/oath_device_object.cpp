@@ -287,13 +287,17 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
     if (typeName != QLatin1StringView("TOTP") && typeName != QLatin1StringView("HOTP")) {
         return {.status = ERROR, .message = i18n("Invalid credential type (must be TOTP or HOTP)")};
     }
+    const auto knownAlgorithm = algorithmFromString(algorithm.isEmpty() ? QStringLiteral("SHA1") : algorithm);
+    if (!knownAlgorithm) {
+        return {.status = ERROR, .message = knownAlgorithm.error()};
+    }
     const OathCredentialData account{
         .name = name,
         .issuer = name.section(QLatin1Char(':'), 0, 0),
         .account = name.section(QLatin1Char(':'), 1),
         .secret = secret,
         .type = typeName == QLatin1StringView("HOTP") ? OathType::HOTP : OathType::TOTP,
-        .algorithm = algorithmFromString(algorithm.isEmpty() ? QStringLiteral("SHA1") : algorithm),
+        .algorithm = *knownAlgorithm,
         .digits = digits > 0 ? digits : 6,
         .period = period > 0 ? period : 30,
         .counter = counter > 0 ? static_cast<quint32>(counter) : 0,

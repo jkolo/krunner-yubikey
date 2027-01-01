@@ -19,20 +19,6 @@ class TestSecureLogging : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    // safeByteInfo
-    void testSafeByteInfo_Empty();
-    void testSafeByteInfo_NonEmpty();
-
-    // maskSerial (quint32)
-    void testMaskSerialInt_Zero();
-    void testMaskSerialInt_ShortNumber();
-    void testMaskSerialInt_LongNumber();
-
-    // maskSerial (QString)
-    void testMaskSerialString_Empty();
-    void testMaskSerialString_Short();
-    void testMaskSerialString_Long();
-
     // apduDescription
     void testApduDescription_KnownInstructions();
     void testApduDescription_UnknownInstruction();
@@ -42,53 +28,6 @@ private Q_SLOTS:
     void testSafeApduInfo_SameInstruction();
     void testSafeApduInfo_TooShort();
 };
-
-void TestSecureLogging::testSafeByteInfo_Empty()
-{
-    QCOMPARE(SecureLogging::safeByteInfo(QByteArray()), "[0 bytes]");
-}
-
-void TestSecureLogging::testSafeByteInfo_NonEmpty()
-{
-    QByteArray data(16, 'x');
-    const QString result = SecureLogging::safeByteInfo(data);
-    QCOMPARE(result, "[16 bytes]");
-    // Must NOT contain the actual data
-    QVERIFY(!result.contains("x"));
-}
-
-void TestSecureLogging::testMaskSerialInt_Zero()
-{
-    QCOMPARE(SecureLogging::maskSerial(static_cast<quint32>(0)), "(none)");
-}
-
-void TestSecureLogging::testMaskSerialInt_ShortNumber()
-{
-    // <= 4 digits shown as-is
-    QCOMPARE(SecureLogging::maskSerial(static_cast<quint32>(1234)), "1234");
-}
-
-void TestSecureLogging::testMaskSerialInt_LongNumber()
-{
-    // > 4 digits masked
-    const QString result = SecureLogging::maskSerial(static_cast<quint32>(12345678));
-    QCOMPARE(result, "****5678");
-}
-
-void TestSecureLogging::testMaskSerialString_Empty()
-{
-    QCOMPARE(SecureLogging::maskSerial(QString()), "(none)");
-}
-
-void TestSecureLogging::testMaskSerialString_Short()
-{
-    QCOMPARE(SecureLogging::maskSerial(QStringLiteral("1234")), "1234");
-}
-
-void TestSecureLogging::testMaskSerialString_Long()
-{
-    QCOMPARE(SecureLogging::maskSerial(QStringLiteral("12345678")), "****5678");
-}
 
 void TestSecureLogging::testApduDescription_KnownInstructions()
 {

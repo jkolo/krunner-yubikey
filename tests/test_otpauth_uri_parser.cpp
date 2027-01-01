@@ -122,6 +122,7 @@ private Q_SLOTS:
         QTest::newRow("no period") << "otpauth://totp/Shop:alice?secret=JBSWY3DP&period=0" << "Invalid period (must be positive integer)";
         QTest::newRow("no counter") << "otpauth://hotp/Shop:alice?secret=JBSWY3DP" << "Counter parameter is required for HOTP";
         QTest::newRow("wrong counter") << "otpauth://hotp/Shop:alice?secret=JBSWY3DP&counter=-1" << "Invalid counter value";
+        QTest::newRow("counter too high") << "otpauth://hotp/Shop:alice?secret=JBSWY3DP&counter=3000000000" << "Invalid counter value";
     }
 
     void testRefuses()

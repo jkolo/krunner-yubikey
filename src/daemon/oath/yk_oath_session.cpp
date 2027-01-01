@@ -130,8 +130,8 @@ OathResult<void> YkOathSession::unlock(const QString &password)
 
 OathResult<GenerateCodeResult> YkOathSession::calculateCode(const OathCredential &credential)
 {
-    const OathProtocol::TimeStep step = credential.isTotp ? OathProtocol::currentTimeStep(credential.period)
-                                                          : OathProtocol::TimeStep();
+    const OathProtocol::TimeStep step = credential.type == OathType::TOTP ? OathProtocol::currentTimeStep(credential.period)
+                                                                          : OathProtocol::TimeStep();
     CommandApdu command = OathProtocol::createCalculateCommand(credential.originalName, step.challenge);
     command.expectsData = m_dialect.calculateExpectsData;
     return ask(command)
@@ -142,8 +142,8 @@ OathResult<GenerateCodeResult> YkOathSession::calculateCode(const OathCredential
 OathResult<QList<OathCredential>> YkOathSession::calculateAll()
 {
     const OathProtocol::TimeStep step = OathProtocol::currentTimeStep(OathProtocol::DEFAULT_PERIOD);
-    return ask(OathProtocol::createCalculateAllCommand(step.challenge)).and_then([&step](const QByteArray &answer) {
-        return understood(OathProtocol::parseCalculateAllResponse(answer, step.validUntil));
+    return ask(OathProtocol::createCalculateAllCommand(step.challenge)).and_then([](const QByteArray &answer) {
+        return understood(OathProtocol::parseCalculateAllResponse(answer));
     });
 }
 

@@ -6,7 +6,6 @@
 #include "../src/daemon/utils/secure_memory.h"
 
 #include <QtTest>
-#include <QByteArray>
 #include <QString>
 
 using namespace YubiKeyOath::Daemon;
@@ -30,11 +29,6 @@ private Q_SLOTS:
     void testWipeString_LongString();
     void testWipeString_UnicodeString();
 
-    // wipeByteArray() tests
-    void testWipeByteArray_EmptyArray();
-    void testWipeByteArray_NonEmptyArray();
-    void testWipeByteArray_BinaryData();
-
     // SecureString RAII tests
     void testSecureString_DefaultConstructor();
     void testSecureString_StringConstructor();
@@ -49,13 +43,6 @@ private:
      */
     static bool isStringCleared(const QString &str) {
         return str.isEmpty();
-    }
-
-    /**
-     * @brief Helper to verify QByteArray is cleared
-     */
-    static bool isByteArrayCleared(const QByteArray &data) {
-        return data.isEmpty();
     }
 };
 
@@ -129,55 +116,6 @@ void TestSecureMemory::testWipeString_UnicodeString()
 
     QVERIFY(isStringCleared(str));
     qDebug() << "  Unicode string cleared after wipe";
-}
-
-// ============================================================================
-// wipeByteArray() Tests
-// ============================================================================
-
-void TestSecureMemory::testWipeByteArray_EmptyArray()
-{
-    qDebug() << "\n=== Test: Wipe Empty ByteArray ===";
-
-    QByteArray data;
-    SecureMemory::wipeByteArray(data);
-
-    QVERIFY(isByteArrayCleared(data));
-    qDebug() << "  Empty array remains empty after wipe";
-}
-
-void TestSecureMemory::testWipeByteArray_NonEmptyArray()
-{
-    qDebug() << "\n=== Test: Wipe Non-Empty ByteArray ===";
-
-    QByteArray data = "SecretKey123";
-    QVERIFY(!data.isEmpty());
-    qDebug() << "  Original array size:" << data.size();
-
-    SecureMemory::wipeByteArray(data);
-
-    QVERIFY(isByteArrayCleared(data));
-    qDebug() << "  Array cleared after wipe";
-}
-
-void TestSecureMemory::testWipeByteArray_BinaryData()
-{
-    qDebug() << "\n=== Test: Wipe Binary Data ===";
-
-    // Create binary data with null bytes
-    QByteArray data;
-    data.append('\x00');
-    data.append('\xFF');
-    data.append('\x42');
-    data.append('\x00');
-
-    QCOMPARE(data.size(), 4);
-    qDebug() << "  Binary data size:" << data.size();
-
-    SecureMemory::wipeByteArray(data);
-
-    QVERIFY(isByteArrayCleared(data));
-    qDebug() << "  Binary data cleared after wipe";
 }
 
 // ============================================================================

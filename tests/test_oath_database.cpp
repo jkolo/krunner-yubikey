@@ -129,7 +129,7 @@ private Q_SLOTS:
         const QList<OathCredential> stored{
             {.originalName = "60/Bank:user", .issuer = "Bank", .account = "user", .requiresTouch = true, .digits = 8, .period = 60,
              .algorithm = OathAlgorithm::SHA256},
-            {.originalName = "counter", .account = "counter", .isTotp = false, .type = OathType::HOTP},
+            {.originalName = "counter", .account = "counter", .type = OathType::HOTP},
         };
         QVERIFY(m_database->saveCredentials(KEY_ID, stored));
 
@@ -142,8 +142,6 @@ private Q_SLOTS:
             QCOMPARE(known.at(i).issuer, stored.at(i).issuer);
             QCOMPARE(known.at(i).account, stored.at(i).account);
             QCOMPARE(known.at(i).requiresTouch, stored.at(i).requiresTouch);
-            QCOMPARE(known.at(i).isTotp, stored.at(i).isTotp);
-            QCOMPARE(known.at(i).deviceId, KEY_ID);
             QCOMPARE(known.at(i).digits, stored.at(i).digits);
             QCOMPARE(known.at(i).period, stored.at(i).period);
             QCOMPARE(known.at(i).algorithm, stored.at(i).algorithm);
@@ -227,7 +225,6 @@ private Q_SLOTS:
         QCOMPARE(accounts.at(1).period, 60);
         QCOMPARE(accounts.at(1).requiresTouch, true);
         QCOMPARE(accounts.at(2).type, OathType::HOTP);
-        QCOMPARE(accounts.at(2).isTotp, false);
     }
 
     /// Or else that version could not use the file any more when the user goes back to it

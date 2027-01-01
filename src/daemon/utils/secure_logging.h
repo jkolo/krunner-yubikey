@@ -19,38 +19,9 @@ namespace Daemon {
  * - NEVER log cryptographic keys, HMAC responses, or derived secrets
  * - NEVER log TOTP/HOTP codes in plaintext
  * - NEVER log complete APDU command/response bytes
- * - Mask serial numbers (show only last 4 digits)
  * - Use high-level descriptions instead of raw data
  */
 namespace SecureLogging {
-
-/**
- * @brief Returns a safe representation of byte array for logging.
- * Only shows length, never content.
- */
-inline QString safeByteInfo(const QByteArray &data)
-{
-    return QStringLiteral("[%1 bytes]").arg(data.length());
-}
-
-/**
- * @brief Returns masked serial number (shows only last 4 digits).
- */
-inline QString maskSerial(const QString &serial)
-{
-    if (serial.isEmpty()) {
-        return QStringLiteral("(none)");
-    }
-    if (serial.length() <= 4) {
-        return serial;
-    }
-    return QStringLiteral("****%1").arg(serial.right(4));
-}
-
-inline QString maskSerial(quint32 serial)
-{
-    return maskSerial(serial == 0 ? QString() : QString::number(serial));
-}
 
 /**
  * @brief Returns APDU command description without raw bytes.

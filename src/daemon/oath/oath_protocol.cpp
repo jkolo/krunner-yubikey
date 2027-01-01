@@ -75,18 +75,22 @@ QByteArray fitSecret(const QByteArray &secret, OathAlgorithm algorithm)
                                      : secret.leftJustified(MIN_SECRET_SIZE, '\0');
 }
 
+const QRegularExpression &periodPrefix()
+{
+    static const QRegularExpression prefix(QStringLiteral("^(\\d+)/(?=.)"));
+    return prefix;
+}
+
 /// Takes a name apart as yubikit does: "[issuer:]account", and for TOTP also "period/" in front of it
 OathCredential toCredential(const QByteArray &name, OathType type)
 {
     OathCredential credential;
     credential.originalName = QString::fromUtf8(name);
     credential.type = type;
-    credential.isTotp = type == OathType::TOTP;
-    credential.period = credential.isTotp ? DEFAULT_PERIOD : 0;
+    credential.period = type == OathType::TOTP ? DEFAULT_PERIOD : 0;
     credential.account = credential.originalName;
 
-    static const QRegularExpression periodPrefix(QStringLiteral("^(\\d+)/(?=.)"));
-    if (const QRegularExpressionMatch match = periodPrefix.match(credential.account); credential.isTotp && match.hasMatch()) {
+    if (const QRegularExpressionMatch match = periodPrefix().match(credential.account); type == OathType::TOTP && match.hasMatch()) {
         if (const int period = match.capturedView(1).toInt(); period > 0) {
             credential.period = period;
         }
@@ -125,6 +129,12 @@ TimeStep currentTimeStep(int period)
     QByteArray challenge(sizeof(step), Qt::Uninitialized);
     qToBigEndian(step, challenge.data());
     return {.challenge = challenge, .validUntil = (step + 1) * period};
+}
+
+QString nameWithPeriod(const QString &name, int period)
+{
+    const bool isNeeded = period != DEFAULT_PERIOD || periodPrefix().match(name).hasMatch();
+    return isNeeded ? QStringLiteral("%1/%2").arg(period).arg(name) : name;
 }
 
 QByteArray storedName(const QString &name)
@@ -303,7 +313,7 @@ std::optional<QString> parseCalculateResponse(const QByteArray &data)
     return code.isEmpty() ? std::nullopt : std::optional(code);
 }
 
-std::optional<QList<OathCredential>> parseCalculateAllResponse(const QByteArray &data, qint64 validUntil)
+std::optional<QList<OathCredential>> parseCalculateAllResponse(const QByteArray &data)
 {
     // Every name is followed by a field whose tag says what kind of credential it is
     const std::optional<QList<Tlv>> fields = parseTlvs(data);
@@ -320,11 +330,6 @@ std::optional<QList<OathCredential>> parseCalculateAllResponse(const QByteArray 
         OathCredential credential = toCredential(name.value, answer.tag == TAG_HOTP ? OathType::HOTP : OathType::TOTP);
         credential.digits = static_cast<quint8>(answer.value.front());
         credential.requiresTouch = answer.tag == TAG_TOUCH;
-        // The key knows no periods and has calculated all codes for the same moment
-        if (answer.tag == TAG_TRUNCATED_RESPONSE && credential.period == DEFAULT_PERIOD) {
-            credential.code = formatCode(answer.value);
-            credential.validUntil = validUntil;
-        }
         credentials.append(credential);
     }
     return credentials;

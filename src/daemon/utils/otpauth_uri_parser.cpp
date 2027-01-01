@@ -83,16 +83,11 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
 
     // Parse algorithm (optional, default SHA1)
     if (query.hasQueryItem(QStringLiteral("algorithm"))) {
-        const QString algo = parameter(QStringLiteral("algorithm")).toUpper();
-        if (algo == QStringLiteral("SHA1")) {
-            data.algorithm = OathAlgorithm::SHA1;
-        } else if (algo == QStringLiteral("SHA256")) {
-            data.algorithm = OathAlgorithm::SHA256;
-        } else if (algo == QStringLiteral("SHA512")) {
-            data.algorithm = OathAlgorithm::SHA512;
-        } else {
-            return std::unexpected(i18n("Invalid algorithm (must be SHA1, SHA256, or SHA512)"));
+        const std::expected<OathAlgorithm, QString> algorithm = algorithmFromString(parameter(QStringLiteral("algorithm")));
+        if (!algorithm) {
+            return std::unexpected(algorithm.error());
         }
+        data.algorithm = *algorithm;
     } else {
         data.algorithm = OathAlgorithm::SHA1; // Default
     }
@@ -129,11 +124,11 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
             return std::unexpected(i18n("Counter parameter is required for HOTP"));
         }
         bool ok = false;
-        const quint32 counter = parameter(QStringLiteral("counter")).toUInt(&ok);
-        if (!ok) {
+        const int counter = parameter(QStringLiteral("counter")).toInt(&ok);  // The dialog cannot show a higher one
+        if (!ok || counter < 0) {
             return std::unexpected(i18n("Invalid counter value"));
         }
-        data.counter = counter;
+        data.counter = static_cast<quint32>(counter);
     }
 
     // Validate final data

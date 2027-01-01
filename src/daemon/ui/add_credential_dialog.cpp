@@ -24,6 +24,8 @@
 #include <QIcon>
 #include <KLocalizedString>
 
+#include <limits>
+
 namespace YubiKeyOath {
 namespace Daemon {
 using Shared::OathCredentialData;
@@ -118,14 +120,14 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
 
     // Period spinbox (TOTP only)
     m_periodSpinBox = new QSpinBox(this);
-    m_periodSpinBox->setRange(1, 300);
+    m_periodSpinBox->setRange(1, std::numeric_limits<int>::max());
     m_periodSpinBox->setValue(initialData.period);
     m_periodSpinBox->setSuffix(i18n(" seconds"));
     formLayout->addRow(i18n("Period:"), m_periodSpinBox);
 
     // Counter spinbox (HOTP only)
     m_counterSpinBox = new QSpinBox(this);
-    m_counterSpinBox->setRange(0, 999999);
+    m_counterSpinBox->setRange(0, std::numeric_limits<int>::max());
     m_counterSpinBox->setValue(static_cast<int>(initialData.counter));
     formLayout->addRow(i18n("Initial Counter:"), m_counterSpinBox);
 

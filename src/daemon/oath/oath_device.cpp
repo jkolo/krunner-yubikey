@@ -353,12 +353,9 @@ bool OathDevice::announceReading()
 OathResult<QList<OathCredential>> OathDevice::readCredentials()
 {
     m_isToBeRead = false;  // What changes from now on needs another look
-    OathResult<QList<OathCredential>> credentials = withCard(std::nullopt, [this] { return m_session->calculateAll(); });
+    const OathResult<QList<OathCredential>> credentials = withCard(std::nullopt, [this] { return m_session->calculateAll(); });
     // First the credentials and then the state, because whoever sees that the key is ready wants to have them
     if (credentials) {
-        for (OathCredential &credential : *credentials) {
-            credential.deviceId = m_deviceId;
-        }
         qCDebug(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "has" << credentials->size() << "credentials";
         const QMutexLocker locker(&m_credentialsMutex);
         m_credentials = *credentials;

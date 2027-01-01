@@ -14,6 +14,7 @@
 #include <QDebug>
 #include <QRegularExpression>
 #include <QTest>
+#include <QTimer>
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +23,7 @@
 
 #include <winscard.h>
 
+#include "daemon/clipboard/clipboard_manager.h"
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath_error.h"
 #include "daemon/storage/oath_database.h"
@@ -57,6 +59,38 @@ class TestActions : public DaemonTest
     Q_OBJECT
 
 private Q_SLOTS:
+    void testCodeLeavesClipboard_data()
+    {
+        QTest::addColumn<VirtualAccount>("account");
+        QTest::addColumn<int>("extraTime");
+        QTest::addColumn<int>("shortest");  // All times in seconds
+        QTest::addColumn<int>("longest");
+        QTest::newRow("as long as it is valid, and a bit longer") << VirtualAccount{.name = "Shop:user"} << 15 << 15 << 45;
+        QTest::newRow("not too short") << VirtualAccount{.name = "1/Shop:user"} << 0 << 10 << 10;
+        QTest::newRow("not too long") << VirtualAccount{.name = "1500000000/Shop:user"} << 15 << 300 << 300;
+        QTest::newRow("code that is counted") << PLAIN << 15 << 15 << 15;
+    }
+
+    void testCodeLeavesClipboard()
+    {
+        QFETCH(const VirtualAccount, account);
+        QFETCH(const int, extraTime);
+        QFETCH(const int, shortest);
+        QFETCH(const int, longest);
+        changeSettings([extraTime](OathSettings &settings) { settings.setNotificationExtraTime(extraTime); });
+        connectKey({account});
+
+        act(COPY, account);
+
+        QTRY_VERIFY(!QApplication::clipboard()->text().isEmpty());
+        auto *const timer = tools().clipboard->findChild<QTimer *>();
+        QVERIFY(timer && timer->isActive());
+        QCOMPARE_GE(timer->interval(), shortest * 1000);
+        QCOMPARE_LE(timer->interval(), longest * 1000);
+        timer->start(1);
+        QTRY_COMPARE(QApplication::clipboard()->text(), QString());
+    }
+
     void testCancelledActionDoesNothing_data() { addActions(); }
 
     void testCancelledActionDoesNothing()

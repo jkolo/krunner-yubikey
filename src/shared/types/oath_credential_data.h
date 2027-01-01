@@ -11,6 +11,8 @@
 #include <QDebug>
 #include <KLocalizedString>
 
+#include <expected>
+
 namespace YubiKeyOath {
 namespace Shared {
 
@@ -77,16 +79,6 @@ struct OathCredentialData {
         return {}; // Valid
     }
 
-    /**
-     * @brief Gets full credential name in format "issuer:account"
-     * @return Formatted name
-     */
-    QString fullName() const {
-        if (issuer.isEmpty()) {
-            return account;
-        }
-        return issuer + QStringLiteral(":") + account;
-    }
 };
 
 // QDebug operator for debug output
@@ -106,25 +98,21 @@ inline QDebug operator<<(QDebug debug, const OathCredentialData &data) {
     return debug;
 }
 
-// Helper functions for algorithm conversion
-inline QString algorithmToString(OathAlgorithm algo) {
-    switch (algo) {
-        case OathAlgorithm::SHA1:   return QStringLiteral("SHA1");
-        case OathAlgorithm::SHA256: return QStringLiteral("SHA256");
-        case OathAlgorithm::SHA512: return QStringLiteral("SHA512");
-        default: return QStringLiteral("SHA1");
+/// @param name In upper or lower case
+/// @return The algorithm, or a text for the user if there is none of this name
+[[nodiscard]] inline std::expected<OathAlgorithm, QString> algorithmFromString(const QString &name)
+{
+    const QString upper = name.toUpper();
+    if (upper == QLatin1StringView("SHA1")) {
+        return OathAlgorithm::SHA1;
     }
-}
-
-inline OathAlgorithm algorithmFromString(const QString &str) {
-    const QString upper = str.toUpper();
-    if (upper == QStringLiteral("SHA256")) {
+    if (upper == QLatin1StringView("SHA256")) {
         return OathAlgorithm::SHA256;
     }
-    if (upper == QStringLiteral("SHA512")) {
+    if (upper == QLatin1StringView("SHA512")) {
         return OathAlgorithm::SHA512;
     }
-    return OathAlgorithm::SHA1; // Default
+    return std::unexpected(i18n("Invalid algorithm (must be SHA1, SHA256, or SHA512)"));
 }
 
 } // namespace Shared

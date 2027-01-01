@@ -69,6 +69,7 @@ OathDBusService::~OathDBusService()
     m_actions.reset();
     m_notifier.reset();
     m_devices->cleanup();  // Workers use the others, so they have to finish before any of those is destroyed
+    m_dialogs.reset();  // They would use the notifier if a password cannot be stored now
     QCoreApplication::sendPostedEvents(m_passwords.get());  // Passwords that a key has just accepted
 }
 

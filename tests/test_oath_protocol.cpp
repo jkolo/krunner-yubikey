@@ -263,12 +263,12 @@ void TestOathProtocol::testListResponse()
     QCOMPARE(totp.originalName, QStringLiteral("Google:user@test"));
     QCOMPARE(totp.type, OathType::TOTP);
     QCOMPARE(totp.algorithm, OathAlgorithm::SHA1);
-    QVERIFY(totp.isTotp);
+    QCOMPARE(totp.type, OathType::TOTP);
     const OathCredential &hotp = credentials->at(1);
     QCOMPARE(hotp.originalName, QStringLiteral("GitHub"));
     QCOMPARE(hotp.type, OathType::HOTP);
     QCOMPARE(hotp.algorithm, OathAlgorithm::SHA256);
-    QVERIFY(!hotp.isTotp);
+    QCOMPARE(hotp.type, OathType::HOTP);
 
     // Here, the entry without codes counts, too: its name is not free
     QCOMPARE(OathProtocol::parseListedNames(data),
@@ -348,38 +348,30 @@ void TestOathProtocol::testCalculateResponse()
 
 void TestOathProtocol::testCalculateAllResponse()
 {
-    constexpr qint64 validUntil = 1797961380;
     // Tag 71, length, name; then a tag for the kind of credential, length, number of digits
     const auto credentials = OathProtocol::parseCalculateAllResponse(QByteArray::fromHex("7104") + "TOTP"
                                                                          + QByteArray::fromHex("7605" "084c93cf18" "7104") + "HOTP"
                                                                          + QByteArray::fromHex("7701" "06" "7105") + "touch"
                                                                          + QByteArray::fromHex("7c01" "07" "7109") + "60/minute"
-                                                                         + QByteArray::fromHex("7605" "064c93cf18"),
-                                                                     validUntil);
+                                                                         + QByteArray::fromHex("7605" "064c93cf18"));
 
     QVERIFY(credentials);
     QCOMPARE(credentials->size(), 4);
     const OathCredential &totp = credentials->at(0);
     QCOMPARE(totp.originalName, QStringLiteral("TOTP"));
-    QVERIFY(totp.isTotp);
+    QCOMPARE(totp.type, OathType::TOTP);
     QVERIFY(!totp.requiresTouch);
     QCOMPARE(totp.digits, 8);
-    QCOMPARE(totp.code, QStringLiteral("84755224"));
-    QCOMPARE(totp.validUntil, validUntil);
+    QCOMPARE(totp.code, QString());  // It would only be valid for some seconds
     const OathCredential &hotp = credentials->at(1);
-    QVERIFY(!hotp.isTotp);
+    QCOMPARE(hotp.type, OathType::HOTP);
     QCOMPARE(hotp.digits, 6);
-    QCOMPARE(hotp.code, QString());
     const OathCredential &touch = credentials->at(2);
-    QVERIFY(touch.isTotp);
+    QCOMPARE(touch.type, OathType::TOTP);
     QVERIFY(touch.requiresTouch);
     QCOMPARE(touch.digits, 7);
-    QCOMPARE(touch.code, QString());
-    // The key has calculated this one for a time step of 30 seconds
     const OathCredential &minute = credentials->at(3);
     QCOMPARE(minute.period, 60);
-    QCOMPARE(minute.code, QString());
-    QCOMPARE(minute.validUntil, 0);
 }
 
 void TestOathProtocol::testRefusesWrongFields_data()
@@ -398,7 +390,7 @@ void TestOathProtocol::testRefusesWrongFields()
 
     QVERIFY(!OathProtocol::parseListResponse(QByteArray::fromHex(listed)));
     QVERIFY(!OathProtocol::parseListedNames(QByteArray::fromHex(listed)));
-    QVERIFY(!OathProtocol::parseCalculateAllResponse(QByteArray::fromHex(calculated), 0));
+    QVERIFY(!OathProtocol::parseCalculateAllResponse(QByteArray::fromHex(calculated)));
 }
 
 /// If an answer ends too early, nothing is made up. An end between two entries is no different from a shorter list.
@@ -420,10 +412,10 @@ void TestOathProtocol::testAnswersCutOff()
     }
 
     const QByteArray all = QByteArray::fromHex("7103616263" "7605064c93cf18" "7103646566" "770106" "71026768" "7c0108");
-    const auto calculated = OathProtocol::parseCalculateAllResponse(all, 0);
+    const auto calculated = OathProtocol::parseCalculateAllResponse(all);
     QCOMPARE(calculated->size(), 3);
     for (qsizetype size = 0; size < all.size(); ++size) {
-        QVERIFY(isBeginning(OathProtocol::parseCalculateAllResponse(all.first(size), 0), calculated));
+        QVERIFY(isBeginning(OathProtocol::parseCalculateAllResponse(all.first(size)), calculated));
     }
 
     const QByteArray code = QByteArray::fromHex("7605064c93cf18");

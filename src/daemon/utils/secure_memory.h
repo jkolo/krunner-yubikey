@@ -6,7 +6,8 @@
 #pragma once
 
 #include <QString>
-#include <QByteArray>
+
+#include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -14,8 +15,8 @@ namespace Daemon {
 /**
  * @brief Utilities for secure memory handling of sensitive data
  *
- * Provides secure wiping of memory containing passwords and secrets
- * to prevent exposure via memory dumps, core dumps, or swap files.
+ * Passwords stay in memory for a shorter time with it. It does not reach all copies: Qt, D-Bus and KWallet make their
+ * own, and a string that somebody else still uses is left as it is.
  */
 class SecureMemory
 {
@@ -29,14 +30,6 @@ public:
      * Overwrites string data with zeros before deallocation.
      */
     static void wipeString(QString &str);
-
-    /**
-     * @brief Securely wipes QByteArray contents from memory
-     * @param data QByteArray to wipe
-     *
-     * Overwrites byte array with zeros before deallocation.
-     */
-    static void wipeByteArray(QByteArray &data);
 
     /**
      * @brief RAII wrapper for QString with automatic secure wiping

@@ -30,22 +30,5 @@ void SecureMemory::wipeString(QString &str)
     str.clear();
 }
 
-void SecureMemory::wipeByteArray(QByteArray &data)
-{
-    if (data.isEmpty()) {
-        return;
-    }
-
-    // Get mutable data pointer (detaches if shared)
-    char *ptr = data.data();
-    const qsizetype size = data.size();
-
-    // Wipe the buffer
-    explicit_bzero(ptr, static_cast<size_t>(size));
-
-    // Clear the array (deallocates)
-    data.clear();
-}
-
 } // namespace Daemon
 } // namespace YubiKeyOath

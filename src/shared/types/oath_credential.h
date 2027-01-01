@@ -20,11 +20,8 @@ struct OathCredential {
     QString originalName;      ///< Full name as stored in the key WITH period if non-standard ([period/]issuer:account)
     QString issuer;            ///< Service issuer
     QString account;           ///< Account/username
-    QString code;              ///< Generated TOTP/HOTP code
-    qint64 validUntil = 0;     ///< Code validity timestamp
+    QString code;              ///< Only for the results in KRunner, if they show codes
     bool requiresTouch = false; ///< Whether credential requires physical touch
-    bool isTotp = true;        ///< Whether this is TOTP (true) or HOTP (false)
-    QString deviceId;          ///< Device ID (for multi-device support, not serialized)
 
     int digits = 6;            ///< Number of digits (6-8)
     int period = 30;           ///< TOTP period in seconds

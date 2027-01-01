@@ -51,6 +51,10 @@ struct TimeStep {
  */
 [[nodiscard]] TimeStep currentTimeStep(int period);
 
+/// @return The name that tells the period, too, because a key only stores the name. Also if the period is the usual one, but
+/// the name would be taken for one with a period, such as "24/7 Support".
+[[nodiscard]] QString nameWithPeriod(const QString &name, int period);
+
 /// @return What a key stores of a name: at most 64 bytes in UTF-8, without a cut inside a letter
 [[nodiscard]] QByteArray storedName(const QString &name);
 
@@ -101,9 +105,8 @@ struct SelectResponse {
 
 [[nodiscard]] std::optional<QString> parseCalculateResponse(const QByteArray &data);
 
-/// @param validUntil End of the time step for which the codes were calculated
-/// @return The credentials, with codes for those whose time steps have the default length
-[[nodiscard]] std::optional<QList<OathCredential>> parseCalculateAllResponse(const QByteArray &data, qint64 validUntil);
+/// @return The credentials without their codes, which the key has calculated as if all periods were the default one
+[[nodiscard]] std::optional<QList<OathCredential>> parseCalculateAllResponse(const QByteArray &data);
 
 /// @return The HMAC of our challenge
 [[nodiscard]] std::optional<QByteArray> parseValidateResponse(const QByteArray &data);

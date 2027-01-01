@@ -41,6 +41,7 @@
       <!-- Structure: (status, nameOrMessage) -->
       <!-- status: "Success" | "Interactive" | "Error" -->
       <!-- nameOrMessage: name that the device has for the credential on Success, message on Interactive/Error -->
+      <!-- Without a name or a secret, a dialog asks for the rest (Interactive). With both, a credential of the same name is replaced. -->
       <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="YubiKeyOath::Shared::AddCredentialResult"/>
     </method>
 

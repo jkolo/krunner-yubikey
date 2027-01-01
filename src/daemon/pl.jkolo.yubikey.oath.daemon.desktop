@@ -2,7 +2,7 @@
 Type=Application
 Name=YubiKey OATH Daemon
 Comment=Background service for YubiKey OATH integration
-Icon=yubikey
+Icon=yubikey-oath
 Exec=/usr/bin/yubikey-oath-daemon
 Terminal=false
 NoDisplay=true

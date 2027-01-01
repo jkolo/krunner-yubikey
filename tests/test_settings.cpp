@@ -78,13 +78,13 @@ private Q_SLOTS:
 
     void testCorrectsNonsense()
     {
-        writeFile("[General]\nPrimaryAction=launch\nTouchTimeout=-5\nPcscRateLimitMs=-1\nDeviceReconnectTimeout=100000\n");
+        writeFile("[General]\nPrimaryAction=launch\nTouchTimeout=-5\nPcscRateLimitMs=5000000\nDeviceReconnectTimeout=100000\n");
 
         const LiveSettings settings;
 
         QCOMPARE(settings.primaryAction(), int(OathSettings::EnumPrimaryAction::Copy));
         QCOMPARE(settings.touchTimeout(), 0);
-        QCOMPARE(settings.pcscRateLimitMs(), 0);
+        QCOMPARE(settings.pcscRateLimitMs(), 1000);
         QCOMPARE(settings.deviceReconnectTimeout(), 120);
     }
 

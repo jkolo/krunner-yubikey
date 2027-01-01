@@ -24,6 +24,7 @@
 #include <optional>
 
 #include "daemon/oath/oath_device_manager.h"
+#include "daemon/services/credential_service.h"
 #include "daemon/ui/add_credential_dialog.h"
 #include "helpers/daemon_test.h"
 #include "mocks/finger.h"
@@ -363,6 +364,38 @@ private Q_SLOTS:
         QVERIFY(account->touch);  // The user has chosen that, and no QR code says anything about it
     }
 
+    void testTakesEveryNumberFromQrCode_data()
+    {
+        QTest::addColumn<QByteArray>("uri");
+        QTest::addColumn<QByteArray>("name");
+        QTest::addColumn<quint32>("counter");
+        QTest::newRow("long period") << QByteArray("otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP&period=600")
+                                     << QByteArray("600/Shop:alice") << 0U;
+        QTest::newRow("high counter") << QByteArray("otpauth://hotp/Shop:alice?secret=JBSWY3DPEHPK3PXP&counter=1500000")
+                                      << QByteArray("Shop:alice") << 1500000U;
+    }
+
+    /// With another number, all codes would be wrong
+    void testTakesEveryNumberFromQrCode()
+    {
+        QFETCH(const QByteArray, uri);
+        QFETCH(const QByteArray, name);
+        connectKey({});
+        m_kwin->setScreen(FakeKWin::screenWithQrCode(uri));
+        add({}, {});
+        const AddCredentialDialog *const dialog = openDialog();
+        QVERIFY(dialog);
+        scanButton(dialog)->click();
+        QTRY_VERIFY2(messageText(dialog).contains(QStringLiteral("scanned successfully")), qPrintable(messageText(dialog)));
+
+        pressEnter(dialog);
+
+        QTRY_VERIFY(!openDialog());
+        const std::optional<VirtualAccount> account = m_key->account(name);
+        QVERIFY(account);
+        QTEST(static_cast<quint32>(account->counter), "counter");
+    }
+
     void testTellsWhatIsMissing()
     {
         connectKey({});
@@ -687,6 +720,32 @@ private Q_SLOTS:
     }
 
     /// Unlike the dialog, such a call replaces an account of the same name
+    void testRefusesUnknownAlgorithm_data()
+    {
+        QTest::addColumn<QString>("algorithm");
+        QTest::addColumn<QString>("secret");
+        QTest::newRow("other name of a known one") << "SHA-256" << SECRET;
+        QTest::newRow("not for OATH") << "MD5" << SECRET;
+        QTest::newRow("with a dialog") << "MD5" << QString();
+    }
+
+    /// With another algorithm, all codes would be wrong
+    void testRefusesUnknownAlgorithm()
+    {
+        QFETCH(const QString, algorithm);
+        QFETCH(const QString, secret);
+        connectKey({});
+
+        const QDBusPendingReply<AddCredentialResult> reply =
+            call(DEVICE_PATH, DEVICE, "AddCredential", {NAME, secret, QString("TOTP"), algorithm, 0, 0, 0, false});
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(reply.value().status, QStringLiteral("Error"));
+        QCOMPARE(reply.value().message, QStringLiteral("Invalid algorithm (must be SHA1, SHA256, or SHA512)"));
+        QVERIFY(!openDialog());
+        QVERIFY(!m_key->account(NAME.toUtf8()));
+    }
+
     void testAddsAccountWithoutDialog()
     {
         connectKey({{.name = NAME.toUtf8()}});
@@ -790,6 +849,7 @@ private Q_SLOTS:
         QTest::newRow("usual period") << NAME << 30 << NAME;
         QTest::newRow("other period") << NAME << 60 << QStringLiteral("60/GitHub:user");
         QTest::newRow("name too long for the key") << QString(70, QLatin1Char('x')) << 30 << QString(64, QLatin1Char('x'));
+        QTest::newRow("name that begins like a period") << QStringLiteral("24/7 Support:user") << 30 << QStringLiteral("30/24/7 Support:user");
     }
 
     /// It can be another one than the name in the call
@@ -805,6 +865,20 @@ private Q_SLOTS:
         QCOMPARE(result.status, QStringLiteral("Success"));
         QCOMPARE(result.message, nameOnKey);
         QVERIFY(m_key->account(nameOnKey.toUtf8()));
+    }
+
+    /// A key only knows the whole name, in which a period can stand in front
+    void testDoesNotTakeNameForPeriod()
+    {
+        connectKey({});
+
+        add(QStringLiteral("24/7 Support:user"), SECRET);
+
+        QTRY_COMPARE(tools().credentials->getCredentials(KEY_ID).size(), 1);
+        const OathCredential account = tools().credentials->getCredentials(KEY_ID).first();
+        QCOMPARE(account.issuer, QStringLiteral("24/7 Support"));
+        QCOMPARE(account.account, QStringLiteral("user"));
+        QCOMPARE(account.period, 30);
     }
 
 private:

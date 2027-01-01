@@ -188,19 +188,16 @@ QList<OathCredential> OathDatabase::credentials(const QString &deviceId) const
     QSqlQuery row = run(QStringLiteral("SELECT credential_name, issuer, account, period, algorithm, digits, type, requires_touch "
                                        "FROM credentials WHERE device_id = ? ORDER BY id"), {deviceId});
     while (row.next()) {
-        const auto type = static_cast<OathType>(row.value(6).toInt());
         credentials << OathCredential{
             .originalName = row.value(0).toString(),
             .issuer = row.value(1).toString(),
             .account = row.value(2).toString(),
             .code = {},
             .requiresTouch = row.value(7).toBool(),
-            .isTotp = type == OathType::TOTP,
-            .deviceId = deviceId,
             .digits = row.value(5).toInt(),
             .period = row.value(3).toInt(),
             .algorithm = static_cast<OathAlgorithm>(row.value(4).toInt()),
-            .type = type,
+            .type = static_cast<OathType>(row.value(6).toInt()),
         };
     }
     return credentials;

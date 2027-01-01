@@ -47,7 +47,7 @@ Checks:
   - '-readability-implicit-bool-conversion'
 
 WarningsAsErrors: '*'
-HeaderFilterRegex: '/src/(config|daemon|krunner|shared)/'
+HeaderFilterRegex: '/src/(config|daemon|shared)/'
 ExcludeHeaderFilterRegex: '/build[^/]*/'
 CheckOptions:
   llvm-namespace-comment.ShortNamespaceLines: 12                       # forward declarations

@@ -64,7 +64,6 @@ CredentialService::CredentialService(OathDeviceManager *deviceManager,
     connect(m_deviceManager, &OathDeviceManager::deviceDisconnected, this, &CredentialService::forgetCalculations);
     connect(m_deviceManager, &OathDeviceManager::deviceForgotten, this, &CredentialService::forgetCalculations);
     connect(m_deviceManager, &OathDeviceManager::credentialCacheFetchedForDevice, this, &CredentialService::forgetCodes);
-    connect(this, &CredentialService::credentialsUpdated, this, &CredentialService::forgetCodes);
 
     qCDebug(OathDaemonLog) << "CredentialService: Initialized with code cache";
 }
@@ -103,23 +102,6 @@ QList<OathCredential> CredentialService::getCredentials(const QString &deviceId)
         return device->credentials();
     }
     return m_config->enableCredentialsCache() ? m_database->getCredentials(deviceId) : QList<OathCredential>();
-}
-
-QList<OathCredential> CredentialService::getCredentials()
-{
-    QStringList deviceIds = m_deviceManager->getConnectedDeviceIds();
-    const QList<OathDatabase::DeviceRecord> knownDevices = m_database->getAllDevices();
-    for (const OathDatabase::DeviceRecord &device : knownDevices) {
-        if (!deviceIds.contains(device.deviceId)) {
-            deviceIds.append(device.deviceId);
-        }
-    }
-
-    QList<OathCredential> credentials;
-    for (const QString &deviceId : std::as_const(deviceIds)) {
-        credentials.append(getCredentials(deviceId));
-    }
-    return credentials;
 }
 
 QFuture<OathResult<QString>> CredentialService::addCredential(const QString &deviceId, OathCredentialData account,
@@ -167,7 +149,7 @@ QFuture<OathResult<void>> CredentialService::changeAccounts(const QString &devic
         QMetaObject::invokeMethod(this, [this, question, deviceId, isChanged = changed.has_value()] {
             question->reset();
             if (isChanged) {
-                Q_EMIT credentialsUpdated(deviceId);
+                forgetCodes(deviceId);
             }
         }, Qt::QueuedConnection);
         return changed;

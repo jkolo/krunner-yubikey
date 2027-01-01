@@ -1,16 +1,13 @@
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# What the daemon, the runner and the settings module have in common
+# What the daemon and the settings module have in common
 add_library(yubikey_oath_shared STATIC
     config/live_settings.cpp
-    formatting/credential_formatter.cpp
     types/device_model.cpp
     types/device_state.cpp
-    types/oath_credential.cpp
     types/yubikey_value_types.cpp
     utils/base32.cpp
-    utils/credential_finder.cpp
     utils/version.cpp
 )
 kconfig_target_kcfg_file(yubikey_oath_shared

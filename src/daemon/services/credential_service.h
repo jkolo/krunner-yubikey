@@ -67,9 +67,6 @@ public:
     /// @return What the device had when it was last read. For that the cache must be enabled, unless the device is connected.
     QList<Shared::OathCredential> getCredentials(const QString &deviceId);
 
-    /// @return The credentials of all connected and all known devices
-    QList<Shared::OathCredential> getCredentials();
-
     /**
      * @brief Stores an account in the key
      * @param account A period other than 30 seconds becomes a part of its name, as with ykman
@@ -90,13 +87,6 @@ public:
      * wait any longer calls CodeCalculation::giveUp().
      */
     [[nodiscard]] std::shared_ptr<CodeCalculation> calculateCode(const QString &deviceId, const QString &credentialName);
-
-Q_SIGNALS:
-    /**
-     * @brief Emitted when credentials are updated for a device
-     * @param deviceId Device ID
-     */
-    void credentialsUpdated(const QString &deviceId);
 
 private:
     using Change = std::function<OathResult<void>(OathDevice &device, const OathDevice::OnTouchRequired &onTouchRequired)>;

@@ -70,7 +70,6 @@ private:
  * Responsibilities:
  * - Device hot-plug detection via CardReaderMonitor
  * - Device connection/disconnection lifecycle
- * - Credential aggregation from multiple devices via getCredentials()
  * - Device access via getDevice(deviceId) and acquireDevice(deviceId)
  *
  * Threads: The manager lives in the main thread, and only that thread changes the set of devices. It
@@ -120,16 +119,6 @@ public:
      * Workers use the devices, this manager and the services, so call it before any of them is destroyed.
      */
     void cleanup();
-
-    // Credential operations
-    /**
-     * @brief Gets list of available OATH credentials from all connected devices
-     * @return Aggregated list of credentials from all devices
-     *
-     * This is an aggregation method that collects credentials from all
-     * connected devices. For device-specific operations, use getDevice(deviceId).
-     */
-    virtual QList<OathCredential> getCredentials();
 
     // Device query operations
     /**

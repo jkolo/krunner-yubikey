@@ -3,7 +3,6 @@
 
 # Client side of the D-Bus interfaces of the daemon
 add_library(yubikey_dbus_client STATIC
-    oath_credential_proxy.cpp
     oath_device_proxy.cpp
     oath_device_session_proxy.cpp
     oath_manager_proxy.cpp

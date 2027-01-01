@@ -212,16 +212,6 @@ void OathDeviceManager::destroyRetiredDevices()
     // The destructors run here, without the mutex
 }
 
-QList<OathCredential> OathDeviceManager::getCredentials()
-{
-    const QMutexLocker locker(&m_devicesMutex);
-    QList<OathCredential> credentials;
-    for (const auto &[deviceId, managed] : m_devices) {
-        credentials.append(managed.device->credentials());
-    }
-    return credentials;
-}
-
 QStringList OathDeviceManager::getConnectedDeviceIds() const {
     const QMutexLocker locker(&m_devicesMutex);
     QStringList deviceIds;

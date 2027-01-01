@@ -37,7 +37,6 @@ const QString OTHER_READER = QStringLiteral("Some NFC reader 00 00");
 
 constexpr quint32 SERIAL_NUMBER = 12345678;
 constexpr quint32 NITROKEY_SERIAL_NUMBER = 0x218A715F;
-const QString NITROKEY_ID = QStringLiteral("00000000218a715f");
 constexpr quint32 NITROKEY_3 = 0x83000000;
 /// Before firmware 1.5, a Nitrokey does not tell which one it is
 const QString OLD_NITROKEY_ID = QStringLiteral("4e6974726f6b6579");
@@ -396,9 +395,7 @@ private Q_SLOTS:
         const QString path = pathOf(KEY_ID, 0);
         storeKey(KEY_ID, "YubiKey 5 NFC", 0x010009FF, 0);
         QCOMPARE(propertyOf(path, "Name").toString(), "YubiKey 5 NFC");
-        QVERIFY(QDBusConnection("client").connect({}, path, PROPERTIES, "PropertiesChanged", this,
-                                                  SIGNAL(propertiesChanged(QString,QVariantMap,QStringList))));
-        QSignalSpy changes(this, &TestKeyModels::propertiesChanged);
+        const QSignalSpy changes = watchProperties(path);
 
         const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
         key->setManagementPages({YUBIKEY_5C_NFC});
@@ -420,10 +417,37 @@ private Q_SLOTS:
         }
     }
 
+    /// The settings show it for a key that is not plugged in
+    void testTellsWhenKeyWasLastSeen()
+    {
+        const QString path = pathOf(KEY_ID, 0);
+        storeKey(KEY_ID, "YubiKey 5 NFC", 0x010009FF, 0);
+        const QSignalSpy changes = watchProperties(path);
+        const auto timesTold = [&changes] {
+            return std::ranges::count_if(changes, [](const QVariantList &change) { return change.at(1).toMap().contains("LastSeen"); });
+        };
+
+        VirtualPcsc::plugIn(READER, std::make_shared<VirtualYubiKey>(KEY_ID));
+        QTRY_COMPARE(state(path), DeviceState::Ready);
+        QCOMPARE(timesTold(), 1);
+        VirtualPcsc::unplug(READER);
+        QTRY_COMPARE(state(path), DeviceState::Disconnected);
+
+        QCOMPARE(timesTold(), 2);
+    }
+
 Q_SIGNALS:
     void propertiesChanged(const QString &interface, const QVariantMap &values, const QStringList &unknown);
 
 private:
+    /// @return What the daemon tells its clients from now on
+    QSignalSpy watchProperties(const QString &path)
+    {
+        QDBusConnection("client").connect({}, path, PROPERTIES, "PropertiesChanged", this,
+                                          SIGNAL(propertiesChanged(QString,QVariantMap,QStringList)));
+        return QSignalSpy(this, &TestKeyModels::propertiesChanged);
+    }
+
     /// Starts the daemon with a key that it knows from before
     void storeKey(const QString &id, const QString &name, quint32 modelCode, quint32 serialNumber)
     {

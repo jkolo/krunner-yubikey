@@ -23,7 +23,8 @@ sometimes, add `--repeat until-fail:50`. One test function:
 | Keys that come and go, busy cards, `pcscd` that restarts | `OathDeviceManager` with virtual readers | `test_oath_device_manager` |
 | Anything that a user notices | the whole daemon, see `DaemonTest` | `test_oath_dbus_service`, `test_add_credential` |
 | Start and end of the program | the finished daemon, see `DaemonProcess` | `test_daemon_process` |
-| What the plugin and the settings learn from the daemon | the client library with the finished daemon | `test_yubikey_proxy` |
+| What KRunner gets to see | the whole daemon, and KRunner's own library with the finished daemon | `test_runner_service`, `test_krunner` |
+| What the settings learn from the daemon | the client library with the finished daemon | `test_yubikey_proxy` |
 
 A new test needs one line in `tests/CMakeLists.txt`. It links the library `yubikey_oath_core`, which is the whole daemon
 except `main.cpp`, so nothing of the program is compiled again.
@@ -73,6 +74,7 @@ A test class that derives from `DaemonTest` (`helpers/daemon_test.h`) starts eac
 ```cpp
 connectKey({{.name = "GitHub:user"}});                       // plugs in a key and waits until it is ready
 call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {"wrong"});   // like a client of the daemon
+choose("GitHub:user", "copy");                               // like the user in KRunner
 QTRY_VERIFY(m_notifications->texts().contains(...));         // what the user sees
 ```
 

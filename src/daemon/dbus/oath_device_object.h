@@ -7,14 +7,14 @@
 
 #include <QObject>
 #include <QString>
-#include <QDBusObjectPath>
 #include <QDBusConnection>
 #include <QDBusContext>
-#include <QVariant>
+#include <QMap>
+#include <QVariantMap>
+
 #include <functional>
-#include <memory>
+
 #include "oath_error.h"
-#include "types/oath_credential.h"
 #include "types/yubikey_value_types.h"
 #include "shared/types/device_model.h"
 #include "shared/utils/version.h"
@@ -24,8 +24,6 @@ namespace Daemon {
 
 // Forward declarations
 class OathService;
-class OathCredentialObject;
-class CredentialObjectManager;
 
 /**
  * @brief Device D-Bus object for individual YubiKey
@@ -33,8 +31,7 @@ class CredentialObjectManager;
  * D-Bus path: /pl/jkolo/yubikey/oath/devices/<deviceId>
  * Interfaces: pl.jkolo.yubikey.oath.Device, pl.jkolo.yubikey.oath.DeviceSession, Properties, Introspectable
  *
- * Represents a single YubiKey device with its methods and properties.
- * Creates and manages Credential objects for OATH credentials on this device.
+ * Represents a single key with its methods and properties.
  *
  * @par Two-Interface Architecture
  * This object exposes TWO D-Bus interfaces on the SAME object path:
@@ -50,8 +47,7 @@ class CredentialObjectManager;
  *    - Properties are VOLATILE and change during device lifecycle
  *
  * @par Lifetime
- * Created when YubiKey is connected, destroyed when disconnected.
- * Owned by YubiKeyManagerObject.
+ * From the first time that the key is plugged in until the user forgets it. Owned by OathManagerObject.
  */
 class OathDeviceObject : public QObject, protected QDBusContext
 {
@@ -72,7 +68,6 @@ class OathDeviceObject : public QObject, protected QDBusContext
     Q_PROPERTY(QString FormFactor READ formFactorString)
     Q_PROPERTY(QStringList Capabilities READ capabilitiesList)
     Q_PROPERTY(qint64 LastSeen READ lastSeen)
-    // Note: CredentialCount and Credentials properties removed - use Manager's GetManagedObjects() instead
 
 public:
     /**
@@ -154,9 +149,9 @@ public Q_SLOTS:
      * @param period TOTP period (seconds)
      * @param counter HOTP counter
      * @param requireTouch Require physical touch
-     * @return (status, pathOrMessage)
+     * @return (status, message)
      *
-     * Status: "Success" | "Interactive" | "Error"
+     * Status: "Success" | "Interactive" | "Error". On success, the message is the name that the key has for the account.
      */
     Shared::AddCredentialResult AddCredential(const QString &name,
                                               const QString &secret,
@@ -167,31 +162,7 @@ public Q_SLOTS:
                                               int counter,
                                               bool requireTouch);
 
-Q_SIGNALS:
-    // Device-specific signals
-    void CredentialAdded(const QDBusObjectPath &credentialPath);
-    void CredentialRemoved(const QDBusObjectPath &credentialPath);
-
-    // Internal signals for Manager
-    void credentialAdded();
-    void credentialRemoved();
-
 public:
-    /**
-     * @brief Gets all credential object paths
-     * @return List of credential paths
-     */
-    QStringList credentialPaths() const;
-
-    /**
-     * @brief Updates credentials from service
-     *
-     * Called when credentials are refreshed.
-     * Creates/removes credential objects as needed.
-     * NOTE: Does NOT update cached properties (removed for minimalist architecture).
-     */
-    void updateCredentials();
-
     /**
      * @brief Connects to device and updates state
      *
@@ -200,24 +171,11 @@ public:
      */
     void connectToDevice();
 
-    /// The device was unplugged. Only the credentials in the cache are left, if there is one.
+    /// The device was unplugged
     void disconnectFromDevice();
 
-    /**
-     * @brief Gets ObjectManager data for this device
-     * @return Map of interface → properties
-     *
-     * Used by Manager's GetManagedObjects()
-     */
-    QVariantMap getManagedObjectData() const;
-
-    /**
-     * @brief Gets all credential objects as ObjectManager data
-     * @return Map of path → (interface → properties)
-     *
-     * Used by Manager's GetManagedObjects()
-     */
-    QVariantMap getManagedCredentialObjects() const;
+    /// @return The D-Bus interfaces with their properties, for the ObjectManager
+    [[nodiscard]] QMap<QString, QVariantMap> interfaces() const;
 
 private:
     /// Replies to the current D-Bus call when the operation is over. It runs in a worker, because the key can take long.
@@ -230,6 +188,9 @@ private:
     /// @return The D-Bus properties for setDetails()
     [[nodiscard]] QVariantMap details() const;
 
+    /// To be called before the state changes, because clients then look at the time, too
+    void tellLastSeen();
+
     /// Clients ignore the change of a property if it comes with the wrong interface
     void emitPropertiesChanged(const char *interface, const QVariantMap &properties);
 
@@ -239,8 +200,6 @@ private:
     QString m_objectPath;                               ///< Our object path
     QString m_id;                                       ///< Public ID (last segment of path: serialNumber or dev_<deviceId>)
     bool m_registered = false;                                  ///< Registration state
-
-    std::unique_ptr<CredentialObjectManager> m_credentialManager;  ///< Manages credential D-Bus objects
 
     // Cached properties
     QString m_name;

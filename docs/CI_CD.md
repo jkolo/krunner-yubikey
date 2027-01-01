@@ -33,8 +33,7 @@ cmake --preset clang-tidy && cmake --build --preset clang-tidy -j"$(nproc)"    #
 
 ## Releases
 
-1. Set the version in `CMakeLists.txt`, `src/krunner/yubikeyrunner.json` and `README.md`, and give the changes in `CHANGELOG.md`
-   its number.
+1. Set the version in `CMakeLists.txt` and `README.md`, and give the changes in `CHANGELOG.md` its number.
 2. Commit as `chore: release version X.Y.Z`, tag with `git tag -a vX.Y.Z` and push both.
 3. Run these scripts:
 

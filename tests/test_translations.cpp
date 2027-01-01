@@ -6,7 +6,6 @@
 #include <KCModule>
 #include <KLocalizedString>
 #include <KPluginFactory>
-#include <KRunner/AbstractRunner>
 
 #include <QCheckBox>
 #include <QFile>
@@ -17,7 +16,7 @@
 #include <clocale>
 
 /**
- * @brief Tests the texts of our plugins, which KRunner and System Settings load into their own processes
+ * @brief Tests the texts of our settings module, which System Settings and KRunner load into their own processes
  */
 class TestTranslations : public QObject
 {
@@ -46,13 +45,6 @@ private Q_SLOTS:
 
     /// Or else the program that loads them finds its own texts no longer
     void cleanup() { QCOMPARE(KLocalizedString::applicationDomain(), "host"); }
-
-    void testRunner()
-    {
-        const auto runner = KPluginFactory::instantiatePlugin<KRunner::AbstractRunner>(KPluginMetaData(QStringLiteral(RUNNER)), this);
-
-        QVERIFY2(runner, qPrintable(runner.errorString));
-    }
 
     void testSettings()
     {

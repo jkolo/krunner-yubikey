@@ -37,16 +37,13 @@ namespace Shared {
  * - Implements ObjectManager pattern: GetManagedObjects()
  * - Creates and manages device proxy objects (children)
  * - Monitors daemon availability
- * - Provides high-level API for all devices and credentials
- * - Emits signals: deviceConnected, deviceDisconnected, credentialsChanged
+ * - Emits signals: deviceConnected, deviceDisconnected
  *
  * Architecture:
  * ```
  * OathManagerProxy (singleton) ← YOU ARE HERE
  *     ↓ owns
  * OathDeviceProxy (per device)
- *     ↓ owns
- * OathCredentialProxy (per credential)
  * ```
  *
  * Usage:
@@ -55,7 +52,6 @@ namespace Shared {
  * connect(manager, &OathManagerProxy::deviceConnected, this, &MyClass::onDeviceConnected);
  *
  * QList<OathDeviceProxy*> devices = manager->devices();
- * QList<OathCredentialProxy*> allCredentials = manager->getAllCredentials();
  * ```
  */
 class OathManagerProxy : public QObject
@@ -77,8 +73,6 @@ public:
     // ========== Manager Properties ==========
 
     QString version() const { return m_version; }
-    int deviceCount() const { return static_cast<int>(m_devices.size()); }
-    int totalCredentials() const;
 
     // ========== Device Management ==========
 
@@ -103,27 +97,10 @@ public:
     OathDeviceSessionProxy* getDeviceSession(const QString &deviceId) const;
 
     /**
-     * @brief Gets all credential proxies from all devices
-     * @return List of credential proxy pointers
-     *
-     * Aggregates credentials from all connected devices.
-     */
-    QList<OathCredentialProxy*> getAllCredentials() const;
-
-    /**
      * @brief Checks if daemon is currently available
      * @return true if daemon is registered on D-Bus
      */
     bool isDaemonAvailable() const { return m_daemonAvailable; }
-
-    /**
-     * @brief Refreshes object tree from daemon
-     *
-     * Calls GetManagedObjects() to refresh all devices and credentials.
-     * Emits appropriate signals for changes.
-     * Call this after daemon reconnects.
-     */
-    void refresh();
 
 Q_SIGNALS:
     /**
@@ -137,11 +114,6 @@ Q_SIGNALS:
      * @param deviceId Device ID of disconnected YubiKey
      */
     void deviceDisconnected(const QString &deviceId);
-
-    /**
-     * @brief Emitted when credentials change (added/removed across any device)
-     */
-    void credentialsChanged();
 
     /**
      * @brief Emitted when daemon becomes available
@@ -179,8 +151,7 @@ private:
 
     void addDeviceProxy(const QString &devicePath,
                        const QVariantMap &deviceProperties,
-                       const QVariantMap &sessionProperties,
-                       const QHash<QString, QVariantMap> &credentialObjects);
+                       const QVariantMap &sessionProperties);
     void removeDeviceProxy(const QString &devicePath);
 
     // Singleton instance
@@ -205,7 +176,6 @@ private:
     static constexpr const char *PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
     static constexpr const char *DEVICE_INTERFACE = "pl.jkolo.yubikey.oath.Device";
     static constexpr const char *DEVICE_SESSION_INTERFACE = "pl.jkolo.yubikey.oath.DeviceSession";
-    static constexpr const char *CREDENTIAL_INTERFACE = "pl.jkolo.yubikey.oath.Credential";
 };
 
 } // namespace Shared

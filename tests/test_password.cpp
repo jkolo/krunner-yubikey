@@ -10,15 +10,15 @@
 #include <QDBusPendingCall>
 #include <QDBusPendingReply>
 #include <QScopeGuard>
-#include <QSignalSpy>
 #include <QTest>
 
+#include <functional>
 #include <memory>
+#include <tuple>
 
 #include <winscard.h>
 
 #include "daemon/oath/oath_device.h"
-#include "daemon/services/code_calculation.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
@@ -37,7 +37,7 @@ const QString PASSWORD = QStringLiteral("password");
 const QByteArray CALCULATE_ALL = QByteArray::fromHex("00a40001");
 
 /// @return What is wrong with the request
-using Request = QString (*)(OathService &);
+using Request = std::function<QString()>;
 
 } // namespace
 
@@ -113,7 +113,7 @@ private Q_SLOTS:
 
         QCOMPARE(requiresPassword(), !password.isEmpty());
         QCOMPARE(hasValidPassword(), isValid);
-        QTRY_COMPARE(hasObject(ACCOUNT_NAME), isValid);
+        QTRY_COMPARE(hasAccount(ACCOUNT.name), isValid);
     }
 
     void testSavesPassword_data()
@@ -146,7 +146,7 @@ private Q_SLOTS:
         QCOMPARE(requiresPassword(), !password.isEmpty());
         QCOMPARE(m_wallet->password(WALLET_ENTRY), error.isEmpty() ? password : QString());
         if (hasAccounts && error.isEmpty()) {
-            QTRY_VERIFY(hasObject(ACCOUNT_NAME));
+            QTRY_VERIFY(hasAccount(ACCOUNT.name));
         }
     }
 
@@ -225,7 +225,7 @@ private Q_SLOTS:
         QTRY_VERIFY(reply.isFinished());
         QCOMPARE(errorOf(reply), QStringLiteral("PasswordNotSaved"));
         QTRY_COMPARE(hasValidPassword(), true);
-        QTRY_VERIFY(hasObject(ACCOUNT_NAME));
+        QTRY_VERIFY(hasAccount(ACCOUNT.name));
         copyCode();
         QTRY_COMPARE(QApplication::clipboard()->text(), FIRST_CODE);
     }
@@ -268,7 +268,7 @@ private Q_SLOTS:
 
         QTRY_VERIFY(reply.isFinished());
         QCOMPARE(errorOf(reply), QString());
-        QTRY_VERIFY(hasObject(ACCOUNT_NAME));
+        QTRY_VERIFY(hasAccount(ACCOUNT.name));
         QCOMPARE(hasValidPassword(), true);
         QCOMPARE(m_wallet->password(WALLET_ENTRY), password);
         copyCode();
@@ -299,13 +299,13 @@ private Q_SLOTS:
         QFETCH(const QString, password);
         connectKey({ACCOUNT}, password);
         HeldAnswers list(CALCULATE_ALL);
-        call(ACCOUNT_PATH, CREDENTIAL, "Delete", {});
+        std::ignore = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT_NAME);
         QTRY_COMPARE(list.count(), 1);
         QTest::qWait(50);  // until the daemon knows that the account was deleted
 
         list.release();
 
-        QTRY_VERIFY(!hasObject(ACCOUNT_NAME));
+        QTRY_VERIFY(!hasAccount(ACCOUNT.name));
         QCOMPARE(hasValidPassword(), true);
     }
 
@@ -349,18 +349,14 @@ private Q_SLOTS:
     void testRefusesRequestsUntilPasswordIsKnown_data()
     {
         QTest::addColumn<Request>("request");
-        QTest::newRow("add an account") << Request([](OathService &) {
+        QTest::newRow("add an account") << Request([] {
             const QDBusPendingReply<AddCredentialResult> reply =
                 call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
             return QTest::qWaitFor([&reply] { return reply.isFinished(); }) ? reply.value().message : QString();
         });
-        QTest::newRow("calculate a code") << Request([](OathService &service) {
-            const std::shared_ptr<CodeCalculation> calculation = service.getCredentialService()->calculateCode(KEY_ID, ACCOUNT_NAME);
-            QSignalSpy codes(calculation.get(), &CodeCalculation::finished);
-            return codes.wait() ? errorText(codes.first().first().value<OathResult<GenerateCodeResult>>().error()) : QString();
-        });
-        QTest::newRow("delete an account") << Request([](OathService &service) {
-            const auto deleted = service.getCredentialService()->deleteCredential(KEY_ID, ACCOUNT_NAME);
+        QTest::newRow("calculate a code") << Request([this] { return errorText(calculateCode(ACCOUNT.name).error()); });
+        QTest::newRow("delete an account") << Request([this] {
+            const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT_NAME);
             return QTest::qWaitFor([&deleted] { return deleted.isFinished(); }) ? errorText(deleted.result().error()) : QString();
         });
     }
@@ -377,11 +373,11 @@ private Q_SLOTS:
         plugInKey();
         QTRY_COMPARE(state(), DeviceState::Authenticating);
 
-        QCOMPARE(request(*service()), "The device is not ready yet. Try again in a moment.");
+        QCOMPARE(request(), "The device is not ready yet. Try again in a moment.");
 
         QCOMPARE(hasValidPassword(), true);
         m_wallet->unlock();
-        QTRY_VERIFY(hasObject(ACCOUNT_NAME));
+        QTRY_VERIFY(hasAccount(ACCOUNT.name));
         QCOMPARE(hasValidPassword(), true);
         QCOMPARE(writes(), 0);
     }
@@ -502,7 +498,6 @@ private Q_SLOTS:
 private:
     static inline const VirtualAccount ACCOUNT = {.name = "GitHub:user", .type = OathType::HOTP};
     static inline const QString ACCOUNT_NAME = QString::fromUtf8(ACCOUNT.name);
-    static inline const QString ACCOUNT_PATH = credentialPath(ACCOUNT_NAME);
     static inline const QString FIRST_CODE = QStringLiteral("755224");  // RFC 4226, appendix D
     static inline const QString WALLET_ENTRY = QStringLiteral("yubikey_") + KEY_ID;
 
@@ -525,10 +520,10 @@ private:
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
         connectKey({ACCOUNT});
         unplugKey();
-        QVERIFY(hasObject(ACCOUNT_NAME));
+        QVERIFY(hasAccount(ACCOUNT.name));
     }
 
-    static void copyCode() { call(ACCOUNT_PATH, CREDENTIAL, "CopyToClipboard", {}); }
+    static void copyCode() { choose(ACCOUNT.name, "copy"); }
 
     static bool requiresPassword() { return property(DEVICE, "RequiresPassword").toBool(); }
     static bool hasValidPassword() { return property(DEVICE_SESSION, "HasValidPassword").toBool(); }

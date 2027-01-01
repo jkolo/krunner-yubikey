@@ -84,10 +84,6 @@ public:
     QList<DeviceInfo> listDevices();
     DeviceInfo deviceInfo(const QString &deviceId);
 
-    /// Works like CredentialService::getCredentials()
-    QList<OathCredential> getCredentials(const QString &deviceId);
-    QList<OathCredential> getCredentials();
-
     /**
      * @brief Gets device instance by ID
      * @param deviceId Device ID to retrieve
@@ -146,25 +142,11 @@ public:
     bool setDeviceName(const QString &deviceId, const QString &newName);
 
 Q_SIGNALS:
-    // ========================================================================
-    // INTERFACE SIGNALS (must be in same order as ICredentialUpdateNotifier)
-    // ========================================================================
-
-    /**
-     * @brief Emitted when credentials are updated for a device
-     * @param deviceId Device ID
-     */
-    void credentialsUpdated(const QString &deviceId);
-
     /**
      * @brief Emitted when a device is connected
      * @param deviceId Device ID
      */
     void deviceConnected(const QString &deviceId);
-
-    // ========================================================================
-    // IMPLEMENTATION-SPECIFIC SIGNALS (not in interface)
-    // ========================================================================
 
     /**
      * @brief Emitted when a device is disconnected (physically removed)

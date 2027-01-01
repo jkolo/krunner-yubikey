@@ -9,8 +9,6 @@ qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/pl.jkolo.yubikey.oath.Device.xml
     dbus/oath_device_object.h YubiKeyOath::Daemon::OathDeviceObject)
 qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/pl.jkolo.yubikey.oath.DeviceSession.xml
     dbus/oath_device_object.h YubiKeyOath::Daemon::OathDeviceObject)
-qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/pl.jkolo.yubikey.oath.Credential.xml
-    dbus/oath_credential_object.h YubiKeyOath::Daemon::OathCredentialObject)
 qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/org.kde.krunner1.xml
     runner/runner_service.h YubiKeyOath::Daemon::RunnerService)
 
@@ -22,8 +20,6 @@ add_library(yubikey_oath_core STATIC
     actions/code_request.cpp
     actions/notifier.cpp
     clipboard/clipboard_manager.cpp
-    dbus/credential_object_manager.cpp
-    dbus/oath_credential_object.cpp
     dbus/oath_device_object.cpp
     dbus/oath_manager_object.cpp
     infrastructure/pcsc_worker_pool.cpp
@@ -60,7 +56,6 @@ add_library(yubikey_oath_core STATIC
     ui/key_dialogs.cpp
     ui/password_dialog.cpp
     ui/processing_overlay.cpp
-    utils/credential_id_encoder.cpp
     utils/device_name_formatter.cpp
     utils/otpauth_uri_parser.cpp
     utils/qr_code_parser.cpp

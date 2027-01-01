@@ -29,8 +29,6 @@ OathDeviceListModel::OathDeviceListModel(OathManagerProxy *manager, QObject *par
             this, &OathDeviceListModel::onDeviceConnected);
     connect(m_manager, &OathManagerProxy::deviceDisconnected,
             this, &OathDeviceListModel::onDeviceDisconnected);
-    connect(m_manager, &OathManagerProxy::credentialsChanged,
-            this, &OathDeviceListModel::onCredentialsUpdated);
     connect(m_manager, &OathManagerProxy::devicePropertyChanged,
             this, &OathDeviceListModel::onDevicePropertyChanged);
 
@@ -288,14 +286,6 @@ void OathDeviceListModel::onDeviceConnected(OathDeviceProxy *device)
 void OathDeviceListModel::onDeviceDisconnected(const QString &deviceId)
 {
     qCDebug(OathConfigLog) << "OathDeviceListModel: Device disconnected:" << deviceId;
-
-    // Refresh device list from manager
-    refreshDevices();
-}
-
-void OathDeviceListModel::onCredentialsUpdated()
-{
-    qCDebug(OathConfigLog) << "OathDeviceListModel: Credentials updated";
 
     // Refresh device list from manager
     refreshDevices();

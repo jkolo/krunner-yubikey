@@ -13,7 +13,6 @@
 #include <QDBusMessage>
 #include <QDebug>
 #include <QRegularExpression>
-#include <QSignalSpy>
 #include <QTest>
 
 #include <algorithm>
@@ -23,12 +22,10 @@
 
 #include <winscard.h>
 
-#include "daemon/dbus/oath_credential_object.h"
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath_error.h"
 #include "daemon/storage/oath_database.h"
 #include "daemon/ui/error_text.h"
-#include "daemon/utils/credential_id_encoder.h"
 #include "helpers/daemon_test.h"
 #include "mocks/finger.h"
 #include "mocks/virtual_nitrokey.h"
@@ -49,8 +46,8 @@ const VirtualAccount OTHER_WITH_TOUCH{.name = "1500000000/Mail:user", .secret = 
 const QString OTHER_CODE_WITH_TOUCH = QStringLiteral("913430");  // calculated with Python
 
 const QByteArray CALCULATE = QByteArray::fromHex("00a2");
-const QString COPY = QStringLiteral("CopyToClipboard");
-const QString TYPE = QStringLiteral("TypeCode");
+const QString COPY = QStringLiteral("copy");
+const QString TYPE = QStringLiteral("type");
 
 } // namespace
 
@@ -249,10 +246,9 @@ private Q_SLOTS:
         key->addAccount(WITH_TOUCH);
         const Finger finger(*key);
         VirtualPcsc::plugIn(NITROKEY_READER, key);
-        const QString path = NITROKEY_PATH + "/credentials/" + CredentialIdEncoder::encode(QString::fromUtf8(WITH_TOUCH.name));
-        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
+        QTRY_VERIFY(hasAccount(WITH_TOUCH.name, NITROKEY_ID));
 
-        call(path, CREDENTIAL, COPY, {});
+        choose(WITH_TOUCH.name, COPY, NITROKEY_ID);
 
         QTRY_VERIFY(prompt());
         QVERIFY2(prompt()->title.contains("Nitrokey 3 - 562721119"), qPrintable(prompt()->title));
@@ -618,19 +614,11 @@ private:
 
     static QDBusPendingCall act(const QString &action, const VirtualAccount &account)
     {
-        return call(credentialPath(QString::fromUtf8(account.name)), CREDENTIAL, action, action == TYPE ? QVariantList{true} : QVariantList());
+        return choose(account.name, action);
     }
 
     /// Waits until everything has arrived that the key has answered until now
-    static void waitForKey()
-    {
-        auto *const account = qobject_cast<OathCredentialObject *>(
-            QDBusConnection::sessionBus().objectRegisteredAt(credentialPath(QString::fromUtf8(PLAIN.name))));
-        QVERIFY(account);
-        QSignalSpy codes(account, &OathCredentialObject::CodeGenerated);
-        call(account->objectPath(), CREDENTIAL, "GenerateCode", {});
-        QVERIFY(codes.wait());
-    }
+    void waitForKey() const { QVERIFY(calculateCode(PLAIN.name).has_value()); }
 
     /// @return What asks the user for something
     std::optional<FakeNotifications::Notification> prompt() const

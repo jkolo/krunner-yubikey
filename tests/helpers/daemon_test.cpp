@@ -12,6 +12,7 @@
 #include <QDBusVariant>
 #include <QFile>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTest>
 
@@ -19,9 +20,10 @@
 
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath_dbus_service.h"
+#include "daemon/services/code_calculation.h"
+#include "daemon/services/credential_service.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
-#include "daemon/utils/credential_id_encoder.h"
 #include "mocks/virtual_pcsc.h"
 #include "shared/config/live_settings.h"
 
@@ -117,7 +119,7 @@ void DaemonTest::connectKey(const QList<VirtualAccount> &accounts, const QString
     plugInKey();
     QTRY_VERIFY(isReady());
     for (const VirtualAccount &account : accounts) {
-        QTRY_VERIFY(hasObject(QString::fromUtf8(account.name)));
+        QTRY_VERIFY(hasAccount(account.name));
     }
 }
 
@@ -143,14 +145,21 @@ qsizetype DaemonTest::writes() const
     return m_key->commands(0x01).size();
 }
 
-QString DaemonTest::credentialPath(const QString &name)
+bool DaemonTest::hasAccount(const QByteArray &name, const QString &keyId) const
 {
-    return DEVICE_PATH + QStringLiteral("/credentials/") + CredentialIdEncoder::encode(name);
+    const QList<OathCredential> accounts = service()->getCredentialService()->getCredentials(keyId);
+    return std::ranges::contains(accounts, QString::fromUtf8(name), &OathCredential::originalName);
 }
 
-bool DaemonTest::hasObject(const QString &credentialName)
+OathResult<GenerateCodeResult> DaemonTest::calculateCode(const QByteArray &account, const QString &keyId) const
 {
-    return QDBusConnection::sessionBus().objectRegisteredAt(credentialPath(credentialName));
+    const auto calculation = service()->getCredentialService()->calculateCode(keyId, QString::fromUtf8(account));
+    QSignalSpy finished(calculation.get(), &CodeCalculation::finished);
+    if (!finished.wait()) {
+        qWarning("No answer from the key");
+        return std::unexpected(OathError{OathError::Kind::Protocol});
+    }
+    return finished.first().first().value<OathResult<GenerateCodeResult>>();
 }
 
 QDBusMessage DaemonTest::message(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments)
@@ -167,7 +176,7 @@ QDBusPendingCall DaemonTest::call(const QString &path, const QString &interface,
 
 QDBusPendingCall DaemonTest::callRunner(const QString &method, const QVariantList &arguments)
 {
-    return call(QStringLiteral("/pl/jkolo/yubikey/oath/runner"), QStringLiteral("org.kde.krunner1"), method, arguments);
+    return call(RUNNER_PATH, RUNNER, method, arguments);
 }
 
 QDBusPendingCall DaemonTest::choose(const QByteArray &account, const QString &action, const QString &keyId)

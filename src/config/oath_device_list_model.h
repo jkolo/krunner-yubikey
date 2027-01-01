@@ -136,11 +136,6 @@ private Q_SLOTS:
     void onDeviceDisconnected(const QString &deviceId);
 
     /**
-     * @brief Handles credentials update from daemon
-     */
-    void onCredentialsUpdated();
-
-    /**
      * @brief Handles device property changes
      * @param device Device proxy with changed properties
      *

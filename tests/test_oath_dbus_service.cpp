@@ -13,7 +13,6 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSemaphore>
-#include <QSignalSpy>
 #include <QTest>
 #include <QThread>
 #include <QWidget>
@@ -24,15 +23,14 @@
 #include <memory>
 #include <thread>
 
-#include "daemon/dbus/oath_credential_object.h"
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath_error.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
-#include "daemon/ui/error_text.h"
 #include "helpers/daemon_test.h"
 #include "helpers/log_capture.h"
+#include "helpers/outcome.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 
@@ -40,8 +38,6 @@ using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
 
 namespace {
-
-const QString CREDENTIAL_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_1234567890abcdef/credentials/github_colon_user");
 
 /// This time step began in 2017 and ends in 2065, so a code stays the same during a test: the one for count 1
 constexpr int LONG_PERIOD = 1500000000;
@@ -84,8 +80,6 @@ private Q_SLOTS:
         QTest::newRow("change password") << message(DEVICE_PATH, DEVICE, "ChangePassword", {"", "password"});
         QTest::newRow("add credential")
             << message(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
-        QTest::newRow("copy code") << message(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
-        QTest::newRow("delete credential") << message(CREDENTIAL_PATH, CREDENTIAL, "Delete", {});
     }
 
     void testFinishesRequestBeforeItStops()
@@ -136,7 +130,7 @@ private Q_SLOTS:
         QFETCH(const QDBusMessage, request);
         connectKey();
         HeldAnswers answers;
-        call(CREDENTIAL_PATH, CREDENTIAL, "GenerateCode", {});
+        choose("GitHub:user", "copy");
         QTRY_COMPARE(answers.count(), 1);
         QSemaphore answered;
         const std::jthread emergencyExit([&answers, &answered] {
@@ -163,8 +157,8 @@ private Q_SLOTS:
         connectKey({{.name = "GitHub:user"}, {.name = "GitLab:user", .type = OathType::HOTP}});
         VirtualPcsc::setCommandHook([] { QThread::msleep(5); });
         const QList<QDBusMessage> requests = {
-            message(CREDENTIAL_PATH, CREDENTIAL, "GenerateCode", {}),
-            message(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {}),
+            message(RUNNER_PATH, RUNNER, "Match", {"github"}),
+            message(RUNNER_PATH, RUNNER, "Run", {QStringLiteral("yubikey_%1_GitHub:user").arg(KEY_ID), "copy"}),
             message(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {"password"}),
             message(DEVICE_PATH, DEVICE, "ChangePassword", {"", ""}),
             message(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false}),
@@ -187,15 +181,7 @@ private Q_SLOTS:
         }
         // None of the requests was for this account, so the daemon has to ask the key, which counts these codes. A request
         // can still fail as long as the daemon has not noticed that the key was replugged.
-        const auto requestCode = [] { return call(credentialPath(QStringLiteral("GitLab:user")), CREDENTIAL, "GenerateCode", {}); };
-        QDBusPendingCall request = requestCode();
-        const auto hasCalculatedCode = [&] {
-            if (request.isFinished()) {
-                request = requestCode();
-            }
-            return m_key->account("GitLab:user")->counter > 0;
-        };
-        QTRY_VERIFY_WITH_TIMEOUT(hasCalculatedCode(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(calculateCode("GitLab:user").has_value(), 10000);
     }
 
     void testKeyCanBeForgottenWhileItWorks_data()
@@ -250,7 +236,7 @@ private Q_SLOTS:
         QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
         unplugKey();
 
-        const QDBusPendingCall reply = call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
+        const QDBusPendingCall reply = choose("GitHub:user", "copy");
         QTRY_VERIFY(reply.isFinished());
         QVERIFY2(!reply.isError(), qPrintable(reply.error().message()));
         plugInKey();
@@ -290,11 +276,11 @@ private Q_SLOTS:
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
         connectKey();
         unplugKey();
-        QVERIFY(hasObject("GitHub:user"));
+        QVERIFY(hasAccount("GitHub:user"));
 
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(false); });
 
-        QTRY_VERIFY(!hasObject("GitHub:user"));
+        QTRY_VERIFY(!hasAccount("GitHub:user"));
     }
 
     void testRemembersAccountsOfPluggedInKeyWhenCacheIsSwitchedOn()
@@ -305,7 +291,7 @@ private Q_SLOTS:
 
         unplugKey();
         QTest::qWait(50);  // in which nothing must disappear
-        QVERIFY(hasObject("GitHub:user"));
+        QVERIFY(hasAccount("GitHub:user"));
     }
 
     /// The user can add and delete accounts right after plugging in the key
@@ -324,15 +310,15 @@ private Q_SLOTS:
         };
         QTRY_COMPARE(remembered(), QStringList("GitHub:user"));
 
-        call(CREDENTIAL_PATH, CREDENTIAL, "Delete", {});
+        deleteAccount("GitHub:user");
 
-        QTRY_VERIFY(!hasObject("GitHub:user"));
+        QTRY_VERIFY(!hasAccount("GitHub:user"));
         QCOMPARE(remembered(), QStringList());
 
         call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
 
         QTRY_COMPARE(remembered(), QStringList("new"));
-        QTRY_VERIFY(hasObject("new"));
+        QTRY_VERIFY(hasAccount("new"));
     }
 
     void testKeyKeepsItsName_data()
@@ -368,30 +354,30 @@ private Q_SLOTS:
         connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
 
         for (const QString &code : {QStringLiteral("755224"), QStringLiteral("287082")}) {  // RFC 4226, appendix D
-            call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
+            choose("GitHub:user", "copy");
             QTRY_COMPARE(QApplication::clipboard()->text(), code);
         }
     }
 
-    /// People send logs around when something does not work
     void testKeepsKeysApart()
     {
         connectKey({{.name = "GitHub:user"}});
-        const auto other = std::make_shared<VirtualYubiKey>(QStringLiteral("fedcba0987654321"));
+        const QString otherId = QStringLiteral("fedcba0987654321");
+        const auto other = std::make_shared<VirtualYubiKey>(otherId);
         other->addAccount({.name = "GitHub:user", .type = OathType::HOTP});
         VirtualPcsc::plugIn(QStringLiteral("Another reader"), other);
-        const QString otherAccount = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_fedcba0987654321/credentials/github_colon_user");
-        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(otherAccount));
+        QTRY_VERIFY(hasAccount("GitHub:user", otherId));
 
-        call(otherAccount, CREDENTIAL, "CopyToClipboard", {});
+        choose("GitHub:user", "copy", otherId);
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("755224"));  // RFC 4226, appendix D
         QCOMPARE(m_key->commands(0xA2).size(), 0);
 
         unplugKey();
-        call(otherAccount, CREDENTIAL, "CopyToClipboard", {});
+        choose("GitHub:user", "copy", otherId);
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));
     }
 
+    /// People send logs around when something does not work
     void testLogsNoSecrets()
     {
         stopDaemon();
@@ -399,12 +385,12 @@ private Q_SLOTS:
         startDaemon();
         connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
 
-        call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
+        choose("GitHub:user", "copy");
         QTRY_VERIFY(!m_notifications->texts().filter(QStringLiteral("755224")).isEmpty());
-        call(CREDENTIAL_PATH, CREDENTIAL, "TypeCode", {true});  // copies the code, because it cannot type it here
+        choose("GitHub:user", "type");  // copies the code, because it cannot type it here
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));
         call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
-        QTRY_VERIFY(hasObject(QStringLiteral("new")));
+        QTRY_VERIFY(hasAccount("new"));
 
         QVERIFY(!log.messages().isEmpty());
         for (const char *secret : {"755224", "287082", "JBSWY3DPEHPK3PXP"}) {
@@ -431,7 +417,7 @@ private Q_SLOTS:
 
         for (const QString &code : {QStringLiteral("755224"), QStringLiteral("287082")}) {  // RFC 4226, appendix D
             VirtualPcsc::resetCard(READER, reset);
-            call(CREDENTIAL_PATH, CREDENTIAL, "CopyToClipboard", {});
+            choose("GitHub:user", "copy");
             QTRY_COMPARE(QApplication::clipboard()->text(), code);
         }
     }
@@ -439,12 +425,12 @@ private Q_SLOTS:
     /// After a change of the accounts, the daemon uses the codes that it has got from the key along with their list
     void testCopiesCodeForOtherPeriod()
     {
-        const QString name = QStringLiteral("%1/GitHub:user").arg(LONG_PERIOD);
-        connectKey({{.name = name.toUtf8()}, {.name = "old"}});
-        call(credentialPath(QStringLiteral("old")), CREDENTIAL, "Delete", {});
-        QTRY_VERIFY(!hasObject(QStringLiteral("old")));
+        const QByteArray name = QByteArray::number(LONG_PERIOD) + "/GitHub:user";
+        connectKey({{.name = name}, {.name = "old"}});
+        deleteAccount("old");
+        QTRY_VERIFY(!hasAccount("old"));
 
-        call(credentialPath(name), CREDENTIAL, "CopyToClipboard", {});
+        choose(name, "copy");
 
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));  // RFC 4226, appendix D: count 1
     }
@@ -460,20 +446,20 @@ private Q_SLOTS:
     void testCopiesCodeOfNewSecret()
     {
         QFETCH(const bool, deletesOldAccount);
-        const QString name = QStringLiteral("%1/GitHub:user").arg(LONG_PERIOD);
-        connectKey({{.name = name.toUtf8()}});
-        call(credentialPath(name), CREDENTIAL, "CopyToClipboard", {});
+        const QByteArray name = QByteArray::number(LONG_PERIOD) + "/GitHub:user";
+        connectKey({{.name = name}});
+        choose(name, "copy");
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("287082"));  // RFC 4226, appendix D: count 1
         if (deletesOldAccount) {
-            call(credentialPath(name), CREDENTIAL, "Delete", {});
-            QTRY_VERIFY(!hasObject(name));
+            deleteAccount(name);
+            QTRY_VERIFY(!hasAccount(name));
         }
 
         const QDBusPendingCall added =
             call(DEVICE_PATH, DEVICE, "AddCredential", {"GitHub:user", "JBSWY3DPEHPK3PXP", "", "", 0, LONG_PERIOD, 0, false});
         QTRY_VERIFY(added.isFinished());
-        QTRY_VERIFY(hasObject(name));
-        call(credentialPath(name), CREDENTIAL, "CopyToClipboard", {});
+        QTRY_VERIFY(hasAccount(name));
+        choose(name, "copy");
 
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("996554"));
     }
@@ -482,85 +468,76 @@ private Q_SLOTS:
     {
         QTest::addColumn<QString>("reader");
         QTest::addColumn<std::shared_ptr<VirtualOathDevice>>("key");
-        QTest::addColumn<QString>("path");
-        QTest::newRow("YubiKey") << READER << std::shared_ptr<VirtualOathDevice>(std::make_shared<VirtualYubiKey>(KEY_ID)) << DEVICE_PATH;
+        QTest::addColumn<QString>("keyId");
+        QTest::newRow("YubiKey") << READER << std::shared_ptr<VirtualOathDevice>(std::make_shared<VirtualYubiKey>(KEY_ID)) << KEY_ID;
         QTest::newRow("Nitrokey") << NITROKEY_READER << std::shared_ptr<VirtualOathDevice>(std::make_shared<VirtualNitrokey>(KEY_ID))
-                                  << NITROKEY_PATH;
+                                  << NITROKEY_ID;
     }
 
     void testTellsThatKeyWasNotTouched()
     {
         QFETCH(const QString, reader);
         QFETCH(const std::shared_ptr<VirtualOathDevice>, key);
-        QFETCH(const QString, path);
         key->addAccount({.name = "GitHub:user", .touch = true});
         key->setTouch([] { return false; });
         VirtualPcsc::plugIn(reader, key);
-        const QString account = path + QStringLiteral("/credentials/github_colon_user");
-        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(account));
+        QFETCH(const QString, keyId);
+        QTRY_VERIFY(hasAccount("GitHub:user", keyId));
 
-        QCOMPARE(reasonForNoCode(account), errorText({OathError::Kind::TouchTimeout}));
+        QCOMPARE(outcome(calculateCode("GitHub:user", keyId)), "TouchTimeout");
     }
 
     void testTellsWhyThereIsNoCode_data()
     {
         QTest::addColumn<QString>("password");
         QTest::addColumn<std::function<void(VirtualYubiKey &)>>("otherProgram");
-        QTest::addColumn<OathError>("reason");
+        QTest::addColumn<QString>("reason");
         const std::function<void(VirtualYubiKey &)> setPassword = [](VirtualYubiKey &key) { key.setPassword("other"); };
         const std::function<void(VirtualYubiKey &)> deleteAccount = [](VirtualYubiKey &key) {
             key.processApdu(QByteArray::fromHex("00a4040007a0000005272101"));
             key.processApdu(QByteArray::fromHex("000200000d710b") + "GitHub:user");
             QVERIFY(!key.account("GitHub:user"));
         };
-        QTest::newRow("password set") << QString() << setPassword << OathError{OathError::Kind::PasswordRequired};
-        QTest::newRow("password changed") << QStringLiteral("password") << setPassword << OathError{OathError::Kind::WrongPassword};
-        QTest::newRow("account deleted") << QString() << deleteAccount << OathError{OathError::Kind::NoSuchCredential};
+        QTest::newRow("password set") << QString() << setPassword << QStringLiteral("PasswordRequired");
+        QTest::newRow("password changed") << QStringLiteral("password") << setPassword << QStringLiteral("WrongPassword");
+        QTest::newRow("account deleted") << QString() << deleteAccount << QStringLiteral("NoSuchCredential");
     }
 
     void testTellsWhyThereIsNoCode()
     {
         QFETCH(const QString, password);
         QFETCH(const std::function<void(VirtualYubiKey &)>, otherProgram);
-        QFETCH(const OathError, reason);
         connectKey({{.name = "GitHub:user"}}, password);
 
         otherProgram(*m_key);
 
-        QCOMPARE(reasonForNoCode(CREDENTIAL_PATH), errorText(reason));
+        QTEST(outcome(calculateCode("GitHub:user")), "reason");
     }
 
     /// A key can wait for a touch much longer than a code is valid
     void testCodeIsAsOldAsTheQuestion()
     {
-        const QString name = QStringLiteral("2/GitHub:user");
-        connectKey({{.name = name.toUtf8(), .touch = true}});
+        const QByteArray name = "2/GitHub:user";
+        connectKey({{.name = name, .touch = true}});
         m_key->setTouch([] {
             QThread::msleep(2500);
             return true;
         });
-        const QSignalSpy generated(account(name), &OathCredentialObject::CodeGenerated);
 
-        call(credentialPath(name), CREDENTIAL, "GenerateCode", {});
+        const OathResult<GenerateCodeResult> code = calculateCode(name);
 
-        QTRY_COMPARE(generated.count(), 1);
+        QVERIFY(code.has_value());
         const qint64 step = qFromBigEndian<qint64>(m_key->commands(0xA2).constLast().last(8).constData());
-        QCOMPARE(generated.first().at(1).toLongLong(), (step + 1) * 2);
+        QCOMPARE(code->validUntil, (step + 1) * 2);
     }
 
 private:
-    static OathCredentialObject *account(const QString &name)
+    /// Without the question whether the user is sure
+    void deleteAccount(const QByteArray &name) const
     {
-        return qobject_cast<OathCredentialObject *>(QDBusConnection::sessionBus().objectRegisteredAt(credentialPath(name)));
-    }
-
-    /// @return What clients read when they ask for a code
-    static QString reasonForNoCode(const QString &path)
-    {
-        const auto *const account = qobject_cast<OathCredentialObject *>(QDBusConnection::sessionBus().objectRegisteredAt(path));
-        QSignalSpy codes(account, &OathCredentialObject::CodeGenerated);
-        call(path, CREDENTIAL, "GenerateCode", {});
-        return codes.wait() && codes.first().at(0).toString().isEmpty() ? codes.first().at(2).toString() : QString();
+        const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, QString::fromUtf8(name));
+        QTRY_VERIFY(deleted.isFinished());
+        QCOMPARE(outcome(deleted.result()), "success");
     }
 
     static bool hasOpenWindow() { return std::ranges::any_of(QApplication::topLevelWidgets(), &QWidget::isVisible); }

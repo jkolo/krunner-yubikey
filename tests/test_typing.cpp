@@ -82,7 +82,7 @@ private Q_SLOTS:
     {
         connectKey({ACCOUNT});
 
-        call(credentialPath(NAME), CREDENTIAL, "TypeCode", {true});
+        choose(ACCOUNT.name, "type");
 
         QTRY_COMPARE(m_portal->typed(), CODE);
         QTest::qWait(200);
@@ -121,7 +121,7 @@ private Q_SLOTS:
         m_portal->user = User::Refuses;
         connectKey({ACCOUNT});
 
-        call(credentialPath(NAME), CREDENTIAL, "TypeCode", {true});
+        choose(ACCOUNT.name, "type");
 
         QTRY_COMPARE(QApplication::clipboard()->text(), CODE);
         QTRY_COMPARE(shownTexts(), QStringList("The desktop has no permission to type the code. The code is in the clipboard instead."));
@@ -133,10 +133,10 @@ private Q_SLOTS:
     {
         m_portal->user = User::Hesitates;
         connectKey({ACCOUNT, OTHER_ACCOUNT});
-        call(credentialPath(NAME), CREDENTIAL, "TypeCode", {true});
+        choose(ACCOUNT.name, "type");
         QTRY_COMPARE(m_portal->timesAsked, 1);
 
-        call(credentialPath(QString::fromUtf8(OTHER_ACCOUNT.name)), CREDENTIAL, "CopyToClipboard", {});
+        choose(OTHER_ACCOUNT.name, "copy");
         QTRY_VERIFY(!QApplication::clipboard()->text().isEmpty());
         m_portal->decide(User::Permits);
 

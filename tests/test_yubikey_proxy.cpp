@@ -18,7 +18,6 @@
 
 #include "helpers/daemon_process.h"
 #include "helpers/private_session.h"
-#include "shared/dbus/oath_credential_proxy.h"
 #include "shared/dbus/oath_device_proxy.h"
 #include "shared/dbus/oath_device_session_proxy.h"
 #include "shared/dbus/oath_manager_proxy.h"
@@ -28,7 +27,7 @@
 using namespace YubiKeyOath::Shared;
 
 /**
- * @brief Tests what the plugin and the settings module learn from the finished daemon
+ * @brief Tests what the settings module learns from the finished daemon
  */
 class TestYubiKeyProxy : public QObject
 {
@@ -43,13 +42,12 @@ private Q_SLOTS:
         QTest::qWait(200);
 
         m_daemon.send("plug in");
-        // KRunner can be busy with something else while the key gets ready, so this does not run the event loop
+        // The window can be busy with something else while the key gets ready, so this does not run the event loop
         for (const QDeadlineTimer end(5000); DaemonProcess::state() != DeviceState::Ready && !end.hasExpired();) {
             QThread::msleep(10);
         }
 
         QTRY_VERIFY(session() && session()->state() == DeviceState::Ready);
-        QTRY_VERIFY(credential());
     }
 
     void testKnowsKey()
@@ -61,29 +59,6 @@ private Q_SLOTS:
         QCOMPARE(info.deviceName, device()->name());
         QCOMPARE(info.state, DeviceState::Ready);
         QCOMPARE(info.lastSeen, session()->lastSeen());
-    }
-
-    void testKnowsAccount()
-    {
-        QCOMPARE(OathManagerProxy::instance()->getAllCredentials(), QList{credential()});
-        QCOMPARE(credential()->fullName(), QStringLiteral("GitHub:user"));
-        QCOMPARE(credential()->issuer(), QStringLiteral("GitHub"));
-        QCOMPARE(credential()->username(), QStringLiteral("user"));
-        QCOMPARE(credential()->type(), QStringLiteral("HOTP"));
-        QCOMPARE(credential()->digits(), 6);
-        QCOMPARE(credential()->deviceId(), QStringLiteral("1234567890abcdef"));
-        QVERIFY(!credential()->requiresTouch());
-    }
-
-    void testGetsCode()
-    {
-        QSignalSpy codes(credential(), &OathCredentialProxy::codeGenerated);
-
-        credential()->generateCode();
-
-        QTRY_COMPARE(codes.size(), 1);
-        QCOMPARE(codes.first().at(2).toString(), QString());
-        QCOMPARE(codes.first().at(0).toString(), QStringLiteral("755224"));  // RFC 4226
     }
 
     void testChangesName()
@@ -177,7 +152,6 @@ private Q_SLOTS:
 private:
     static OathDeviceProxy *device() { return OathManagerProxy::instance()->getDevice(KEY_ID); }
     static OathDeviceSessionProxy *session() { return OathManagerProxy::instance()->getDeviceSession(KEY_ID); }
-    static OathCredentialProxy *credential() { return device()->credentials().value(0); }
 
     template<class Window>
     static Window *visibleWindow()

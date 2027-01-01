@@ -21,7 +21,6 @@ namespace Shared {
 
 OathDeviceProxy::OathDeviceProxy(const QString &objectPath,
                                        const QVariantMap &deviceProperties,
-                                       const QHash<QString, QVariantMap> &credentialObjects,
                                        QObject *parent)
     : QObject(parent)
     , m_objectPath(objectPath)
@@ -48,11 +47,6 @@ OathDeviceProxy::OathDeviceProxy(const QString &objectPath,
                                     << "SerialNumber:" << m_serialNumber
                                     << "at" << objectPath;
 
-    // Create credential proxies for all initial credentials
-    for (auto it = credentialObjects.constBegin(); it != credentialObjects.constEnd(); ++it) {
-        addCredentialProxy(it.key(), it.value());
-    }
-
     // Connect to D-Bus signals
     connectToSignals();
 }
@@ -68,25 +62,6 @@ void OathDeviceProxy::connectToSignals()
         return;
     }
 
-    // Connect to CredentialAdded/CredentialRemoved signals
-    QDBusConnection::sessionBus().connect(
-        QLatin1String(SERVICE_NAME),
-        m_objectPath,
-        QLatin1String(INTERFACE_NAME),
-        QStringLiteral("CredentialAdded"),
-        this,
-        SLOT(onCredentialAddedSignal(QDBusObjectPath))
-    );
-
-    QDBusConnection::sessionBus().connect(
-        QLatin1String(SERVICE_NAME),
-        m_objectPath,
-        QLatin1String(INTERFACE_NAME),
-        QStringLiteral("CredentialRemoved"),
-        this,
-        SLOT(onCredentialRemovedSignal(QDBusObjectPath))
-    );
-
     // Connect to PropertiesChanged for property updates
     QDBusConnection::sessionBus().connect(
         QLatin1String(SERVICE_NAME),
@@ -96,16 +71,6 @@ void OathDeviceProxy::connectToSignals()
         this,
         SLOT(onPropertiesChanged(QString,QVariantMap,QStringList))
     );
-}
-
-QList<OathCredentialProxy*> OathDeviceProxy::credentials() const
-{
-    return m_credentials.values();
-}
-
-OathCredentialProxy* OathDeviceProxy::getCredential(const QString &credentialName) const
-{
-    return m_credentials.value(credentialName, nullptr);
 }
 
 // Note: SavePassword() moved to OathDeviceSessionProxy
@@ -165,60 +130,6 @@ void OathDeviceProxy::forget()
     qCDebug(OathDeviceProxyLog) << "Forgot device" << m_name;
 }
 
-AddCredentialResult OathDeviceProxy::addCredential(const QString &name,
-                                                      const QString &secret,
-                                                      const QString &type,
-                                                      const QString &algorithm,
-                                                      int digits,
-                                                      int period,
-                                                      int counter,
-                                                      bool requireTouch)
-{
-    if (!m_interface || !m_interface->isValid()) {
-        qCWarning(OathDeviceProxyLog) << "Cannot add credential: D-Bus interface invalid";
-        return {.status = QStringLiteral("Error"), .message = QStringLiteral("D-Bus interface invalid")};
-    }
-
-    const QDBusReply<AddCredentialResult> reply = m_interface->call(
-        QStringLiteral("AddCredential"),
-        name, secret, type, algorithm, digits, period, counter, requireTouch
-    );
-
-    if (!reply.isValid()) {
-        qCWarning(OathDeviceProxyLog) << "AddCredential failed for" << m_name
-                                          << "Error:" << reply.error().message();
-        return {.status = QStringLiteral("Error"), .message = reply.error().message()};
-    }
-
-    auto result = reply.value();
-    qCDebug(OathDeviceProxyLog) << "AddCredential for" << m_name
-                                    << "Status:" << result.status
-                                    << "PathOrMessage:" << result.message;
-    return result;
-}
-
-void OathDeviceProxy::addCredentialAsync(const QString &name,
-                                         const QString &secret,
-                                         const QString &type,
-                                         const QString &algorithm,
-                                         int digits,
-                                         int period,
-                                         int counter,
-                                         bool requireTouch)
-{
-    if (!m_interface || !m_interface->isValid()) {
-        qCWarning(OathDeviceProxyLog) << "Cannot add credential async: D-Bus interface invalid";
-        return;
-    }
-
-    // Fire-and-forget on the cached, already-introspected interface — no blocking
-    // introspection on the caller's (KRunner activation) thread (TASK-043).
-    m_interface->asyncCall(QStringLiteral("AddCredential"),
-                           name, secret, type, algorithm,
-                           digits, period, counter, requireTouch);
-    qCDebug(OathDeviceProxyLog) << "AddCredential (async, fire-and-forget) issued for" << m_name;
-}
-
 bool OathDeviceProxy::setName(const QString &newName)
 {
     if (!m_interface || !m_interface->isValid()) {
@@ -274,38 +185,6 @@ DeviceInfo OathDeviceProxy::toDeviceInfo(const OathDeviceSessionProxy *session) 
     return info;
 }
 
-void OathDeviceProxy::onCredentialAddedSignal(const QDBusObjectPath &credentialPath)
-{
-    QString const path = credentialPath.path();
-    qCDebug(OathDeviceProxyLog) << "CredentialAdded signal received for" << path;
-
-    // Fetch credential properties via D-Bus Properties interface
-    QDBusInterface propsInterface(QLatin1String(SERVICE_NAME),
-                                   path,
-                                   QLatin1String(PROPERTIES_INTERFACE),
-                                   QDBusConnection::sessionBus());
-
-    const QDBusReply<QVariantMap> reply = propsInterface.call(
-        QStringLiteral("GetAll"),
-        QStringLiteral("pl.jkolo.yubikey.oath.Credential")
-    );
-
-    if (!reply.isValid()) {
-        qCWarning(OathDeviceProxyLog) << "Failed to get credential properties for" << path
-                                          << "Error:" << reply.error().message();
-        return;
-    }
-
-    addCredentialProxy(path, reply.value());
-}
-
-void OathDeviceProxy::onCredentialRemovedSignal(const QDBusObjectPath &credentialPath)
-{
-    QString const path = credentialPath.path();
-    qCDebug(OathDeviceProxyLog) << "CredentialRemoved signal received for" << path;
-    removeCredentialProxy(path);
-}
-
 void OathDeviceProxy::onPropertiesChanged(const QString &interfaceName,
                                             const QVariantMap &changedProperties,
                                             const QStringList &invalidatedProperties)
@@ -346,56 +225,6 @@ bool OathDeviceProxy::readDetails(const QVariantMap &properties)
     read(QStringLiteral("DeviceModelCode"), [this](const QVariant &value) { m_deviceModel = DeviceModel(value.toUInt()); });
     read(QStringLiteral("FormFactor"), [this](const QVariant &value) { m_formFactor = value.toString(); });
     return found;
-}
-
-void OathDeviceProxy::addCredentialProxy(const QString &objectPath,
-                                           const QVariantMap &properties)
-{
-    // Extract credential name from properties
-    QString const credentialName = properties.value(QStringLiteral("FullName")).toString();
-
-    if (credentialName.isEmpty()) {
-        qCWarning(OathDeviceProxyLog) << "Cannot add credential proxy: name is empty";
-        return;
-    }
-
-    // Check if already exists
-    if (m_credentials.contains(credentialName)) {
-        qCDebug(OathDeviceProxyLog) << "Credential" << credentialName << "already exists, skipping";
-        return;
-    }
-
-    // Create credential proxy (this object becomes parent, so proxy is auto-deleted)
-    auto *credential = new OathCredentialProxy(objectPath, properties, this);
-    m_credentials.insert(credentialName, credential);
-
-    qCDebug(OathDeviceProxyLog) << "Added credential proxy:" << credentialName;
-    Q_EMIT credentialAdded(credential);
-}
-
-void OathDeviceProxy::removeCredentialProxy(const QString &objectPath)
-{
-    // Find credential by object path
-    QString credentialName;
-    for (auto it = m_credentials.constBegin(); it != m_credentials.constEnd(); ++it) {
-        if (it.value()->objectPath() == objectPath) {
-            credentialName = it.key();
-            break;
-        }
-    }
-
-    if (credentialName.isEmpty()) {
-        qCDebug(OathDeviceProxyLog) << "Credential not found for path" << objectPath;
-        return;
-    }
-
-    // Remove and delete credential proxy
-    auto *credential = m_credentials.take(credentialName);
-    if (credential) {
-        qCDebug(OathDeviceProxyLog) << "Removed credential proxy:" << credentialName;
-        Q_EMIT credentialRemoved(credentialName);
-        credential->deleteLater();
-    }
 }
 
 } // namespace Shared

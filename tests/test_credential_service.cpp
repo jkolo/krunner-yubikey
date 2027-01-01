@@ -169,59 +169,6 @@ private Q_SLOTS:
         qDebug() << "✓ Empty list returned when cache disabled";
     }
 
-    void testGetCredentialsAllDevices()
-    {
-        qDebug() << "\n--- Test: getCredentials() from all connected devices ---";
-
-        // Enable cache
-        m_config->setEnableCredentialsCache(true);
-
-        // Setup: Two connected devices with credentials
-        const QString device1Id = QStringLiteral("1111111111111111");
-        auto *device1 = new MockOathDevice(device1Id, this);
-        device1->setCredentials(QList<OathCredential>{
-            TestCredentialFixture::createCredentialForDevice(device1Id, QStringLiteral("GitHub:dev1"))
-        });
-
-        const QString device2Id = QStringLiteral("2222222222222222");
-        auto *device2 = new MockOathDevice(device2Id, this);
-        device2->setCredentials(QList<OathCredential>{
-            TestCredentialFixture::createCredentialForDevice(device2Id, QStringLiteral("AWS:dev2"))
-        });
-
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(device1);
-        mockManager->addDevice(device2);
-        device1->setState(DeviceState::Ready);
-        device2->setState(DeviceState::Ready);
-
-        // Add devices to database
-        m_database->addDevice(device1Id, QStringLiteral("Device 1"), false);
-        m_database->addDevice(device2Id, QStringLiteral("Device 2"), false);
-
-        // Act: Get credentials from all connected devices
-        auto result = m_service->getCredentials();
-
-        // Assert: Return credentials from all connected devices
-        QCOMPARE(result.size(), 2);
-
-        // Find credentials by name
-        bool foundDev1 = false;
-        bool foundDev2 = false;
-        for (const auto &cred : result) {
-            if (cred.originalName == QStringLiteral("GitHub:dev1")) {
-                foundDev1 = true;
-            } else if (cred.originalName == QStringLiteral("AWS:dev2")) {
-                foundDev2 = true;
-            }
-        }
-
-        QVERIFY(foundDev1);
-        QVERIFY(foundDev2);
-
-        qDebug() << "✓ All credentials returned from both connected devices";
-    }
-
     void testUsesCacheUntilKeyIsRead_data()
     {
         QTest::addColumn<bool>("isRead");
@@ -286,14 +233,11 @@ private Q_SLOTS:
     void testAddCredential()
     {
         connectDevice();
-        QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
         const auto added = m_service->addCredential(DEVICE_ID, {.name = "GitHub:new", .secret = "JBSWY3DPEHPK3PXP"}, OathDevice::IfExists::Refuse);
 
         QTRY_VERIFY(added.isFinished());
         QCOMPARE(added.result(), "GitHub:new");
-        QTRY_COMPARE(updated.count(), 1);
-        QCOMPARE(updated.first(), QVariantList({DEVICE_ID}));
     }
 
     void testAddCredentialFails_data()
@@ -308,27 +252,21 @@ private Q_SLOTS:
     {
         QFETCH(const QString, deviceId);
         connectDevice()->setAddResult(std::unexpected(OathError{.kind = OathError::Kind::AlreadyExists}));
-        QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
         const auto added = m_service->addCredential(deviceId, {.name = "GitHub:user", .secret = "JBSWY3DPEHPK3PXP"}, OathDevice::IfExists::Refuse);
 
         QTRY_VERIFY(added.isFinished());
         QTEST(outcome(added.result()), "error");
-        QTest::qWait(50);
-        QCOMPARE(updated.count(), 0);
     }
 
     void testDeleteCredential()
     {
         connectDevice();
-        QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
         const auto deleted = m_service->deleteCredential(DEVICE_ID, "GitHub:user");
 
         QTRY_VERIFY(deleted.isFinished());
         QCOMPARE(outcome(deleted.result()), "success");
-        QTRY_COMPARE(updated.count(), 1);
-        QCOMPARE(updated.first(), QVariantList({DEVICE_ID}));
     }
 
     void testDeleteCredentialFails_data()
@@ -343,14 +281,11 @@ private Q_SLOTS:
     {
         QFETCH(const QString, deviceId);
         connectDevice()->setDeleteResult(std::unexpected(OathError{.kind = OathError::Kind::NoSuchCredential}));
-        QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
         const auto deleted = m_service->deleteCredential(deviceId, "GitHub:user");
 
         QTRY_VERIFY(deleted.isFinished());
         QTEST(outcome(deleted.result()), "error");
-        QTest::qWait(50);
-        QCOMPARE(updated.count(), 0);
     }
 
 private:

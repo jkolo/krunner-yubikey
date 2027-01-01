@@ -6,12 +6,8 @@
     @short_description: Manager interface for YubiKey OATH daemon
 
     This interface provides version information for the daemon.
-    Device and credential discovery is handled by the ObjectManager interface.
-
-    Following D-Bus best practices, this interface does NOT provide aggregated
-    properties (DeviceCount, Devices, TotalCredentials, Credentials).
-    Clients should use GetManagedObjects() from org.freedesktop.DBus.ObjectManager
-    to discover the complete hierarchy and calculate aggregates locally.
+    The devices are found with org.freedesktop.DBus.ObjectManager. Accounts have no
+    objects: KRunner gets them through org.kde.krunner1.
   -->
   <interface name="pl.jkolo.yubikey.oath.Manager">
 
@@ -27,8 +23,8 @@
        for adaptor generation. They are implemented in the C++ class.
 
        The ObjectManager interface provides:
-       - GetManagedObjects() method for discovering all devices and credentials
-       - InterfacesAdded / InterfacesRemoved signals for tracking hierarchy changes
+       - GetManagedObjects() method for discovering all devices
+       - InterfacesAdded / InterfacesRemoved signals for tracking changes
   -->
 
 </node>

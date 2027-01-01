@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Network Test)
+find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Runner)
 include(ECMAddTests)
 
 # Tests may be written less strictly than the program
@@ -48,14 +49,10 @@ target_link_libraries(daemon_test PUBLIC yubikey_oath_core test_fakes Qt6::Test)
 ecm_add_tests(
     test_apdu.cpp
     test_base32.cpp
-    test_credential_finder.cpp
-    test_credential_formatter.cpp
-    test_credential_id_encoder.cpp
     test_credential_service.cpp
     test_device_details.cpp
     test_device_lifecycle_service.cpp
     test_device_model.cpp
-    test_flexible_display_strategy.cpp
     test_match_provider.cpp
     test_modifier_keys.cpp
     test_oath_database.cpp
@@ -141,22 +138,7 @@ target_link_libraries(check_pcscd PRIVATE daemon_process PkgConfig::PCSCLITE)
 add_executable(check_kwallet helpers/isolation.cpp manual/check_kwallet.cpp)
 target_link_libraries(check_kwallet PRIVATE daemon_process Qt6::Network)
 
-# Parts of the KRunner plugin and of the settings module
-ecm_add_test(test_action_manager.cpp
-    ../src/krunner/actions/action_manager.cpp
-    ../src/krunner/logging_categories.cpp
-    TEST_NAME test_action_manager
-    LINK_LIBRARIES test_environment KF6::Runner Qt6::Test
-)
-ecm_add_test(test_match_builder.cpp
-    ../src/krunner/logging_categories.cpp
-    ../src/krunner/matching/match_builder.cpp
-    TEST_NAME test_match_builder
-    LINK_LIBRARIES test_environment test_mocks yubikey_dbus_client KF6::Runner Qt6::Test
-)
-ecm_add_test(test_proxy_unit.cpp
-    LINK_LIBRARIES test_environment yubikey_dbus_client Qt6::Test
-)
+# Parts of the settings module
 ecm_add_test(test_yubikey_proxy.cpp
     ../src/shared/ui/change_password_dialog.cpp
     ../src/shared/ui/change_password_dialog_helper.cpp
@@ -178,14 +160,13 @@ ecm_add_test(test_relative_time_formatter.cpp
 )
 
 ecm_add_test(test_translations.cpp
-    LINK_LIBRARIES test_environment KF6::KCMUtils KF6::Runner Qt6::Test
+    LINK_LIBRARIES test_environment KF6::KCMUtils Qt6::Test
 )
 target_compile_definitions(test_translations PRIVATE
     LOCALE_DIR="${CMAKE_BINARY_DIR}/locale"
-    RUNNER="$<TARGET_FILE:krunner_yubikey>"
     SETTINGS="$<TARGET_FILE:kcm_krunner_yubikey>"
 )
-add_dependencies(test_translations krunner_yubikey kcm_krunner_yubikey)
+add_dependencies(test_translations kcm_krunner_yubikey)
 
 ecm_add_test(test_kcm.cpp
     LINK_LIBRARIES test_environment KF6::CoreAddons KF6::KCMUtils Qt6::Test Qt6::Widgets

@@ -90,18 +90,6 @@ public:
     }
 
     /**
-     * @brief Gets all credentials from all devices
-     */
-    QList<Shared::OathCredential> getCredentials() override
-    {
-        QList<Shared::OathCredential> allCredentials;
-        for (auto *device : m_devices) {
-            allCredentials.append(device->credentials());
-        }
-        return allCredentials;
-    }
-
-    /**
      * @brief Gets list of connected device IDs
      */
     QStringList getConnectedDeviceIds() const override

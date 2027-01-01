@@ -4,8 +4,6 @@
  */
 
 #include "oath_device_object.h"
-#include "credential_object_manager.h"
-#include "oath_credential_object.h"
 #include "services/credential_service.h"
 #include "services/oath_service.h"
 #include "oath/oath_device.h"
@@ -22,8 +20,6 @@
 #include <QDBusError>
 #include <QDBusMessage>
 #include <QMetaObject>
-#include <QPointer>
-#include <memory>
 #include <utility>
 
 namespace YubiKeyOath {
@@ -59,30 +55,6 @@ OathDeviceObject::OathDeviceObject(QString deviceId,
     m_hasValidPassword = info.hasValidPassword;
     setDetails(info);
 
-    // Create credential object manager
-    m_credentialManager = std::make_unique<CredentialObjectManager>(
-        m_deviceId, m_objectPath, m_service, m_connection, this);
-
-    // Connect credential manager signals to D-Bus signals
-    connect(m_credentialManager.get(), &CredentialObjectManager::credentialAdded,
-            this, [this](const QString &path) {
-                Q_EMIT CredentialAdded(QDBusObjectPath(path));
-                Q_EMIT credentialAdded();
-            });
-    connect(m_credentialManager.get(), &CredentialObjectManager::credentialRemoved,
-            this, [this](const QString &path) {
-                Q_EMIT CredentialRemoved(QDBusObjectPath(path));
-                Q_EMIT credentialRemoved();
-            });
-
-    // Connect to service signals for credential updates
-    connect(m_service, &OathService::credentialsUpdated,
-            this, [this](const QString &deviceId) {
-                if (deviceId == m_deviceId) {
-                    m_credentialManager->updateCredentials();
-                }
-            });
-
     if (m_service->getDevice(m_deviceId)) {
         connectToDevice();
     }
@@ -114,9 +86,6 @@ bool OathDeviceObject::registerObject()
     qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: Registered successfully:" << m_deviceId
                              << "at" << m_objectPath;
 
-    // Load initial credentials
-    updateCredentials();
-
     return true;
 }
 
@@ -125,9 +94,6 @@ void OathDeviceObject::unregisterObject()
     if (!m_registered) {
         return;
     }
-
-    // Remove all credential objects first (manager handles cleanup)
-    m_credentialManager->removeAllCredentials();
 
     m_connection.unregisterObject(m_objectPath);
     m_registered = false;
@@ -302,7 +268,7 @@ void OathDeviceObject::Forget()
 
     m_service->forgetDevice(m_deviceId);
 
-    // Note: The device object will be removed by Manager when deviceDisconnected signal is emitted
+    // OathManagerObject removes this object when the service tells that the device is forgotten
 }
 
 Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
@@ -348,16 +314,6 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
     return {};  // ignored, because the reply is delayed
 }
 
-QStringList OathDeviceObject::credentialPaths() const
-{
-    return m_credentialManager->credentialPaths();
-}
-
-void OathDeviceObject::updateCredentials()
-{
-    m_credentialManager->updateCredentials();
-}
-
 void OathDeviceObject::connectToDevice()
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Connecting to device:" << m_deviceId;
@@ -371,6 +327,7 @@ void OathDeviceObject::connectToDevice()
     }
 
     setDetails(m_service->deviceInfo(m_deviceId));
+    tellLastSeen();
 
     // Disconnect any previous connections to avoid duplicates
     // (Qt's connect with lambda creates new connection each time)
@@ -395,9 +352,14 @@ void OathDeviceObject::connectToDevice()
 
 void OathDeviceObject::disconnectFromDevice()
 {
+    tellLastSeen();
     setState(static_cast<quint8>(Shared::DeviceState::Disconnected), QString());
     setHasValidPassword(true);  // It can be another one when the device comes back
-    updateCredentials();
+}
+
+void OathDeviceObject::tellLastSeen()
+{
+    emitPropertiesChanged(DEVICE_SESSION_INTERFACE, {{QStringLiteral("LastSeen"), lastSeen()}});
 }
 
 QVariantMap OathDeviceObject::details() const
@@ -413,32 +375,20 @@ QVariantMap OathDeviceObject::details() const
     };
 }
 
-QVariantMap OathDeviceObject::getManagedObjectData() const
+QMap<QString, QVariantMap> OathDeviceObject::interfaces() const
 {
-    QVariantMap result;
-
-    // pl.jkolo.yubikey.oath.Device interface properties (hardware + OATH application)
-    QVariantMap deviceProps = details();
-    deviceProps.insert(QLatin1String("ID"), m_id);
-    deviceProps.insert(QLatin1String("RequiresPassword"), m_requiresPassword);
-
-    result.insert(QLatin1String(DEVICE_INTERFACE), deviceProps);
-
-    // pl.jkolo.yubikey.oath.DeviceSession interface properties (connection state)
-    QVariantMap sessionProps;
-    sessionProps.insert(QLatin1String("State"), m_state);
-    sessionProps.insert(QLatin1String("StateMessage"), m_stateMessage);
-    sessionProps.insert(QLatin1String("HasValidPassword"), m_hasValidPassword);
-    sessionProps.insert(QLatin1String("LastSeen"), lastSeen());
-
-    result.insert(QLatin1String(DEVICE_SESSION_INTERFACE), sessionProps);
-
-    return result;
-}
-
-QVariantMap OathDeviceObject::getManagedCredentialObjects() const
-{
-    return m_credentialManager->getManagedObjects();
+    QVariantMap device = details();
+    device.insert(QStringLiteral("ID"), m_id);
+    device.insert(QStringLiteral("RequiresPassword"), m_requiresPassword);
+    return {
+        {QString::fromLatin1(DEVICE_INTERFACE), device},
+        {QString::fromLatin1(DEVICE_SESSION_INTERFACE), {
+            {QStringLiteral("State"), m_state},
+            {QStringLiteral("StateMessage"), m_stateMessage},
+            {QStringLiteral("HasValidPassword"), m_hasValidPassword},
+            {QStringLiteral("LastSeen"), lastSeen()},
+        }},
+    };
 }
 
 void OathDeviceObject::emitPropertiesChanged(const char *interface, const QVariantMap &properties)

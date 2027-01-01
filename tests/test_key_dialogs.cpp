@@ -133,7 +133,7 @@ private Q_SLOTS:
         QTRY_VERIFY(openDialogs<KPasswordDialog>().isEmpty());
         QTRY_VERIFY(hasValidPassword());
         QTRY_COMPARE(m_wallet->password("yubikey_" + KEY_ID), PASSWORD);
-        QTRY_COMPARE(service()->getCredentials(KEY_ID).size(), 1);
+        QTRY_VERIFY(hasAccount(ACCOUNT.name));
         QCOMPARE(m_notifications->texts(), QStringList());
     }
 
@@ -214,7 +214,8 @@ private Q_SLOTS:
         QTRY_VERIFY(!m_key->account(ACCOUNT.name));
         QVERIFY(m_key->account(OTHER_ACCOUNT.name));
         QTRY_VERIFY(openDialogs<KMessageDialog>().isEmpty());
-        QTRY_COMPARE(service()->getCredentials(KEY_ID).size(), 1);
+        QTRY_VERIFY(!hasAccount(ACCOUNT.name));
+        QVERIFY(hasAccount(OTHER_ACCOUNT.name));
         QCOMPARE(m_notifications->texts(), QStringList());
     }
 

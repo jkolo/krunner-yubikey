@@ -37,18 +37,6 @@ struct DeviceInfo {
 };
 
 /**
- * @brief Information about an OATH credential
- */
-struct CredentialInfo {
-    QString name;               ///< Full credential name (issuer:account or just account)
-    QString issuer;             ///< Issuer (extracted from name)
-    QString account;            ///< Account/username (extracted from name)
-    bool requiresTouch{false};  ///< Requires physical touch to generate code
-    qint64 validUntil{0};       ///< Unix timestamp when code expires (0 if touch required)
-    QString deviceId;           ///< Device ID identifying which YubiKey has this credential
-};
-
-/**
  * @brief Result of generating a TOTP/HOTP code
  */
 struct GenerateCodeResult {

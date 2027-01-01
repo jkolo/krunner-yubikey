@@ -84,19 +84,6 @@
       <!-- List of device capabilities (e.g. ["OATH", "NFC", "FIDO2"]) -->
     </property>
 
-    <!-- Note: CredentialCount and Credentials properties removed following D-Bus best practices.
-         Clients should use parent Manager's GetManagedObjects() for credential discovery.
-         This interface only provides CredentialAdded/CredentialRemoved signals for real-time updates. -->
-
-    <!-- Signals -->
-    <signal name="CredentialAdded">
-      <arg type="o" name="credentialPath"/>
-    </signal>
-
-    <signal name="CredentialRemoved">
-      <arg type="o" name="credentialPath"/>
-    </signal>
-
   </interface>
 
   <!-- Note: Standard D-Bus interfaces (Properties, Introspectable, Peer)

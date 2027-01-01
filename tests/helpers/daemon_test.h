@@ -20,9 +20,11 @@
 #include "fakes/fake_notifications.h"
 #include "fakes/fake_wallet.h"
 #include "helpers/private_session.h"
+#include "daemon/oath_error.h"
 #include "mocks/virtual_yubikey.h"
 #include "oath_settings.h"
 #include "shared/types/device_state.h"
+#include "shared/types/yubikey_value_types.h"
 
 namespace YubiKeyOath::Daemon {
 class OathDBusService;
@@ -49,14 +51,16 @@ public:
 
 protected:
     static inline const QString KEY_ID = QStringLiteral("1234567890abcdef");
+    static inline const QString NITROKEY_ID = QStringLiteral("00000000218a715f");  ///< of every VirtualNitrokey: its serial number
     static inline const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
     static inline const QString NITROKEY_READER = QStringLiteral("Nitrokey Nitrokey 3 [CCID/ICCD Interface] 00 00");
     static inline const QString DEVICE_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_") + KEY_ID;
-    static inline const QString NITROKEY_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/562721119");  ///< of a VirtualNitrokey
+    static inline const QString NITROKEY_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/562721119");
 
     static inline const QString DEVICE = QStringLiteral("pl.jkolo.yubikey.oath.Device");
     static inline const QString DEVICE_SESSION = QStringLiteral("pl.jkolo.yubikey.oath.DeviceSession");
-    static inline const QString CREDENTIAL = QStringLiteral("pl.jkolo.yubikey.oath.Credential");
+    static inline const QString RUNNER_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/runner");
+    static inline const QString RUNNER = QStringLiteral("org.kde.krunner1");
     static inline const QString PROPERTIES = QStringLiteral("org.freedesktop.DBus.Properties");
 
     DaemonTest();
@@ -81,8 +85,11 @@ protected:
     /// Changes settings like the settings window does, and waits until the daemon knows them
     static void changeSettings(const std::function<void(YubiKeyOath::Shared::OathSettings &)> &change);
 
-    static QString credentialPath(const QString &name);
-    static bool hasObject(const QString &credentialName);
+    /// @return Whether KRunner can offer this account now. The key may be unplugged.
+    [[nodiscard]] bool hasAccount(const QByteArray &name, const QString &keyId = KEY_ID) const;
+    /// Gets a code without any action for the user, and waits for it
+    [[nodiscard]] YubiKeyOath::Daemon::OathResult<YubiKeyOath::Shared::GenerateCodeResult>
+    calculateCode(const QByteArray &account, const QString &keyId = KEY_ID) const;
 
     static QDBusMessage message(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments);
     /// Sends the call from another connection, like a client of the daemon

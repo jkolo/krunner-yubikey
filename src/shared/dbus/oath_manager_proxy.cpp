@@ -42,7 +42,7 @@ OathManagerProxy* OathManagerProxy::instance()
 {
     if (!s_instance) {
         // Process-lifetime singleton created WITHOUT a parent. It must not be a
-        // QObject child of a transient host (OathRunner/OathConfig) — that host's
+        // QObject child of a transient host (OathConfig) — that host's
         // destruction would delete the singleton and leave s_instance dangling,
         // a use-after-free on the next instance() call (TASK-026). Intentional
         // leak-until-process-exit, the standard pattern for a D-Bus proxy singleton.
@@ -217,10 +217,9 @@ void OathManagerProxy::onGetManagedObjectsFinished(QDBusPendingCallWatcher *watc
 
     qCDebug(OathManagerProxyLog) << "GetManagedObjects returned" << managedObjects.size() << "objects";
 
-    // First pass: collect all device, session, and credential objects
+    // First pass: collect all device and session objects
     QHash<QString, QVariantMap> deviceObjects; // devicePath → device properties
     QHash<QString, QVariantMap> sessionObjects; // devicePath → session properties
-    QHash<QString, QHash<QString, QVariantMap>> credentialsByDevice; // devicePath → (credPath → cred properties)
 
     for (auto it = managedObjects.constBegin(); it != managedObjects.constEnd(); ++it) {
         const QString &objectPath = it.key();
@@ -239,45 +238,18 @@ void OathManagerProxy::onGetManagedObjectsFinished(QDBusPendingCallWatcher *watc
             sessionObjects.insert(objectPath, sessionProps);
             qCDebug(OathManagerProxyLog) << "Found device session at" << objectPath;
         }
-
-        // Check if this is a Credential object
-        if (interfacesAndProperties.contains(QLatin1String(CREDENTIAL_INTERFACE))) {
-            QVariantMap const credProps = interfacesAndProperties.value(QLatin1String(CREDENTIAL_INTERFACE)).toMap();
-
-            // Extract parent device path from credential path
-            // Format: /pl/jkolo/yubikey/oath/devices/<deviceId>/credentials/<credentialId>
-            QString devicePath;
-            if (objectPath.contains(QLatin1String("/credentials/"))) {
-                devicePath = objectPath.section(QLatin1String("/credentials/"), 0, 0);
-            }
-
-            if (!devicePath.isEmpty()) {
-                credentialsByDevice[devicePath].insert(objectPath, credProps);
-                qCDebug(OathManagerProxyLog) << "Found credential at" << objectPath
-                                                 << "for device" << devicePath;
-            }
-        }
     }
 
-    // Second pass: create device proxies with their sessions and credentials
+    // Second pass: create device proxies with their sessions
     for (auto it = deviceObjects.constBegin(); it != deviceObjects.constEnd(); ++it) {
         const QString &devicePath = it.key();
         const QVariantMap &deviceProps = it.value();
         const QVariantMap &sessionProps = sessionObjects.value(devicePath); // May be empty if session interface not found
-        QHash<QString, QVariantMap> const credentials = credentialsByDevice.value(devicePath);
-
-        addDeviceProxy(devicePath, deviceProps, sessionProps, credentials);
+        addDeviceProxy(devicePath, deviceProps, sessionProps);
     }
 
     qCDebug(OathManagerProxyLog) << "Async refresh complete:"
-                                     << m_devices.size() << "devices,"
-                                     << totalCredentials() << "credentials";
-}
-
-void OathManagerProxy::refresh()
-{
-    qCDebug(OathManagerProxyLog) << "Manual refresh requested";
-    refreshManagedObjects();
+                                     << m_devices.size() << "devices";
 }
 
 QList<OathDeviceProxy*> OathManagerProxy::devices() const
@@ -293,26 +265,6 @@ OathDeviceProxy* OathManagerProxy::getDevice(const QString &deviceId) const
 OathDeviceSessionProxy* OathManagerProxy::getDeviceSession(const QString &deviceId) const
 {
     return m_deviceSessions.value(deviceId, nullptr);
-}
-
-QList<OathCredentialProxy*> OathManagerProxy::getAllCredentials() const
-{
-    QList<OathCredentialProxy*> allCredentials;
-
-    for (const auto *device : m_devices) {
-        allCredentials.append(device->credentials());
-    }
-
-    return allCredentials;
-}
-
-int OathManagerProxy::totalCredentials() const
-{
-    int total = 0;
-    for (const auto *device : m_devices) {
-        total += static_cast<int>(device->credentials().size());
-    }
-    return total;
 }
 
 void OathManagerProxy::onInterfacesAdded(const QDBusMessage &message)
@@ -368,34 +320,9 @@ void OathManagerProxy::onInterfacesAdded(const QDBusMessage &message)
         qCDebug(OathManagerProxyLog) << "Device properties:" << deviceProps;
         qCDebug(OathManagerProxyLog) << "DeviceId (ID property):" << deviceProps.value(QLatin1String("ID"));
 
-        QHash<QString, QVariantMap> const emptyCredentials; // New device has no credentials yet
-        addDeviceProxy(path, deviceProps, sessionProps, emptyCredentials);
-        // The new proxies listen to the signals of the device only from now on. Get the state and the accounts
-        // that they have missed.
+        addDeviceProxy(path, deviceProps, sessionProps);
+        // The new proxies listen to the signals of the device only from now on. Get the state that they have missed.
         refreshManagedObjects();
-    }
-
-    // Handle credential additions via InterfacesAdded (needed after daemon restart)
-    if (interfacesMap.contains(QLatin1String(CREDENTIAL_INTERFACE))) {
-        QVariantMap const credProps = interfacesMap.value(QLatin1String(CREDENTIAL_INTERFACE)).toMap();
-
-        // Extract parent device path from credential path
-        // Format: /pl/jkolo/yubikey/oath/devices/<deviceId>/credentials/<credentialId>
-        QString devicePath;
-        if (path.contains(QLatin1String("/credentials/"))) {
-            devicePath = path.section(QLatin1String("/credentials/"), 0, 0);
-        }
-
-        if (!devicePath.isEmpty()) {
-            // Find device proxy by path and add credential
-            for (auto *device : std::as_const(m_devices)) {
-                if (device->objectPath() == devicePath) {
-                    qCDebug(OathManagerProxyLog) << "Forwarding credential to device proxy:" << path;
-                    device->addCredentialProxy(path, credProps);
-                    break;
-                }
-            }
-        }
     }
 }
 
@@ -409,8 +336,6 @@ void OathManagerProxy::onInterfacesRemoved(const QDBusObjectPath &objectPath,
     if (interfaces.contains(QLatin1String(DEVICE_INTERFACE))) {
         removeDeviceProxy(path);
     }
-
-    // Credential removals are handled by DeviceProxy's CredentialRemoved signal
 }
 
 void OathManagerProxy::onManagerPropertiesChanged(const QString &interfaceName,
@@ -428,11 +353,6 @@ void OathManagerProxy::onManagerPropertiesChanged(const QString &interfaceName,
     // Update cached manager properties
     if (changedProperties.contains(QStringLiteral("Version"))) {
         m_version = changedProperties.value(QStringLiteral("Version")).toString();
-    }
-
-    // Emit credentialsChanged if Credentials property changed
-    if (changedProperties.contains(QStringLiteral("Credentials"))) {
-        Q_EMIT credentialsChanged();
     }
 }
 
@@ -485,8 +405,7 @@ void OathManagerProxy::onDBusServiceUnregistered(const QString &serviceName)
 
 void OathManagerProxy::addDeviceProxy(const QString &devicePath,
                                         const QVariantMap &deviceProperties,
-                                        const QVariantMap &sessionProperties,
-                                        const QHash<QString, QVariantMap> &credentialObjects)
+                                        const QVariantMap &sessionProperties)
 {
     // Extract device ID from properties (ID property contains last path segment: serialNumber or dev_<deviceId>)
     QString const deviceId = deviceProperties.value(QStringLiteral("ID")).toString();
@@ -496,27 +415,18 @@ void OathManagerProxy::addDeviceProxy(const QString &devicePath,
         return;
     }
 
-    if (OathDeviceProxy *const device = m_devices.value(deviceId)) {
+    if (m_devices.contains(deviceId)) {
         m_deviceSessions.value(deviceId)->update(sessionProperties);
-        for (const auto &[path, properties] : credentialObjects.asKeyValueRange()) {
-            device->addCredentialProxy(path, properties);
-        }
         return;
     }
 
     // Create device proxy (this object becomes parent, so proxy is auto-deleted)
-    auto *device = new OathDeviceProxy(devicePath, deviceProperties, credentialObjects, this);
+    auto *device = new OathDeviceProxy(devicePath, deviceProperties, this);
     m_devices.insert(deviceId, device);
 
     // Create device session proxy (this object becomes parent, so proxy is auto-deleted)
     auto *session = new OathDeviceSessionProxy(devicePath, sessionProperties, this);
     m_deviceSessions.insert(deviceId, session);
-
-    // Connect to device signals for credential changes
-    connect(device, &OathDeviceProxy::credentialAdded,
-            this, &OathManagerProxy::credentialsChanged);
-    connect(device, &OathDeviceProxy::credentialRemoved,
-            this, &OathManagerProxy::credentialsChanged);
 
     // Forward device property changes (Device interface)
     connect(device, &OathDeviceProxy::detailsChanged,
@@ -532,8 +442,7 @@ void OathManagerProxy::addDeviceProxy(const QString &devicePath,
 
     qCDebug(OathManagerProxyLog) << "Added device and session proxies:" << deviceId
                                      << "Name:" << device->name()
-                                     << "State:" << static_cast<int>(session->state())
-                                     << "Credentials:" << device->credentials().size();
+                                     << "State:" << static_cast<int>(session->state());
     Q_EMIT deviceConnected(device);
 }
 

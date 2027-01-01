@@ -70,9 +70,6 @@ OathService::OathService(QObject *parent)
     connect(m_deviceManager.get(), &OathDeviceManager::deviceForgotten,
             this, &OathService::deviceForgotten);  // Forward signal directly
 
-    // Forward credential signals from service
-    connect(m_credentialService.get(), &CredentialService::credentialsUpdated,
-            this, &OathService::credentialsUpdated);
     connect(m_deviceManager.get(), &OathDeviceManager::credentialCacheFetchedForDevice,
             this, &OathService::onCredentialCacheFetched);
     connect(m_config.get(), &OathSettings::enableCredentialsCacheChanged,
@@ -146,19 +143,6 @@ DeviceInfo OathService::deviceInfo(const QString &deviceId)
     return m_deviceLifecycleService->deviceInfo(deviceId);
 }
 
-QList<OathCredential> OathService::getCredentials(const QString &deviceId)
-{
-    qCDebug(OathDaemonLog) << "OathService: Delegating getCredentials to CredentialService";
-    return m_credentialService->getCredentials(deviceId);
-}
-
-// ICredentialUpdateNotifier interface implementation
-QList<OathCredential> OathService::getCredentials()
-{
-    qCDebug(OathDaemonLog) << "OathService: Delegating getCredentials (all devices) to CredentialService";
-    return m_credentialService->getCredentials();
-}
-
 OathDevice* OathService::getDevice(const QString &deviceId)
 {
     return m_deviceLifecycleService->getDevice(deviceId);
@@ -208,7 +192,6 @@ void OathService::onCredentialCacheFetched(const QString &deviceId,
     if (m_config->enableCredentialsCache()) {
         rememberCredentials(deviceId, *credentials);
     }
-    Q_EMIT credentialsUpdated(deviceId);
 }
 
 void OathService::rememberCredentials(const QString &deviceId, const QList<OathCredential> &credentials)
@@ -232,10 +215,6 @@ void OathService::onCredentialsCacheSwitched()
     }
 
     clearCredentialsCacheIfDisabled();
-    const QList<OathDatabase::DeviceRecord> records = m_database->getAllDevices();
-    for (const OathDatabase::DeviceRecord &record : records) {
-        Q_EMIT credentialsUpdated(record.deviceId);  // nobody knows the accounts of a device that is not plugged in any more
-    }
 }
 
 void OathService::clearCredentialsCacheIfDisabled()

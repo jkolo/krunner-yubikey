@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 16:23+0100\n"
+"POT-Creation-Date: 2027-01-01 16:39+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -191,60 +191,57 @@ msgstr "Nieprawidłowy typ danych uwierzytelniających (musi być TOTP lub HOTP)
 msgid "Showing credential dialog"
 msgstr "Wyświetlanie okna dialogowego danych uwierzytelniających"
 
-#: src/daemon/runner/match_provider.cpp src/krunner/oathrunner.cpp
+#: src/daemon/runner/match_provider.cpp
 #, kde-format
 msgctxt "search keyword"
 msgid "add"
 msgstr "dodaj"
 
-#: src/daemon/runner/match_provider.cpp src/krunner/oathrunner.cpp
+#: src/daemon/runner/match_provider.cpp
 #, kde-format
 msgid "Add OATH to %1"
 msgstr "Dodaj OATH do %1"
 
-#: src/daemon/runner/match_provider.cpp src/krunner/oathrunner.cpp
+#: src/daemon/runner/match_provider.cpp
 #, kde-format
 msgid "Device is connected - ready to add"
 msgstr "Urządzenie jest podłączone - można dodać dane"
 
-#: src/daemon/runner/match_provider.cpp src/krunner/oathrunner.cpp
+#: src/daemon/runner/match_provider.cpp
 #, kde-format
 msgid "Device offline - will wait for connection"
 msgstr "Urządzenie niepodłączone - program poczeka na podłączenie"
 
-#: src/daemon/runner/match_provider.cpp src/krunner/matching/match_builder.cpp
+#: src/daemon/runner/match_provider.cpp
 #, kde-format
 msgid "YubiKey password required: %1"
 msgstr "Wymagane hasło YubiKey: %1"
 
-#: src/daemon/runner/match_provider.cpp src/krunner/matching/match_builder.cpp
+#: src/daemon/runner/match_provider.cpp
 #, kde-format
 msgid "Device: %1 - Click to enter password"
 msgstr "Urządzenie: %1 - Kliknij, aby wprowadzić hasło"
 
-#: src/daemon/runner/match_provider.cpp src/krunner/matching/match_builder.cpp
+#: src/daemon/runner/match_provider.cpp
 #, kde-format
 msgid "YubiKey OATH TOTP/HOTP"
 msgstr "YubiKey OATH TOTP/HOTP"
 
 #. i18n: file: src/config/oath_config.ui:214
 #. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
-#: src/daemon/runner/runner_service.cpp src/krunner/actions/action_manager.cpp
-#: src/krunner/oathrunner.cpp rc.cpp
+#: src/daemon/runner/runner_service.cpp rc.cpp
 #, kde-format
 msgid "Copy to clipboard"
 msgstr "Kopiuj do schowka"
 
 #. i18n: file: src/config/oath_config.ui:219
 #. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
-#: src/daemon/runner/runner_service.cpp src/krunner/actions/action_manager.cpp
-#: src/krunner/oathrunner.cpp rc.cpp
+#: src/daemon/runner/runner_service.cpp rc.cpp
 #, kde-format
 msgid "Type code"
 msgstr "Wpisz kod"
 
-#: src/daemon/runner/runner_service.cpp src/krunner/actions/action_manager.cpp
-#: src/krunner/oathrunner.cpp
+#: src/daemon/runner/runner_service.cpp
 #, kde-format
 msgid "Delete credential"
 msgstr "Usuń dane"
@@ -405,6 +402,19 @@ msgstr "Skanowanie ekranu"
 
 #: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
+msgid ""
+"Screenshot capture failed. Please ensure:\n"
+"• KDE/KWin compositor is running\n"
+"• No other screenshot tools are active\n"
+"• Daemon has proper D-Bus permissions"
+msgstr ""
+"Nie udało się przechwycić zrzutu ekranu. Upewnij się, że:\n"
+"• Kompozytor KDE/KWin jest uruchomiony\n"
+"• Żadne inne narzędzia do zrzutów ekranu nie są aktywne\n"
+"• Demon ma odpowiednie uprawnienia D-Bus"
+
+#: src/daemon/ui/add_credential_dialog.cpp
+#, kde-format
 msgid "Processing QR code"
 msgstr "Przetwarzanie kodu QR"
 
@@ -417,19 +427,6 @@ msgstr "Nie znaleziono kodu QR w zrzucie ekranu. Spróbuj ponownie."
 #, kde-format
 msgid "QR code scanned successfully. Please review the information below."
 msgstr "Kod QR zeskanowany pomyślnie. Sprawdź poniższe informacje."
-
-#: src/daemon/ui/add_credential_dialog.cpp
-#, kde-format
-msgid ""
-"Screenshot capture failed. Please ensure:\n"
-"• KDE/KWin compositor is running\n"
-"• No other screenshot tools are active\n"
-"• Daemon has proper D-Bus permissions"
-msgstr ""
-"Nie udało się przechwycić zrzutu ekranu. Upewnij się, że:\n"
-"• Kompozytor KDE/KWin jest uruchomiony\n"
-"• Żadne inne narzędzia do zrzutów ekranu nie są aktywne\n"
-"• Demon ma odpowiednie uprawnienia D-Bus"
 
 #: src/daemon/ui/error_text.cpp src/shared/ui/change_password_dialog_helper.cpp
 #: src/shared/ui/password_dialog_helper.cpp
@@ -548,7 +545,7 @@ msgstr ""
 msgid "<p>Then touch the device to confirm.</p>"
 msgstr "<p>Potem dotknij urządzenia, aby to potwierdzić.</p>"
 
-#: src/daemon/ui/key_dialogs.cpp src/krunner/oathrunner.cpp
+#: src/daemon/ui/key_dialogs.cpp
 #, kde-format
 msgid "Delete Credential?"
 msgstr "Usunąć dane?"
@@ -607,22 +604,6 @@ msgstr "Parametr licznika jest wymagany dla HOTP"
 #, kde-format
 msgid "Invalid counter value"
 msgstr "Nieprawidłowa wartość licznika"
-
-#: src/krunner/actions/action_manager.cpp
-#, kde-format
-msgid "Unknown action"
-msgstr "Nieznana akcja"
-
-#: src/krunner/oathrunner.cpp
-#, kde-format
-msgid ""
-"Are you sure you want to delete '%1' from your YubiKey?\n"
-"\n"
-"This action cannot be undone."
-msgstr ""
-"Czy na pewno chcesz usunąć '%1' z YubiKey?\n"
-"\n"
-"Tej operacji nie można cofnąć."
 
 #: src/shared/dbus/oath_device_proxy.cpp
 #, kde-format

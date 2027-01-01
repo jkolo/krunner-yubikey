@@ -10,6 +10,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDateTime>
+#include <QtConcurrent>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -17,11 +18,13 @@ namespace Daemon {
 SecretStorage::SecretStorage(QObject *parent)
     : QObject(parent)
 {
+    m_thread.setMaxThreadCount(1);
     qCDebug(SecretStorageLog) << "Initialized";
 }
 
 SecretStorage::~SecretStorage()
 {
+    m_thread.waitForDone();
     if (m_wallet) {
         delete m_wallet;
         m_wallet = nullptr;
@@ -143,19 +146,19 @@ bool SecretStorage::removePassword(const QString &deviceId)
     return true;
 }
 
-SecureMemory::SecureString SecretStorage::loadRestoreToken()
+QFuture<SecureMemory::SecureString> SecretStorage::loadRestoreToken()
 {
-    qCDebug(SecretStorageLog) << "Loading portal restore token from KWallet";
-    // Keep the token wrapped in SecureString end-to-end (it auto-wipes on destruction).
-    // The portal restore token is a reusable credential that auto-approves global
-    // keystroke injection, so it must not leak into a plain QString (TASK-033).
-    return loadPasswordSync(QString::fromLatin1(PORTAL_TOKEN_KEY));
+    return QtConcurrent::run(&m_thread, [this] { return loadPasswordSync(QString::fromLatin1(PORTAL_TOKEN_KEY)); });
 }
 
-bool SecretStorage::saveRestoreToken(const QString &token)
+void SecretStorage::saveRestoreToken(const QString &token)
 {
-    qCDebug(SecretStorageLog) << "Saving portal restore token to KWallet";
-    return savePassword(token, QString::fromLatin1(PORTAL_TOKEN_KEY));
+    m_thread.start([this, token] {
+        const QString key = QString::fromLatin1(PORTAL_TOKEN_KEY);
+        if (!(token.isEmpty() ? removePassword(key) : savePassword(token, key))) {
+            qCWarning(SecretStorageLog) << "Could not store the token of the portal";
+        }
+    });
 }
 
 } // namespace Daemon

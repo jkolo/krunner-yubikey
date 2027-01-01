@@ -291,7 +291,7 @@ bool PortalTextInput::createSession()
     tokenTimer.start();
     SecureMemory::SecureString restoreToken;
     if (m_secretStorage) {
-        restoreToken = m_secretStorage->loadRestoreToken();
+        restoreToken = m_secretStorage->loadRestoreToken().takeResult();
         qCDebug(TextInputLog) << "PortalTextInput: [TIMING] Restore token load took"
                                << tokenTimer.elapsed() << "ms, empty:" << restoreToken.isEmpty();
     }
@@ -459,11 +459,7 @@ bool PortalTextInput::createSession()
 
         // Save to KWallet for persistence across daemon restarts
         if (m_secretStorage) {
-            if (m_secretStorage->saveRestoreToken(newToken)) {
-                qCDebug(TextInputLog) << "PortalTextInput: Restore token saved to KWallet for future sessions";
-            } else {
-                qCWarning(TextInputLog) << "PortalTextInput: Failed to save restore token to KWallet";
-            }
+            m_secretStorage->saveRestoreToken(newToken);
         } else {
             qCWarning(TextInputLog) << "PortalTextInput: No SecretStorage available, token won't persist across restarts";
         }

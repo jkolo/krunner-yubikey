@@ -7,9 +7,11 @@
 
 #include "../utils/secure_memory.h"
 
+#include <QFuture>
 #include <QMutex>
 #include <QObject>
 #include <QString>
+#include <QThreadPool>
 
 // Forward declarations for KDE classes (must be outside namespace)
 namespace KWallet
@@ -64,17 +66,16 @@ public:
     virtual bool removePassword(const QString &deviceId);
 
     /**
-     * @brief Loads portal restore token from KWallet
-     * @return SecureString with the token (auto-wiped on destruction), empty if not found
+     * @brief Loads the token with which the portal does not ask the user for permission again
+     *
+     * A thread of its own does it, because KWallet may have to ask the user for the password of the wallet.
+     *
+     * @return The token, empty if there is none
      */
-    SecureMemory::SecureString loadRestoreToken();
+    [[nodiscard]] QFuture<SecureMemory::SecureString> loadRestoreToken();
 
-    /**
-     * @brief Saves portal restore token to KWallet
-     * @param token Token to save
-     * @return true if successful
-     */
-    bool saveRestoreToken(const QString &token);
+    /// Saves the token for the next time, also in the other thread. An empty one is forgotten.
+    void saveRestoreToken(const QString &token);
 
 private:
     KWallet::Wallet *m_wallet = nullptr;
@@ -91,6 +92,8 @@ private:
 
     /// Needs m_walletMutex locked
     bool ensureWalletOpen();
+
+    QThreadPool m_thread;  ///< Has only one, so what comes later overwrites what was earlier
 };
 
 } // namespace Daemon

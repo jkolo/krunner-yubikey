@@ -23,6 +23,7 @@ set_source_files_properties(helpers/isolation.cpp PROPERTIES COMPILE_DEFINITIONS
 configure_file(${CMAKE_SOURCE_DIR}/src/daemon/krunner_yubikey.notifyrc data/knotifications6/krunner_yubikey.notifyrc COPYONLY)
 
 add_library(test_mocks STATIC
+    mocks/fake_modifier_keys.h
     mocks/mock_clipboard_manager.cpp
     mocks/mock_dbus_notification_manager.cpp
     mocks/mock_notification_orchestrator.cpp
@@ -40,6 +41,7 @@ target_link_libraries(test_mocks PUBLIC yubikey_oath_core)
 add_library(test_fakes STATIC
     fakes/fake_kwin.cpp
     fakes/fake_notifications.h
+    fakes/fake_portal.cpp
     fakes/fake_wallet.h
 )
 target_link_libraries(test_fakes PUBLIC Qt6::DBus Qt6::Gui PRIVATE ZXing::ZXing)
@@ -63,6 +65,7 @@ ecm_add_tests(
     test_device_model.cpp
     test_flexible_display_strategy.cpp
     test_modifier_key_checker.cpp
+    test_modifier_keys.cpp
     test_notification_orchestrator.cpp
     test_notification_utils.cpp
     test_oath_database.cpp
@@ -93,6 +96,7 @@ ecm_add_tests(
     test_notifier.cpp
     test_oath_dbus_service.cpp
     test_password.cpp
+    test_portal_keyboard.cpp
     test_secret_storage.cpp
     LINK_LIBRARIES test_environment daemon_test
 )

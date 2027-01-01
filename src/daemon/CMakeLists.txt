@@ -27,6 +27,8 @@ add_library(yubikey_oath_core STATIC
     dbus/oath_manager_object.cpp
     infrastructure/pcsc_worker_pool.cpp
     input/modifier_key_checker.cpp
+    input/modifier_keys.cpp
+    input/portal_keyboard.cpp
     input/portal_text_input.cpp
     input/text_input_factory.cpp
     input/x11_text_input.cpp
@@ -75,6 +77,7 @@ target_link_libraries(yubikey_oath_core
     PUBLIC
         yubikey_oath_shared
         KF6::ConfigCore
+        KF6::GuiAddons
         KF6::Notifications
         KF6::Wallet
         KF6::WidgetsAddons
@@ -82,7 +85,6 @@ target_link_libraries(yubikey_oath_core
         Qt6::Sql
         Qt6::Widgets
     PRIVATE
-        KF6::GuiAddons
         PkgConfig::LIBPORTAL_QT6
         PkgConfig::X11
         ZXing::ZXing

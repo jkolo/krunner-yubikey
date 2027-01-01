@@ -68,12 +68,17 @@ private Q_SLOTS:
     void testKeepsRestoreToken()
     {
         SecretStorage storage;
-        QCOMPARE(storage.loadRestoreToken().data(), QString());
+        QCOMPARE(restoreToken(storage), QString());
 
-        QVERIFY(storage.saveRestoreToken("token"));
+        storage.saveRestoreToken("token");
 
-        QCOMPARE(storage.loadRestoreToken().data(), QStringLiteral("token"));
+        QCOMPARE(restoreToken(storage), QStringLiteral("token"));
         QCOMPARE(m_wallet->password("yubikey_portal_restore_token"), QStringLiteral("token"));
+
+        storage.saveRestoreToken(QString());
+
+        QCOMPARE(restoreToken(storage), QString());
+        QCOMPARE(m_wallet->password("yubikey_portal_restore_token"), QString());
     }
 
     /// The KWallet library notices a closed wallet only in a thread with an event loop, which a worker does not have
@@ -164,6 +169,13 @@ private Q_SLOTS:
     }
 
 private:
+    /// Waits as the daemon does. takeResult() would not wait for its turn, but load the token in this thread at once.
+    static QString restoreToken(SecretStorage &storage)
+    {
+        QFuture<SecureMemory::SecureString> token = storage.loadRestoreToken();
+        return QTest::qWaitFor([&token] { return token.isFinished(); }) ? token.takeResult().data() : QStringLiteral("no answer");
+    }
+
     /// KWallet does this with a wallet that nobody has used for a while
     void closeWallet()
     {

@@ -1,12 +1,12 @@
 # Environment for building and testing the program, for podman, docker and buildah.
 # The CI works in the stage "builder", scripts/run-tests-podman.sh in the stage "test".
 
-# Tools and libraries
+# Tools and libraries, and a font, without which test_kcm does not find all buttons
 FROM docker.io/library/archlinux:latest AS builder
 RUN pacman -Syu --noconfirm --needed \
         base-devel ccache clang cmake extra-cmake-modules gcovr git \
         kcmutils kconfig kcoreaddons kguiaddons ki18n knotifications krunner kwallet kwidgetsaddons kwindowsystem \
-        kirigami pcsclite qqc2-desktop-style qt6-base qt6-declarative zxing-cpp \
+        kirigami pcsclite qqc2-desktop-style qt6-base qt6-declarative ttf-dejavu zxing-cpp \
     && rm -rf /var/cache/pacman/pkg/*
 ENV PATH="/usr/lib/ccache/bin:$PATH" CCACHE_MAXSIZE=2G
 WORKDIR /workspace

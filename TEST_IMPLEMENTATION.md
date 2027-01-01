@@ -42,9 +42,13 @@ stand-in for another service on it:
 
 | Stand-in | For | Can |
 |---|---|---|
-| `fakes/fake_notifications.h` | Plasma's notifications | tell what the user has seen |
+| `fakes/fake_notifications.h` | Plasma's notifications | tell what the user sees and has seen, click a button, close, refuse repetitions like Plasma, take long to answer |
+| `fakes/fake_portal.h` | the portal that types | give permission, refuse, hesitate, fail, end its sessions, tell what has been typed |
 | `fakes/fake_wallet.h` | KWallet | keep passwords, take long to open, stay locked, invalidate handles |
 | `fakes/fake_kwin.h` | KWin's screenshots | show a QR code, refuse, stop in the middle of the picture |
+
+`mocks/fake_modifier_keys.h` holds modifier keys. It is no service, so a test hands it to its own `ActionController`, see
+`test_typing`.
 
 ## Emulated keys
 

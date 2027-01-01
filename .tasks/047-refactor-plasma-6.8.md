@@ -7,12 +7,12 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 90 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 98 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
 A58–A60 przy recenzji. A61–A64 pochodzą z etapu 2, z nowych testów, a A65 z recenzji tego etapu. A66 była w dzienniku
 usługi po pierwszym sprawdzeniu z kluczem. A67–A75 znalazły się w etapie 3, przy pisaniu protokołu od nowa,
-a A76–A90 przy jego recenzjach.
+a A76–A90 przy jego recenzjach. A91 i A92 znalazły się w testach etapu 4, a A93–A98 przy jego recenzji.
 
 ## Decyzje właściciela
 
@@ -30,7 +30,7 @@ a A76–A90 przy jego recenzjach.
 | 1 | Najgroźniejsze błędy | zrobiony 2026-12-22 |
 | 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzony z YubiKeyem |
 | 3 | Protokół, błędy, modele | zrobiony 2026-12-23, niesprawdzony z prawdziwym kluczem: punkty drugiego sprawdzenia przechodzą do trzeciego (YubiKey i Nitrokey) |
-| 4 | Akcje, powiadomienia, wpisywanie | otwarty |
+| 4 | Akcje, powiadomienia, wpisywanie | zrobiony 2027-01-01, czeka na sprawdzenie z YubiKeyem i Nitrokeyem |
 | 5 | Wyniki w KRunnerze | otwarty |
 | 6 | Okno ustawień | otwarty |
 | 7 | Klucze i wątki | otwarty |
@@ -65,16 +65,16 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A13 | „Wymagaj dotyku” niedostępne dla nowych Nitrokeyów | `daemon/ui/add_credential_dialog.cpp:234` | średnia | czytanie | 3 | **niepotwierdzona**: Nitrokey podaje wersję aplikacji sekretów (4.x), a nie firmware, więc dawna granica 4.2.4 zawsze go przepuszczała. Pilnuje tego teraz `test_add_credential` (`testOffersOnlyWhatKeyCanDo`) |
 | A14 | Aplikacja „Management” to w rzeczywistości OTP; gdy OTP jest wyłączone, brakuje numeru seryjnego i NFC | `daemon/oath/management_protocol.cpp:17,41` | średnia | czytanie, yubikit | 3 | naprawione: `test_device_details` (`testManagement`, `testOtp`), `test_key_models` (`testRecognizesKey`); do sprawdzenia na prawdziwym kluczu. Dwie zapasowe drogi zniknęły: numer z PIV (Management odpowiada na każdym kluczu, który ma go w PIV) i zgadywanie z nazwy czytnika |
 | A15 | Dwa różne wpisy mogą dostać tę samą ścieżkę D-Bus | `daemon/utils/credential_id_encoder.cpp:14`, `daemon/dbus/credential_object_manager.cpp:39` | średnia | czytanie, skutek niesprawdzony | 5 | otwarte |
-| A16 | „Anuluj” przy dotknięciu nie anuluje: kod i tak trafia do schowka | `daemon/workflows/touch_workflow_coordinator.cpp:268`, `daemon/dbus/oath_credential_object.cpp:177` | wysoka | czytanie | 4 | otwarte |
-| A17 | Limit czasu dotknięcia nie działa na zwykłej drodze | `oath_credential_object.cpp:177` | średnia | czytanie | 4 | otwarte |
-| A18 | Komunikaty o nieudanym wpisywaniu nigdy się nie pokazują | `daemon/actions/action_executor.h:140`, `action_executor.cpp:43,51,85,101` | wysoka | czytanie | 4 | otwarte |
-| A19 | Przytrzymany klawisz modyfikujący zamraża daemona do 15 s | `daemon/input/modifier_key_checker.cpp:408`, `action_executor.cpp:153-167` | wysoka | czytanie | 4 | otwarte |
-| A20 | Zakładanie sesji portalu kręci zagnieżdżoną pętlą do 30 s, pierwszy raz przed rejestracją obiektu D-Bus | `daemon/input/portal_text_input.cpp:243,374`, `daemon/actions/oath_action_coordinator.cpp:105` | wysoka | czytanie | 4 | otwarte |
-| A21 | Wpisywanie zakłada amerykański układ klawiatury (cyfry na układzie polskim działają) | `portal_text_input.cpp:575` | średnia | czytanie | 4 | otwarte |
-| A22 | X11: kod widoczny na liście procesów (`xdotool type <kod>`) | `daemon/input/x11_text_input.cpp:31` | wysoka na X11 | czytanie | 4 | otwarte |
-| A23 | Powiadomienia mieszają sobie przyciski i ikony | `daemon/notification/dbus_notification_manager.h:101-103` | średnia | czytanie | 4 | otwarte |
-| A24 | Wyłączenie powiadomienia w Ustawieniach systemowych nie działa dla kodów; „postęp” wysyłany w podpowiedzi `value`, której Plasma nie czyta | `daemon/workflows/notification_orchestrator.cpp`, `notification_utils.h` | średnia | czytanie, notatki z Prithee | 4 | otwarte |
-| A25 | Powiadomienia bez limitu czasu zostają po zakończeniu daemona | jak wyżej | niska | wcześniejsze zadanie | 4 | otwarte |
+| A16 | „Anuluj” przy dotknięciu nie anuluje: kod i tak trafia do schowka | `daemon/workflows/touch_workflow_coordinator.cpp:268`, `daemon/dbus/oath_credential_object.cpp:177` | wysoka | czytanie, test | 4 | naprawione: `test_actions` (`testCancelledActionDoesNothing`, kopiowanie i wpisywanie) |
+| A17 | Limit czasu dotknięcia nie działa na zwykłej drodze | `oath_credential_object.cpp:177` | średnia | czytanie, test | 4 | naprawione: `test_actions` (`testWaitsForTouchOnlySoLong`, także przy wyłączonych powiadomieniach) |
+| A18 | Komunikaty o nieudanym wpisywaniu nigdy się nie pokazują | `daemon/actions/action_executor.h:140`, `action_executor.cpp:43,51,85,101` | wysoka | czytanie, test | 4 | naprawione: `test_actions` (`testCopiesCodeThatCannotBeTyped`, `testTellsWhyThereIsNoCode`), `test_typing`. Dotąd powodu nie było widać także przy nieudanym kopiowaniu |
+| A19 | Przytrzymany klawisz modyfikujący zamraża daemona do 15 s | `daemon/input/modifier_key_checker.cpp:408`, `action_executor.cpp:153-167` | wysoka | czytanie, pomiar | 4 | naprawione: `test_typing` (`testWaitsUntilModifierKeysAreReleased`, `testCopiesCodeIfKeysAreHeldForTooLong`). Zmierzone na starych klasach: wątek główny stał 15,1 s |
+| A20 | Zakładanie sesji portalu kręci zagnieżdżoną pętlą do 30 s, pierwszy raz przed rejestracją obiektu D-Bus | `daemon/input/portal_text_input.cpp:243,374`, `daemon/actions/oath_action_coordinator.cpp:105` | wysoka | czytanie, pomiar | 4 | naprawione: `test_portal_keyboard` (`testTypesAfterPermission`, `testTypesWhilePreparing`), `test_typing` (`testDoesNotWaitForPermissionForever`). Zmierzone na starych klasach: 4,2 s, gdy użytkownik zastanawia się 4 s |
+| A21 | Wpisywanie zakłada amerykański układ klawiatury (cyfry na układzie polskim działają) | `portal_text_input.cpp:575` | średnia | czytanie, test na starych klasach | 4 | naprawione: `test_portal_keyboard`, `test_typing` (`testTypesCode`): portal dostaje znaki, a nie numery klawiszy |
+| A22 | X11: kod widoczny na liście procesów (`xdotool type <kod>`) | `daemon/input/x11_text_input.cpp:31` | wysoka na X11 | czytanie | 4 | usunięte razem z obsługą X11; samej usterki nie odtwarzano |
+| A23 | Powiadomienia mieszają sobie przyciski i ikony | `daemon/notification/dbus_notification_manager.h:101-103` | średnia | czytanie, test | 4 | naprawione: `test_actions` (`testNotificationsKeepTheirButtons`) |
+| A24 | Wyłączenie powiadomienia w Ustawieniach systemowych nie działa dla kodów; „postęp” wysyłany w podpowiedzi `value`, której Plasma nie czyta | `daemon/workflows/notification_orchestrator.cpp`, `notification_utils.h` | średnia | czytanie, notatki z Prithee, test | 4 | naprawione: `test_actions` (`testNotificationsCanBeSwitchedOffInSystemSettings`); podpowiedź `value` usunięta |
+| A25 | Powiadomienia bez limitu czasu zostają po zakończeniu daemona | jak wyżej | niska | wcześniejsze zadanie, test | 4 | naprawione: `test_actions` (`testNotificationsEndWithDaemon`), `test_daemon_process` (`testLeavesNoNotification`, także gdy daemon czeka na klucz i zostaje zabity) |
 | A26 | KRunner: dane czytane z jednego wątku i zmieniane z drugiego (możliwa awaria całego KRunnera) | `krunner/oathrunner.cpp` (`match()`), `shared/dbus/oath_manager_proxy.cpp` | wysoka | czytanie | 5 | otwarte |
 | A27 | Okno hasła w KRunnerze obsługiwane z niewłaściwego wątku | `oathrunner.cpp` (`showPasswordDialog()`), `shared/ui/password_dialog_helper.cpp` | wysoka | czytanie | 5 | otwarte |
 | A28 | „Add OATH…” na szczycie wyników dla każdego słowa zawierającego „add”, np. „address” | `oathrunner.cpp` (`match()`) | średnia | czytanie | 5 | otwarte |
@@ -86,7 +86,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A34 | Lista kluczy w ustawieniach nie działa z klawiatury ani z czytnikiem ekranu | `config/device_delegate.cpp`, `device_card_painter.cpp`, `device_card_layout.cpp` | średnia | czytanie | 6 | otwarte |
 | A35 | Różne wartości domyślne w trzech miejscach | `shared/config/yubikey_oath.kcfg:42`, `daemon/config/daemon_configuration.cpp:77,92,102`, `krunner/config/krunner_configuration.cpp:101,106` | średnia | czytanie | 2 | naprawione: jeden opis ustawień `shared/config/oath_settings.kcfg` (`test_settings`). Użytkownik różnic nie widział: dotyczyły tylko wartości, z których dany program nie korzystał |
 | A36 | Zmiana ustawień niezauważona, jeśli plik nie istniał przy starcie | obie klasy konfiguracji (`QFileSystemWatcher`) | średnia | czytanie | 2 | naprawione: `test_oath_dbus_service` (`testCopiesCodeWhenKeyComesBack`), `test_settings` (`testFollowsFile`) |
-| A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 3 (lista kluczy), 4 (token), 7 | otwarte. Lista kluczy już nie pyta portfela o hasła odłączonych kluczy, więc nie prosi on o odblokowanie zaraz po zalogowaniu (`test_password`, `testDoesNotOpenWalletForUnpluggedKey`) |
+| A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 3 (lista kluczy), 4 (token), 7 | otwarte. Lista kluczy już nie pyta portfela o hasła odłączonych kluczy, więc nie prosi on o odblokowanie zaraz po zalogowaniu (`test_password`, `testDoesNotOpenWalletForUnpluggedKey`). Token portalu czyta i zapisuje osobny wątek, pierwszy raz po podłączeniu klucza (`test_portal_keyboard`) |
 | A38 | Klucz widoczny w dwóch czytnikach rozłącza się po wyjęciu z drugiego | `daemon/oath/oath_device_manager.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
 | A39 | Klucz włożony do 500 ms po „Zapomnij” zostaje niewidoczny; hasło zapomnianego klucza może zostać | `device_lifecycle_service.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
 | A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa (usunięty w etapie 1 razem z B06) | `daemon/oath/oath_device_manager.cpp` (`onConnected()`) | średnia | wcześniejsze zadanie | 7 | otwarte. Ponawiać też nieudany odczyt listy kont: klucz w stanie „błąd” wraca dziś dopiero po ponownym włożeniu |
@@ -139,13 +139,21 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A87 | Przełączenie pamięci kont działa z opóźnieniem: po wyłączeniu zostają w KRunnerze konta odłączonych kluczy, a po włączeniu nic nie jest zapamiętane do następnego odczytu | `daemon/services/oath_service.cpp` | niska | recenzja etapu 3, test | 3 | naprawione: `test_oath_dbus_service` (`testHidesAccountsOfUnpluggedKeyWhenCacheIsSwitchedOff`, `testRemembersAccountsOfPluggedInKeyWhenCacheIsSwitchedOn`) |
 | A88 | Pośrednik D-Bus w KRunnerze i ustawieniach pomija dane znanego klucza z `InterfacesAdded` | `shared/dbus/oath_manager_proxy.cpp` (`addDeviceProxy()`) | niska | recenzja etapu 3 | 3 | **niepotwierdzone**: te same dane przychodzą w `PropertiesChanged` (`test_yubikey_proxy`, `testNoticesWhatIsNewAboutKey`). Zostaje ułamek sekundy przy zakładaniu pośrednika, który zniknie razem z nim w etapie 6 |
 | A89 | Nitrokey 3 z firmware starszym niż 1.5 i ustawionym PIN-em w ogóle się nie pokazuje, bo nie podaje wtedy żadnego identyfikatora | `daemon/oath/oath_protocol.cpp` (`parseSelectResponse()`) | średnia | recenzja etapu 3, kod Nitrokey, test | 3 | naprawione: `test_oath_device_manager` (`testKnowsOldNitrokeyAgain`), `test_key_models` (`testRecognizesKey`). Do sprawdzenia na prawdziwym kluczu |
-| A90 | Akcja czekająca na klucz przepada, gdy klucz zniknie tuż po odczytaniu kont, a przed policzeniem kodu (np. po krótkim przyłożeniu do czytnika NFC): program zgłasza „Failed to generate code”, zamiast czekać dalej | `daemon/workflows/reconnect_workflow_coordinator.cpp` (`onDeviceAuthenticationSuccess()`), `daemon/actions/oath_action_coordinator.cpp` (`executeActionInternal()`) | niska | recenzja etapu 3 | 4 | otwarte |
+| A90 | Akcja czekająca na klucz przepada, gdy klucz zniknie tuż po odczytaniu kont, a przed policzeniem kodu (np. po krótkim przyłożeniu do czytnika NFC): program zgłasza „Failed to generate code”, zamiast czekać dalej | `daemon/workflows/reconnect_workflow_coordinator.cpp` (`onDeviceAuthenticationSuccess()`), `daemon/actions/oath_action_coordinator.cpp` (`executeActionInternal()`) | niska | recenzja etapu 3, test | 4 | naprawione: `test_actions` (`testStillWaitsIfKeyDisappearsBeforeItCalculates`, `testStillWaitsIfKeyIsBackAtOnce`) |
+| A91 | Przy koncie HOTP z wymaganym dotknięciem program nie prosi o dotknięcie, bo YubiKey nie podaje, że to konto go wymaga. Klucz mruga, a na ekranie nie ma nic | `daemon/services/credential_service.cpp` | niska | test, `ykman` | 4 | naprawione: prośba pojawia się, gdy klucz nie odpowie przez pół sekundy, tak jak w `ykman`. `test_actions` (`testAsksForTouchOfAccountThatCounts`) |
+| A92 | Gdy drugie powiadomienie jest takie samo jak poprzednie sprzed niecałej sekundy, Plasma je odrzuca, więc ponowionej prośby o dotknięcie albo podłączenie klucza nie widać | `daemon/actions/notifier.cpp` | niska | test | 4 | naprawione: powtórzona prośba pojawia się po sekundzie. `test_actions` (`testOneTouchIsEnoughAfterCancelling`, `testStillWaitsIfKeyDisappearsBeforeItCalculates`) |
+| A93 | Gdy inny program usunie hasło, którego daemon nie znał, konta klucza zostają nieodczytane do następnego włożenia, a wybranie konta nie daje kodu | `daemon/oath/oath_device.cpp` (`generateCode()`) | niska | recenzja etapu 4, test | 4 | naprawione: daemon czyta wtedy konta i dopiero potem liczy kod. `test_actions` (`testWorksAfterAnotherProgramHasRemovedPassword`) |
+| A94 | Dopóki inna aplikacja zajmuje klucz, program nic nie mówi i czeka bez końca. Gdy klucz się zwolni, wpisuje kod do okna, które akurat ma fokus | `daemon/actions/code_request.cpp` | średnia | recenzja etapu 4, test | 4 | naprawione: po 20 s powiadomienie z powodem i koniec. `test_typing` (`testDoesNotWaitForeverForKeyInUse`) |
+| A95 | Żądanie zastąpione nowym, zanim klucz dostał polecenie, i tak liczy kod (licznik HOTP rośnie, a konto z dotknięciem blokuje klucz na 15 s). Nowe żądanie nie mówi, że klucz czeka jeszcze na dotknięcie dla poprzedniego | `daemon/services/credential_service.cpp` | średnia | recenzja etapu 4, test | 4 | naprawione: niechciane obliczenie nie dostaje polecenia, a prośba o dotknięcie pojawia się od razu. `test_actions` (`testReplacedActionDoesNotUseKey`, `testOneTouchIsEnoughIfKeyWasBeingRead`) |
+| A96 | Sesja portalu: odnowiona po cichym zakończeniu starej bywa przez nią zamykana, przygotowana na zapas nie odnawia się wcale, a anulowany tekst wpisuje się do końca albo wywołuje pytanie o zgodę | `daemon/input/portal_keyboard.cpp` | średnia | recenzja etapu 4, test | 4 | naprawione: `test_portal_keyboard` (`testSessionEnds`, `testPreparedSessionEnds`, `testCanceledTextIsNotTypedToTheEnd`, `testDoesNotAskForCanceledText`) |
+| A97 | Powiadomienie zostaje na ekranie na stałe: o problemie, gdy daemon skończy pracę; o kodzie, gdy pulpit zamyka poprzednie z opóźnieniem; każde, gdy jego treść zmieni się tuż przed zamknięciem | `daemon/actions/notifier.cpp` | średnia | recenzja etapu 4, test, źródła KNotification | 4 | naprawione: `test_actions` (`testNotificationsEndWithDaemon`), `test_notifier` (`testNextCodeEndsIfLastOneIsClosedLate`, `testClosesNotificationThatHasJustChanged`) |
+| A98 | „Zapomnij” nie kończy akcji, która czeka na ten klucz. Czas na podłączenie klucza nie liczy się od nowa, gdy klucz już raz wrócił | `daemon/actions/action_controller.cpp`, `code_request.cpp` | niska | recenzja etapu 4, test | 4 | naprawione: `test_actions` (`testForgetEndsAction`, `testWaitsForKeyAsLongEachTime`) |
 
 ### B. Budowa programu
 
 | ID | Ustalenie | Miejsce | Etap | Wynik |
 |---|---|---|---|---|
-| B01 | Dwie równoległe drogi wykonania akcji (obiekt wpisu i koordynator po ponownym włożeniu klucza) z różnym zachowaniem | `daemon/dbus/oath_credential_object.cpp`, `daemon/actions/`, `daemon/workflows/` | 4 | otwarte |
+| B01 | Dwie równoległe drogi wykonania akcji (obiekt wpisu i koordynator po ponownym włożeniu klucza) z różnym zachowaniem | `daemon/dbus/oath_credential_object.cpp`, `daemon/actions/`, `daemon/workflows/` | 4 | zrobione: każda akcja to jeden `CodeRequest`, którym zarządza `ActionController` |
 | B02 | W procesie KRunnera żyje wtyczka, proxy, pamięć podręczna i okna (razem ok. 4,5 tys. linii) | `krunner/`, `shared/dbus/`, `shared/ui/` | 5 | otwarte |
 | B03 | Sygnał o kluczu przechodzi przez pięć klas; `OathService` to głównie przekazywanie; deklaracje bez definicji | `daemon/services/oath_service.h:355,364`, `credential_service.h:163,174` | 7 | otwarte |
 | B04 | `listDevices()` wygląda na odczyt, a pisze do bazy i czyta portfel | `device_lifecycle_service.cpp` | 7 | otwarte |
@@ -160,8 +168,8 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | B13 | Część wspólna korzysta z nagłówków daemona | `shared/dbus/oath_manager_proxy.cpp:7`, `shared/utils/device_name_formatter.cpp` | 2, 6 | w części: `device_name_formatter` jest w daemonie (etap 2), `oath_manager_proxy.cpp` zniknie w etapie 6 razem ze swoim nagłówkiem daemona |
 | B14 | Martwy kod: `async_waiter.*`, `parseYkmanOutput()`, `reconnectCard()` (usunięte z B06), `cancelPendingOperation()`, `hasConnectedDevices()`, pośrednie metody `OathService`, stare typy D-Bus | różne | 2 | zrobione: ok. 2100 wierszy mniej; to, czego nie używa żaden program, wskazał linker (`--gc-sections`), a testy usuniętych funkcji sprawdzają teraz te, których program używa |
 | B15 | Zbędne opakowania: `DeferredExecution`, `FormatOptionsBuilder`, `CredentialFormatter`, `CredentialFinder`, ręczne porównania `Version` | `shared/`, `daemon/utils/` | 2, 3, 5 | częściowo: `DeferredExecution` i ręczne porównania `Version` usunięte, reszta w etapie 5 |
-| B16 | Trzy osobne instancje klienta powiadomień | `daemon/actions/`, `daemon/services/credential_service.cpp`, `daemon/services/oath_service.cpp` | 4 | otwarte |
-| B17 | `AsyncResult` używany tylko we własnym nagłówku, `DBusConnectionHelper` tylko przez klienta powiadomień | `shared/common/async_result.h`, `shared/dbus/dbus_connection_helper.h` | 2, 4 | częściowo: `AsyncResult` usunięty, `DBusConnectionHelper` w etapie 4 |
+| B16 | Trzy osobne instancje klienta powiadomień | `daemon/actions/`, `daemon/services/credential_service.cpp`, `daemon/services/oath_service.cpp` | 4 | zrobione: jeden `Notifier` |
+| B17 | `AsyncResult` używany tylko we własnym nagłówku, `DBusConnectionHelper` tylko przez klienta powiadomień | `shared/common/async_result.h`, `shared/dbus/dbus_connection_helper.h` | 2, 4 | zrobione: oba usunięte |
 | B18 | Klient podaje stałą wersję „2.0.0” i obsługuje właściwość `Credentials`, której nie ma | `shared/dbus/oath_manager_proxy.cpp:56,431` | 6 | otwarte |
 
 ### C. Budowanie, testy, pakiet, dokumentacja
@@ -171,7 +179,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | C01 | Każdy test kompiluje źródła programu od nowa; 958 linii CMake, 283 wpisy źródeł | `tests/CMakeLists.txt` | 2 | zrobione: biblioteka `yubikey_oath_core`; `tests/CMakeLists.txt` 935 → 137 linii, kompilacji 548 → 215 |
 | C02 | clang-tidy włączony domyślnie jako błąd; z wersją 23 budowanie nie przechodzi | `CMakeLists.txt`, `.clang-tidy` | 2, zakończenie | zrobione: `src/` bez uwag; reguły obejmują teraz nagłówki i analizator, których przez błędy w `.clang-tidy` nigdy nie sprawdzano (analizator nie znalazł usterki); preset `clang-tidy` |
 | C03 | Brak minimalnych wersji Qt i KF; CMake 3.16, ECM 6.0.0 | `CMakeLists.txt` | 2 | zrobione: CMake 3.25, Qt 6.12, KF i ECM 6.33; przestarzałe API nie jest deklarowane |
-| C04 | Prawdopodobnie zbędne zależności: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland (rozstrzygnie kompilacja) | `CMakeLists.txt`, `src/*/CMakeLists.txt` | 2, 4 | zrobione: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland, Xtst i xkbcommon usunięte, program kompiluje się bez nich; libportal i X11 znikną w etapie 4 |
+| C04 | Prawdopodobnie zbędne zależności: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland (rozstrzygnie kompilacja) | `CMakeLists.txt`, `src/*/CMakeLists.txt` | 2, 4 | zrobione: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland, Xtst i xkbcommon usunięte, program kompiluje się bez nich; w etapie 4 także libportal i X11 |
 | C05 | CI nie egzekwuje clang-tidy (`\|\| true`), buduje to samo kilka razy, wywołuje `podman` w obrazach, które raczej go nie mają | `.gitlab-ci.yml`, `Containerfile` | 2 | zrobione: jedno budowanie, zadania `build`, `test` i `clang-tidy` przeszły w kontenerze tymi samymi poleceniami. Pełny przebieg na GitLabie dopiero po wypchnięciu. Zadania wydania nie działają i zostały bez zmian (`docs/CI_CD.md`) |
 | C06 | Brak pliku licencji; pliki i README podają GPL 2.0+, paczka, kontener i znaczek w README 3.0; obcy nagłówek w `version.h.in` | nagłówki SPDX, `README.md:7,346`, `yubikeyrunner.json`, `Containerfile:192`, PKGBUILD | 2 | zrobione: `LICENSE`, GPL-3.0-or-later we wszystkich plikach źródłowych, w README i metadanych; `version.h.in` zastąpiło `ecm_setup_version()` |
 | C07 | README opisuje inne wersje, klasy, skróty i adres repozytorium | `README.md` | zakończenie | otwarte |
@@ -188,13 +196,13 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | ID | Możliwość | Zastępuje | Etap | Wynik |
 |---|---|---|---|---|
 | D01 | Runner przez D-Bus z tokenem aktywacji okna i własnym modułem ustawień | wtyczkę w procesie KRunnera | 5 | otwarte |
-| D02 | `KModifierKeyInfo` (stan klawiszy z KWin) | czytanie `/dev/input` i odpytywanie co 30 ms | 4 | otwarte |
-| D03 | Portal z symbolami klawiszy (keysym), asynchronicznie przez QtDBus | tabelę układu amerykańskiego, libportal i zagnieżdżone pętle | 4 | otwarte |
-| D04 | `KNotification` | własnego klienta powiadomień | 4 | otwarte |
+| D02 | `KModifierKeyInfo` (stan klawiszy z KWin) | czytanie `/dev/input` i odpytywanie co 30 ms | 4 | zrobione: `DesktopModifierKeys` |
+| D03 | Portal z symbolami klawiszy (keysym), asynchronicznie przez QtDBus | tabelę układu amerykańskiego, libportal i zagnieżdżone pętle | 4 | zrobione: `PortalKeyboard` |
+| D04 | `KNotification` | własnego klienta powiadomień | 4 | zrobione: `Notifier` |
 | D05 | KConfigXT; `KConfig::sync()` jest przestarzałe od 6.33 (`config/oath_config.cpp:167`) | dwie klasy konfiguracji | 2 | zrobione: `OathSettings` z `oath_settings.kcfg`; okno ustawień przez `KCModule::addConfig()` (`test_kcm`) |
 | D06 | Moduł ustawień na `KQuickManagedConfigModule` | ręczne wczytywanie, zapis i rysowanie listy | 6 | otwarte |
 | D07 | `QT_ENABLE_STRICT_MODE_UP_TO`, wyłączanie przestarzałego API przez ECM | ręczne pilnowanie starego API | 2, zakończenie | częściowo: przestarzałe API wyłączone przez ECM w etapie 2, tryb ścisły Qt w zakończeniu |
 | D08 | `std::expected`, inicjalizatory nazwane, `<=>` | `Result<T>`, `FormatOptionsBuilder`, `Version` | 3, 5 | częściowo: `std::expected`, inicjalizatory nazwane i `<=>` w etapie 3, `FormatOptionsBuilder` w etapie 5 |
 | D09 | `qt_add_dbus_interface` i `QDBusPendingReply` | `QDBusInterface` z blokującą introspekcją | 6 | otwarte |
 | D10 | `KPasswordDialog`, `KMessageDialog`, `KPasswordLineEdit` | własne okna haseł i pytań | 5 | otwarte |
-| D11 | Plasma 6.8 nie ma sesji X11 | cały kod X11 | 4 | otwarte |
+| D11 | Plasma 6.8 nie ma sesji X11 | cały kod X11 | 4 | zrobione |

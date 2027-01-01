@@ -122,6 +122,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **"Add OATH to…" dialog offered what the chosen key cannot do**. A Nitrokey stored an account with SHA-512 and then never
   gave a code for it. The dialog and `AddCredential` now follow the limits of `ykman`.
 - **QR codes with unusual names**: a percent sign or a plus was read in the wrong way.
+- **"Cancel" in the request for a touch did not cancel**: the code still got into the clipboard after the touch.
+- **The time limit for a touch** did not work for accounts that were started in KRunner.
+- **No message when something went wrong**: nobody told you that the key had not been touched, that it needs a password, or that a
+  code could not be typed. Now a notification names the reason, and that the code is in the clipboard instead.
+- **Daemon frozen for up to 15 seconds** while you held Shift, Ctrl or Alt, and for up to 30 seconds while the desktop asked for the
+  permission to type.
+- **Codes typed wrongly with keyboard layouts** on which the digits need Shift, for example the French one.
+- **Modifier keys held for too long**: the code was lost. It is copied now.
+- **No request for a touch for HOTP accounts** that require one, although the key was blinking.
+- **Notifications exchanged their buttons and icons** if two of them were on the screen, and some stayed there after the daemon had
+  stopped. Switching them off in the System Settings had no effect.
+- **Code typed into the wrong window**: while another application used the key, the daemon waited silently without a limit, and typed the
+  code whenever the key was free again. Now it gives up after 20 seconds and tells the reason.
+- **No codes after another program had removed the password of a key**, until the key was plugged in again.
+- **Waiting for a key ended too early** if you took the key away again before it had given the code.
 - **Secrets in groups**, as many services show them ("JBSW Y3DP …"), are accepted, also with hyphens.
 - Scanning a QR code switched off "Require physical touch", and so did a key in the list that cannot wait for a touch.
 - The pause for unreliable readers (`PcscRateLimitMs`) did not yet work while the daemon found out what a key is.
@@ -132,8 +147,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - KRunner and System Settings could show their own texts in English, because our plugins took the translations away
   from the program that had loaded them.
 
+### Removed
+
+- Support for X11, because Plasma 6.8 has no session for it any more.
+- The D-Bus signals `TouchRequired`, `TouchCompleted`, `ReconnectRequired` and `ReconnectCompleted` of `Credential`. The parameter of
+  `TypeCode` has no effect: a code that cannot be typed is always copied.
+
 ### Changed
 
+- Notifications have several kinds, which you can switch on and off one by one in the System Settings: codes, requests for a touch, for a key
+  and for released modifier keys, problems, and information.
+- There is no notification any more after you have cancelled something.
+- A new action for a key replaces the one that still waits for it.
 - Qt 6.12 and KDE Frameworks 6.33 are the oldest versions that work now.
 - The code is licensed under GPL-3.0-or-later. The source files used to say GPL-2.0-or-later, the package 3.0.
 - `SavePassword` and `ChangePassword` answer with a D-Bus error `pl.jkolo.yubikey.oath.Error.*` that tells the reason, and
@@ -141,7 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CredentialSaveRateLimit` in `yubikey-oathrc` has no effect any more.
 - Values in `yubikey-oathrc` that the settings window does not offer, such as a touch timeout of 100 seconds, count as the
   nearest possible one.
-- KConfigWidgets, KWayland, Qt Declarative, libxkbcommon and libXtst are no direct dependencies any more.
+- KConfigWidgets, KWayland, Qt Declarative, libportal, libX11, libxkbcommon and libXtst are no direct dependencies any more.
 - Building does not need ImageMagick any more, because the finished icons are part of the sources.
 
 ## [2.6.0] - 2026-06-23

@@ -149,7 +149,7 @@ Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), 
 
 **Transaction scope:** one transaction per operation: `OathDevice::withCard()` takes `m_cardMutex` → begins the transaction → SELECT, which has to tell the ID of this device → password (`YkOathSession::unlock()`) → operation → ends the transaction. Sessions only send commands and know nothing of transactions.
 
-**Touch timing:** the key keeps the worker thread waiting until somebody touches it. So `OathDevice::generateCode()` emits `touchRequired()` **before** `calculateCode()`, and the user sees the request immediately. Sessions have no such signal.
+**Touch timing:** the key keeps the worker thread waiting until somebody touches it. So `OathDevice::generateCode()` calls its callback right **before** the command, and `CodeCalculation` tells the main thread that the user is needed. An account that counts (HOTP) is different: a YubiKey does not tell that it requires a touch, so the request comes if there is no answer after 500 ms, as in `ykman`. Without a touch, the key gives up after about 15 seconds.
 
 ### Async Architecture
 
@@ -158,14 +158,14 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 - **`PcscWorkerPool`** (`src/daemon/infrastructure/`): singleton thread pool (default 4) for all PC/SC ops; priority queue `Background < Normal < UserInteraction`. `PcscWorkerPool::instance().submit(deviceId, op, priority)`. (The pause between commands is in `CardConnection`, config `PcscRateLimitMs`.)
 - **`DeviceState`** (`src/shared/types/`): enum `Disconnected → Connecting → Authenticating → FetchingCredentials → Ready ↔ Error`; helpers `deviceStateToString()` and `isDeviceStateTransitional()`. The D-Bus property `State` has the type `y`.
 - **State machine:** `OathDevice::setState()` emits D-Bus `PropertiesChanged`; transitions happen on worker threads.
-- **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` generates and deletes in the background: `generateCodeAsync()` and `deleteCredentialAsync()` answer with the signals `codeGenerated()` and `credentialDeleted()`. `addCredential()` waits for the key, so it is called in a worker. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool` or `QtConcurrent::run()`.
+- **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` generates and deletes in the background: `calculateCode()` returns a `CodeCalculation` with the signals `touchRequired()` and `finished()`, or the one that already runs for this account; `deleteCredentialAsync()` answers with `credentialDeleted()`. `addCredential()` waits for the key, so it is called in a worker. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool` or `QtConcurrent::run()`.
 - **Fire-and-forget D-Bus** (`Credential.xml`): methods `GenerateCode()` / `Delete()` are **NoReply**; results arrive via signals `CodeGenerated(string code, int64 validUntil, string error)` / `Deleted(bool success, string error)`. `OathCredentialProxy::generateCode()`/`deleteCredential()` issue these and cache codes to avoid redundant calls.
 - **KRunner filtering:** `OathRunner::match()` skips devices in transitional states and shows "X device(s) initializing" instead of stale data; only `Ready` devices contribute credentials.
 
 ### Threads and Lifetime
 
-- **Devices** can disappear at any time. A worker needs a `DeviceLease` from `OathDeviceManager::acquireDevice()` for the **whole** operation. In the main thread, the pointer from `getDevice()` is only valid until control returns to an event loop, also a nested one as in `PortalTextInput`. A key that comes back gets a **new** `OathDevice` with the same ID, so compare instances, not IDs, to find out if it is still the same one.
-- **Main thread:** never waits for a card, because another application can hold it for any length of time. `OathDevice::credentials()` and the other getters do not wait for the card. What it still waits for is KWallet, which can ask the user to unlock the wallet: in `DeviceLifecycleService::forgetDevice()`, in `PasswordService::setRequiresPassword()` if the device was forgotten meanwhile, and for the restore token of `PortalTextInput`.
+- **Devices** can disappear at any time. A worker needs a `DeviceLease` from `OathDeviceManager::acquireDevice()` for the **whole** operation. In the main thread, the pointer from `getDevice()` is only valid until control returns to the event loop. The daemon has no nested event loops, and it has to stay like that. A key that comes back gets a **new** `OathDevice` with the same ID, so compare instances, not IDs, to find out if it is still the same one.
+- **Main thread:** never waits for a card, because another application can hold it for any length of time. `OathDevice::credentials()` and the other getters do not wait for the card. What it still waits for is KWallet, which can ask the user to unlock the wallet: in `DeviceLifecycleService::forgetDevice()` and in `PasswordService::setRequiresPassword()` if the device was forgotten meanwhile.
 - **Password of a key that was plugged in:** a worker gets it from KWallet. Until then the state is below `FetchingCredentials`, and `CredentialService` refuses requests with `NotReady`. `OathDevice::suggestPassword()` never replaces a password that the user has entered meanwhile.
 - **Lock order:** `OathDevice::m_cardMutex` before `OathDeviceManager::m_devicesMutex`, never the other way round.
 - **D-Bus objects and dialogs** can be gone when a worker finishes: capture a `QPointer` and use it in the main thread only.
@@ -198,22 +198,29 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 - **Configurable rate limiting** (`CardConnection`): optional delay between APDUs (default 0). Set `PcscRateLimitMs=50` for flaky readers.
 - **Automatic PC/SC service recovery** (v2.4.0+): when `pcscd` stops, `CardReaderMonitor` emits `pcscServiceLost()` once, and `OathDeviceManager` disconnects all devices. The monitor then tries to get a new context every second and emits `cardInserted()` for every card it finds, so keys that stayed plugged in are connected to again. It waits in the same way if `pcscd` does not run yet when the daemon starts.
 
-### Input System
+### Actions of the User (`src/daemon/actions/`)
 
-`TextInputFactory` → Portal (`libportal` RemoteDesktop, `xdp_session_keyboard_key`, all Wayland) → X11 (XTest) fallback.
+`ActionController::start(Copy | Type, deviceId, credentialName)` runs one `CodeRequest` for each key. A new one cancels the last one of that key.
 
-**Portal session (v2.5.0+)** — `PortalTextInput` (`src/daemon/input/portal_text_input.cpp`):
-- The cached `XdpPortal` handle is reused across operations; the RemoteDesktop **session** has two modes, selected by config `PersistPortalSession` (default true):
-  - **Persistent (default):** `OathActionCoordinator` calls `setPersistSession(true)` + `preInitialize()` at startup, pre-creating the session so the first type is fast.
-  - **Per-operation:** when disabled, `typeText()` creates and tears down the session each call.
-- **Restore token** saved in KWallet — user approves the permission dialog once; later sessions auto-approve (~1-2s vs ~30s first time).
-- `typeText()` → (create session if needed) → type → (close if not persistent). `closeSession()` closes the session but keeps the portal handle; `cleanup()` (destructor) tears down both.
-- **Fallback:** session-creation failure → clipboard, with notification "Could not type code (portal session error). Code copied to clipboard instead."
-- `QElapsedTimer` logs portal/session/typing timings under `pl.jkolo.yubikey.oath.daemon.*`.
+- **`CodeRequest`**: calculate → (wait for the key) → (wait for a touch) → copy, or wait for modifier keys and type. Each step has a scope object (`enterState()`), to which all connections and timers of the step belong, so nothing of an earlier step can come late. `cancel()` works in every step. The time limits are here and not in the notifications, because those can be switched off.
+- **Waiting for the key**: a request for the key appears only if the key is not there. If it is still being read, the daemon waits silently. After a communication error with the key still in place, it waits 2 seconds to see if the key is being removed, and then tells the error.
+- **Key in use**: if the key has not got the command after 20 seconds, because another application uses it, the request ends with a message. Nobody expects the code any more then, and the focus may be in another window.
+- **After "Cancel"** the key still waits for the touch, because nothing can interrupt `SCardTransmit()`. Who starts the same account again joins that calculation, so one touch is enough and the counter of a HOTP account moves on by one only. Who starts another account is asked for a touch at once, because the key does nothing else before it.
+- **`CodeCalculation::giveUp()`**: a calculation that nobody wants any more does not get its command. Worker and main thread decide that with one atomic step (`tryEnter()`), so a calculation is either left out or can be joined, never both.
+- **Typing that fails** (no permission, portal problem, not done after 30 seconds, modifier keys held for 15 seconds) copies the code and tells the reason.
 
-### Workflow / Action Components (daemon)
+**`Notifier`** is the only place that shows notifications, with `KNotification`. Each kind is an event in `src/daemon/krunner_yubikey.notifyrc`, which also sets the urgency: critical ones come through "Do not disturb". `askFor…()` return a `Countdown`; destroying it closes the notification. Facts about Plasma 6.8 and KNotification 6.33 that are easy to get wrong:
+- Plasma refuses a notification that repeats the last one (same title, text, icon and buttons) within a second. A refused first one never appears, so the next code updates the open notification, and a repeated question waits for a second.
+- `KNotification::close()` has no effect until the desktop has answered, so `closeNotification()` tries again.
+- `KNotification` sends a changed text only 100 ms later. If the notification is being closed by then, the desktop shows it again for good, so `closeNotification()` waits for 150 ms first.
+- A critical notification stays on the screen until the program closes it.
+- `closed()` does not mean that the user has cancelled, only the button does.
 
-`OathActionCoordinator` (`src/daemon/actions/`) orchestrates daemon-side actions. Supporting pieces: `ActionExecutor` (copy/type), `ClipboardManager` (secure clipboard, auto-clear), `TouchHandler` + `TouchWorkflowCoordinator` (touch detection/polling), `ReconnectWorkflowCoordinator` (device reconnect), `NotificationOrchestrator` (countdown/progress state), `NotificationHelper` + `notification_utils` (notification utilities), `DeviceNameFormatter`. KRunner side: `ActionManager` (`src/krunner/actions/`), `MatchBuilder` (`src/krunner/matching/`).
+### Input (`src/daemon/input/`)
+
+- **`PortalKeyboard`**: RemoteDesktop portal over QtDBus, without libportal. `type()` returns a future; cancel it if the code must not be typed any more. The portal gets characters (keysyms), so the keyboard layout does not matter. Nothing blocks: texts wait in a queue while the session opens. `PortalSession` is the conversation with the portal.
+- **Session:** stays open with `PersistPortalSession` (default), otherwise each text gets a new one. Nobody tells if it has ended because the portal has crashed, so a text that fails at its first character gets a new session if the old one had been idle. Each session needs a path of its own, or else closing the old one hits the new one. It is opened beforehand when the first key is connected, but only if there is a restore token, or else the user would be asked without a reason. The token is in KWallet.
+- **`ModifierKeys`** / `DesktopModifierKeys`: which modifier keys the user holds (`KModifierKeyInfo`, from KWin). Keys that are released within 50 ms are not mentioned.
 
 ## Design Patterns
 
@@ -222,18 +229,10 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 - **Rich Domain Model:** behavior lives on `OathCredential` (Tell-Don't-Ask), not in utility classes.
 - **FormatOptionsBuilder:** fluent options — `FormatOptionsBuilder().withUsername().withDevice(name).withDeviceCount(count).onlyWhenMultipleDevices().build()`.
 
-### Notification Management
-
-`NotificationUrgency` (`src/daemon/workflows/notification_utils.h`): Low=0, Normal=1, Critical=2 (freedesktop.org). **Critical** notifications bypass Do-Not-Disturb — used for touch requests, device reconnect, and TOTP code display (time-sensitive). Notifications use the `image-path` hint with theme icon names (e.g. `yubikey-5c-nfc`, fallback `yubikey-oath`).
-
-**Countdown impl:** `timeout=0` + manual 1s `QTimer`; call `updateNotification()` (not `showNotification()`); urgency passed as `uchar` via `QVariant::fromValue()`.
-
-**Touch workflow** (`TouchWorkflowCoordinator`): show notification + countdown → poll for touch completion → on touch: close, execute, show code; on timeout: cancel.
-
 ## i18n & Logging
 
 - **i18n:** KDE `i18n()` NOT Qt `tr()` — `i18n("text")`, `i18n("Device %1", name)`, `i18np("1 item", "%1 items", n)`. Catalogs in `po/<language>/yubikey_oath.po`; the Polish one is complete, also for the texts in `oath_config.ui`. After every change of a text run `scripts/messages.sh`, which updates the catalogs and prints what is missing. The domain comes from `TRANSLATION_DOMAIN` in `src/CMakeLists.txt`; never call `setApplicationDomain()` in the plugins, because KRunner and System Settings load them.
-- **Logging:** per-module Qt categories with a "Log" suffix to avoid name clashes (`OathDaemonLog`, `OathRunnerLog`, `TextInputLog`, …). Daemon categories share the `pl.jkolo.yubikey.oath.daemon.*` prefix; KRunner-process categories (`OathRunnerLog`, `MatchBuilderLog`, `ActionExecutorLog`) use `pl.jkolo.yubikey.oath.runner.*`. Filter each process independently, e.g. `QT_LOGGING_RULES="pl.jkolo.yubikey.oath.runner.*=true"`.
+- **Logging:** per-module Qt categories with a "Log" suffix to avoid name clashes (`OathDaemonLog`, `OathRunnerLog`, `TextInputLog`, …). Daemon categories share the `pl.jkolo.yubikey.oath.daemon.*` prefix; KRunner-process categories (`OathRunnerLog`, `MatchBuilderLog`, `ActionExecutorLog`; classes `ActionManager` and `MatchBuilder` in `src/krunner/`) use `pl.jkolo.yubikey.oath.runner.*`. Filter each process independently, e.g. `QT_LOGGING_RULES="pl.jkolo.yubikey.oath.runner.*=true"`.
 
 ## Testing
 
@@ -243,7 +242,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 **Isolation:** every test links the object library `test_environment`. `tests/helpers/isolation.cpp` runs before `main()` and gives the test directories of its own, no screen, no keyboard, no message bus and no `pcscd`, and `tests/mocks/virtual_pcsc.cpp` contains its PC/SC functions. So `ctest` never touches the session, the wallet or the key of whoever runs it. A test that needs a message bus starts one with `PrivateSession` (`tests/helpers/private_session.h`).
 
-**Whole daemon in a test:** derive from `DaemonTest` (`tests/helpers/daemon_test.h`), as `test_oath_dbus_service` and `test_add_credential` do. Each test function starts with a running daemon; `connectKey({{.name = "GitHub:user"}})` plugs in an emulated key, `call()` sends D-Bus calls like a client, `m_notifications->texts()` tells what the user has seen, `m_wallet` and `m_kwin` stand in for KWallet and KWin, and `HeldAnswers` keeps back the answers of a key so that something can happen in the meantime.
+**Whole daemon in a test:** derive from `DaemonTest` (`tests/helpers/daemon_test.h`), as `test_oath_dbus_service` and `test_add_credential` do. Each test function starts with a running daemon; `connectKey({{.name = "GitHub:user"}})` plugs in an emulated key, `call()` sends D-Bus calls like a client, `m_notifications->open()` and `texts()` tell what the user sees and has seen, `m_wallet` and `m_kwin` stand in for KWallet and KWin, and `HeldAnswers` keeps back the answers of a key so that something can happen in the meantime.
 
 **Finished daemon in a process of its own:** `DaemonProcess` (`tests/helpers/daemon_process.h`), with the module `tests/fakes/fake_pcsc.cpp` in place of `pcscd`. For start and end of the program (`test_daemon_process`) and for its clients (`test_yubikey_proxy`).
 
@@ -277,7 +276,7 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 
 ## Dependencies
 
-**Runtime:** Qt 6.12 (Core, Gui, Widgets, DBus, Concurrent, Sql), KDE Frameworks 6.33 (Config, CoreAddons, GuiAddons, I18n, KCMUtils, Notifications, Runner, Wallet, WidgetsAddons), PC/SC Lite, libportal-qt6, X11, ZXing-C++.
+**Runtime:** Qt 6.12 (Core, Gui, Widgets, DBus, Concurrent, Sql), KDE Frameworks 6.33 (Config, CoreAddons, GuiAddons, I18n, KCMUtils, Notifications, Runner, Wallet, WidgetsAddons), PC/SC Lite, ZXing-C++.
 
 > `CMakeLists.txt` sets these minimum versions (`QT_MIN_VERSION`, `KF_MIN_VERSION`). What was deprecated up to them is not declared, so code that uses it does not compile.
 

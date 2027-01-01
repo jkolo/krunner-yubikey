@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 23:30+0100\n"
+"POT-Creation-Date: 2027-01-02 00:43+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -872,11 +872,6 @@ msgstr "Parametr sekretu jest wymagany"
 
 #: src/daemon/utils/otpauth_uri_parser.cpp
 #, kde-format
-msgid "Invalid algorithm (must be SHA1, SHA256, or SHA512)"
-msgstr "Nieprawidłowy algorytm (musi być SHA1, SHA256 lub SHA512)"
-
-#: src/daemon/utils/otpauth_uri_parser.cpp
-#, kde-format
 msgid "Invalid digits (must be 6, 7, or 8)"
 msgstr "Nieprawidłowa liczba cyfr (musi być 6, 7 lub 8)"
 
@@ -914,3 +909,8 @@ msgstr "Liczba cyfr musi wynosić 6, 7 lub 8"
 #, kde-format
 msgid "Period must be positive"
 msgstr "Okres musi być dodatni"
+
+#: src/shared/types/oath_credential_data.h
+#, kde-format
+msgid "Invalid algorithm (must be SHA1, SHA256, or SHA512)"
+msgstr "Nieprawidłowy algorytm (musi być SHA1, SHA256 lub SHA512)"

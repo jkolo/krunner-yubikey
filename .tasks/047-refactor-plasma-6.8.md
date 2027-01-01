@@ -36,7 +36,7 @@ A109–A112 recenzja etapu 7, a A113–A116 recenzja całości.
 | 5 | Wyniki w KRunnerze | zrobiony 2027-01-01, niesprawdzony z kluczami: decyzją użytkownika sprawdzenia 4, 5 i 6 odbędą się razem na końcu |
 | 6 | Okno ustawień | zrobiony 2027-01-01, sprawdzenie razem z 4 i 5 na końcu. Odstępstwa od planu: teksty w QML przez `KI18nContext` zamiast `i18nd()`, `test_kcm` z usługą w osobnym procesie |
 | 7 | Klucze i wątki | zrobiony 2027-01-02, sprawdzenie razem z 4 i 5 na końcu. Nowy `test_load` miesza losowo wszystko, co może się zdarzyć |
-| – | Zakończenie: dokumentacja, raport | otwarty |
+| – | Zakończenie: dokumentacja, raport | zrobione 2027-01-02: recenzja całości (A113–A116), tryb ścisły Qt, clang-tidy na całości, testy w kontenerze. Zostało wspólne sprawdzenie 4, 5 i 6 z kluczami |
 
 ## Rejestr
 

@@ -19,6 +19,8 @@
 #include <functional>
 #include <memory>
 
+#include <winscard.h>
+
 #include "daemon/services/oath_service.h"
 #include "helpers/daemon_test.h"
 #include "mocks/finger.h"
@@ -34,6 +36,7 @@ const VirtualAccount OTHER_ACCOUNT{.name = "Mail:user"};
 const QString PASSWORD = QStringLiteral("a password only for this test");
 
 const QByteArray VALIDATE = QByteArray::fromHex("00a3");
+const QByteArray CALCULATE_ALL = QByteArray::fromHex("00a40001");
 
 /// @return All windows of this kind that the user sees
 template<class Dialog>
@@ -319,6 +322,14 @@ private Q_SLOTS:
             connectKey({ACCOUNT});
             unplugKey();
         }) << "Device not found";
+        QTest::newRow("accounts not read") << std::function([this] {
+            VirtualPcsc::setErrorHook([](const QByteArray &command) {
+                return command.startsWith(CALCULATE_ALL) ? SCARD_E_NOT_TRANSACTED : SCARD_S_SUCCESS;
+            });
+            m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+            plugInKey();
+            QTRY_COMPARE(state(), DeviceState::Error);
+        }) << "Could not access the device (PC/SC error 0x80100016)";
     }
 
     /// Something in the meantime can have deleted the account that KRunner still shows
@@ -333,6 +344,25 @@ private Q_SLOTS:
         QCOMPARE(m_notifications->open().first().title, "Mail:somebody");
         QTEST(m_notifications->open().first().text, "problem");
         QVERIFY(openDialogs<KMessageDialog>().isEmpty());
+    }
+
+    /// It takes the user longer to answer than the key to tell its accounts
+    void testAsksWhileKeyIsBeingRead()
+    {
+        connectKey({ACCOUNT});
+        unplugKey();
+        HeldAnswers answers(CALCULATE_ALL);
+        plugInKey();
+        QTRY_COMPARE(answers.count(), 1);
+
+        choose(ACCOUNT.name, "delete");
+
+        KMessageDialog *const dialog = openDialog<KMessageDialog>();
+        QVERIFY(dialog);
+        answers.release();
+        QTRY_VERIFY(hasAccount(ACCOUNT.name));
+        button(dialog, QDialogButtonBox::Yes)->click();
+        QTRY_VERIFY(!m_key->account(ACCOUNT.name));
     }
 
     void testTellsWhyAccountIsStillThere()

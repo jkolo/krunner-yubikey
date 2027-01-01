@@ -45,16 +45,18 @@ RunnerSearch::RunnerSearch(const ActionTools &tools, QString query)
     : m_tools(tools)
     , m_query(std::move(query))
 {
-    askForCodes();
-    const auto update = [this] {
-        askForCodes();
+    update();
+    const auto goOn = [this] {
+        update();
         if (isComplete()) {
             Q_EMIT finished();
         }
     };
-    connect(m_tools.devices, &OathDeviceManager::credentialCacheFetchedForDevice, this, update);
-    connect(m_tools.devices, &OathDeviceManager::deviceDisconnected, this, update);
-    connect(m_tools.devices, &OathDeviceManager::lookedForKeys, this, update);
+    connect(m_tools.devices, &OathDeviceManager::credentialCacheFetchedForDevice, this, goOn);
+    connect(m_tools.devices, &OathDeviceManager::lookedForKeys, this, goOn);
+    // Later, because the next key can be in the reader already, and the manager does not know it yet at this moment
+    connect(m_tools.devices, &OathDeviceManager::deviceDisconnected, this, goOn, Qt::QueuedConnection);
+    connect(m_tools.devices, &OathDeviceManager::deviceForgotten, this, goOn, Qt::QueuedConnection);
     QTimer::singleShot(1s, this, &RunnerSearch::finished);
 }
 
@@ -67,11 +69,18 @@ RunnerSearch::~RunnerSearch()
 
 bool RunnerSearch::isComplete() const
 {
-    const QStringList keyIds = m_tools.devices->getConnectedDeviceIds();
-    return m_missingCodes == 0 && !m_tools.devices->isLookingForKeys() && std::ranges::none_of(keyIds, [this](const QString &keyId) {
-        const OathDevice *const key = m_tools.devices->getDevice(keyId);
-        return key && isDeviceStateTransitional(key->state());
-    });
+    return !m_waitsForKeys && m_missingCodes == 0;
+}
+
+void RunnerSearch::update()
+{
+    // First, because a worker can finish reading a key at any time. Then a signal is still to come.
+    m_waitsForKeys = m_tools.devices->isLookingForKeys()
+        || std::ranges::any_of(m_tools.devices->getConnectedDeviceIds(), [this](const QString &keyId) {
+               const OathDevice *const key = m_tools.devices->getDevice(keyId);
+               return key && isDeviceStateTransitional(key->state());
+           });
+    askForCodes();
 }
 
 RunnerMatches RunnerSearch::matches() const

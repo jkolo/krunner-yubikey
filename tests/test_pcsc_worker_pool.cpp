@@ -68,14 +68,13 @@ private Q_SLOTS:
         m_pool.submit("key", [&isFree] { isFree.acquire(); });
         QThread::msleep(20);  // or else the first one could still wait, too
 
-        m_pool.submit("key", note("background"), PcscOperationPriority::Background);
         m_pool.submit("key", note("normal"), PcscOperationPriority::Normal);
         m_pool.submit("key", note("user"), PcscOperationPriority::UserInteraction);
         m_pool.submit("key", note("normal, later"), PcscOperationPriority::Normal);
         isFree.release();
 
         QVERIFY(m_pool.waitForDone(5000));
-        QCOMPARE(m_done, QStringList({"user", "normal", "normal, later", "background"}));
+        QCOMPARE(m_done, QStringList({"user", "normal", "normal, later"}));
     }
 
     void testBusyKeysDoNotHoldUpOthers()

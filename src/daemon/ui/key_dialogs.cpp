@@ -23,6 +23,7 @@
 #include <QIcon>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace YubiKeyOath {
@@ -31,15 +32,19 @@ using namespace YubiKeyOath::Shared;
 
 namespace {
 
-OathError::Kind whyAccountIsMissing(const OathDevice *key)
+/// @return Nothing if the key is still being read, because then it may have the account
+std::optional<OathError> whyAccountIsMissing(const OathDevice *key)
 {
     if (!key) {
-        return OathError::Kind::CardGone;
+        return OathError{.kind = OathError::Kind::CardGone};
     }
     if (key->hasReadCredentials()) {
-        return OathError::Kind::NoSuchCredential;
+        return OathError{.kind = OathError::Kind::NoSuchCredential};
     }
-    return key->state() == DeviceState::Ready ? OathError::Kind::PasswordRequired : OathError::Kind::NotReady;
+    if (isDeviceStateTransitional(key->state())) {
+        return {};
+    }
+    return key->lastError().value_or(OathError{.kind = OathError::Kind::PasswordRequired});
 }
 
 } // namespace
@@ -80,7 +85,9 @@ void KeyDialogs::open(const Question &question, QDialog *dialog, const QString &
 
 void KeyDialogs::addAccount(const QString &keyId, const OathCredentialData &account, const QString &activationToken)
 {
-    const Question question(Kind::Adding, keyId, account.name);
+    // An account that has no name yet is told apart by its secret, which has no business in m_dialogs
+    const QString subject = account.name.isEmpty() && !account.secret.isEmpty() ? QString::number(qHash(account.secret)) : account.name;
+    const Question question(Kind::Adding, keyId, subject);
     if (raise(question, activationToken)) {
         return;
     }
@@ -158,8 +165,10 @@ void KeyDialogs::askToDelete(const QString &keyId, const QString &accountName, c
         return;
     }
     if (!std::ranges::contains(m_tools.credentials->getCredentials(keyId), accountName, &OathCredential::originalName)) {
-        m_tools.notifier->showProblem(accountName, errorText({.kind = whyAccountIsMissing(m_tools.devices->getDevice(keyId))}));
-        return;
+        if (const std::optional<OathError> reason = whyAccountIsMissing(m_tools.devices->getDevice(keyId))) {
+            m_tools.notifier->showProblem(accountName, errorText(*reason));
+            return;
+        }
     }
     const DeviceInfo key = m_tools.key(keyId);
     QString text = i18n("<p>Delete '%1' from '%2'?</p><p>This action cannot be undone.</p>", accountName.toHtmlEscaped(),

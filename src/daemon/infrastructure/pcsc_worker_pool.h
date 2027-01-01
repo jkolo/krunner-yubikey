@@ -18,7 +18,6 @@ namespace Daemon {
 
 /// What comes first if several operations wait for the same key
 enum class PcscOperationPriority {
-    Background,
     Normal,
     UserInteraction,  ///< Somebody waits for the result
 };
@@ -26,8 +25,8 @@ enum class PcscOperationPriority {
 /**
  * @brief Runs everything that talks to keys, because each answer can take as long as the user needs to touch the key
  *
- * Each key has a queue of its own. Its operations run one after the other, so a key that is busy takes a single thread,
- * however much waits for it, and the other keys go on working.
+ * Each key has a queue of its own. The operations in it run one after the other, so what waits for a busy key takes a single
+ * thread, and the other keys go on working.
  *
  * Thread-safe.
  */

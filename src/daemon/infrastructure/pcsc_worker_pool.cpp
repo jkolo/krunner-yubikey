@@ -15,8 +15,8 @@ namespace Daemon {
 
 namespace {
 
-/// pcscd does not know more readers than that, and no key needs more than one thread
-constexpr int MAX_THREADS = 16;
+/// Enough for two queues of each key, because pcscd knows 16 readers at most
+constexpr int MAX_THREADS = 32;
 
 } // namespace
 

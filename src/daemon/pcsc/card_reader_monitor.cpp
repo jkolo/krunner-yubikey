@@ -88,7 +88,6 @@ void CardReaderMonitor::run()
             m_readers.clear();
             m_readerEvents = 0;
             while (m_running && watchReaders()) {
-                endFirstLook();
             }
             {
                 const QMutexLocker locker(&m_mutex);
@@ -114,11 +113,12 @@ void CardReaderMonitor::run()
 
 bool CardReaderMonitor::watchReaders()
 {
-    const auto handleError = [](const char *function, LONG error) {
+    const auto handleError = [this](const char *function, LONG error) {
         qCWarning(CardReaderMonitorLog) << function << "failed with error" << Qt::hex << error;
         if (isServiceLost(error)) {
             return false;
         }
+        endFirstLook();  // It may go on like that
         msleep(ERROR_PAUSE_MS);
         return true;
     };
@@ -161,8 +161,14 @@ bool CardReaderMonitor::watchReaders()
 
     // PC/SC fills in the states after a timeout as well
     countReaderEvents(states.front().dwEventState >> COUNTER_SHIFT, result == SCARD_E_TIMEOUT);
+    bool areAllKnown = true;
     for (state = std::next(states.begin()); state != states.end(); ++state) {
-        updateReader(QByteArray(state->szReader), state->dwEventState & ~SCARD_STATE_CHANGED);
+        const DWORD readerState = state->dwEventState & ~SCARD_STATE_CHANGED;
+        areAllKnown = areAllKnown && readerState != SCARD_STATE_UNAWARE;
+        updateReader(QByteArray(state->szReader), readerState);
+    }
+    if (areAllKnown || result == SCARD_E_TIMEOUT) {
+        endFirstLook();
     }
     return true;
 }

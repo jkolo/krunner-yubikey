@@ -51,6 +51,8 @@ Q_SIGNALS:
     void finished();
 
 private:
+    /// Finds out what there is to wait for
+    void update();
     void askForCodes();
 
     using AccountId = std::pair<QString, QString>;  ///< ID of the key, name of the account
@@ -60,6 +62,7 @@ private:
     QHash<AccountId, QString> m_codes;  ///< Empty until the key has answered
     std::vector<std::shared_ptr<CodeCalculation>> m_calculations;
     int m_missingCodes = 0;
+    bool m_waitsForKeys = false;
 };
 
 } // namespace Daemon

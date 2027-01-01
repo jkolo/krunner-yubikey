@@ -54,7 +54,11 @@ Q_SIGNALS:
     /// The card is gone, alone or together with its reader. Handles of this card are useless now.
     void cardRemoved(const QString &readerName);
 
-    /// Comes once, after the signals for the cards that were there at the start. Also if there are none, or no PC/SC service.
+    /**
+     * @brief Comes once, after the signals for the cards that were there at the start
+     *
+     * Also if there are none, if there is no PC/SC service, or if a reader does not tell its state within a second.
+     */
     void firstLookDone();
 
     /**

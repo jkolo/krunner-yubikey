@@ -370,6 +370,24 @@ private Q_SLOTS:
         QCOMPARE(found("ban"), QStringList("Bank (user)"));
     }
 
+    /// pcscd can start together with the daemon, and it lists a reader before it knows whether there is a card in it
+    void testFirstSearchWaitsForReader()
+    {
+        stopDaemon();
+        VirtualPcsc::beginPlugIn(READER);
+        startDaemon();
+        const QDBusPendingReply<RunnerMatches> reply = search("ban");
+        QTest::qWait(200);
+        QVERIFY(!reply.isFinished());
+
+        m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        m_key->addAccount(BANK);
+        plugInKey();
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(texts(reply.value()), QStringList("Bank (user)"));
+    }
+
     void testFirstSearchDoesNotWaitForNothing_data()
     {
         QTest::addColumn<bool>("isServiceRunning");
@@ -390,6 +408,46 @@ private Q_SLOTS:
         QCOMPARE(found("ban"), QStringList());
 
         QCOMPARE_LT(timer.elapsed(), 500);
+    }
+
+    /// On a reader without contacts, the user can put down one key right after the other
+    void testWaitsForNextKey()
+    {
+        HeldAnswers answers(CALCULATE_ALL_COMMAND);
+        VirtualPcsc::placeCard(READER, std::make_shared<VirtualYubiKey>("fedcba0987654321"));
+        QTRY_COMPARE(answers.count(), 1);
+        const QDBusPendingReply<RunnerMatches> reply = search("ban");
+        QTest::qWait(100);
+        QVERIFY(!reply.isFinished());
+        answers.stop();
+        m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        m_key->addAccount(BANK);
+
+        VirtualPcsc::takeCard(READER);
+        VirtualPcsc::placeCard(READER, m_key);
+        answers.release();
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(texts(reply.value()), QStringList("Bank (user)"));
+    }
+
+    void testDoesNotWaitForForgottenKey()
+    {
+        HeldAnswers answers(CALCULATE_ALL_COMMAND);
+        m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        plugInKey();
+        QTRY_COMPARE(answers.count(), 1);
+        const QDBusPendingReply<RunnerMatches> reply = search("ban");
+        QTest::qWait(100);
+        QVERIFY(!reply.isFinished());
+        QElapsedTimer timer;
+        timer.start();
+
+        call(DEVICE_PATH, DEVICE, "Forget", {});
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE_LT(timer.elapsed(), 500);
+        answers.release();
     }
 
     /// There are other cards than keys
@@ -508,6 +566,7 @@ private Q_SLOTS:
             {"Delete Credential?", {}},
         };
         QCOMPARE(FakeWindowSystem::activations(), expected);
+        QDBusConnection::disconnectFromBus("other client");
     }
 
     /// The user has chosen something else after all, or nothing

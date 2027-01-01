@@ -51,7 +51,7 @@ public:
 
 private:
     enum class Kind : quint8 { Adding, Password, Deletion };
-    using Question = std::tuple<Kind, QString, QString>;  ///< With the ID of the key and the name of the account
+    using Question = std::tuple<Kind, QString, QString>;  ///< With the ID of the key and what tells the account
 
     /// @return Whether the window of this question is open already. Then it is in front now.
     bool raise(const Question &question, const QString &activationToken);

@@ -388,6 +388,19 @@ private Q_SLOTS:
         QCOMPARE(std::ranges::count_if(QApplication::topLevelWidgets(), &isOpenDialog), 2);
     }
 
+    /// Nobody would notice that one of them is missing
+    void testOpensOneWindowForEachSecret()
+    {
+        connectKey({});
+
+        add({}, {});
+        add({}, "JBSWY3DPEHPK3PXP");
+        add({}, "GEZDGNBVGY3TQOJQ");
+        add({}, "GEZDGNBVGY3TQOJQ");
+
+        QCOMPARE(std::ranges::count_if(QApplication::topLevelWidgets(), &isOpenDialog), 3);
+    }
+
     void testWorksWithoutDatabase()
     {
         restartWithoutDatabase();

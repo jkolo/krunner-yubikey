@@ -169,7 +169,7 @@ public:
     virtual void removeDeviceFromMemory(const QString &deviceId);
 
 Q_SIGNALS:
-    /// Something that looked like a key was connected to, or was none. Then isLookingForKeys() can have changed.
+    /// The first look at the readers is over, or an attempt to connect to a card. isLookingForKeys() can have changed.
     void lookedForKeys();
 
     /**

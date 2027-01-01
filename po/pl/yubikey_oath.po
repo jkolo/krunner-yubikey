@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 22:04+0100\n"
+"POT-Creation-Date: 2027-01-01 23:30+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -130,6 +130,13 @@ msgid ""
 msgstr ""
 "Ten komputer zapomni nazwę i hasło klucza „%1” oraz to, jakie ma konta. Sam "
 "klucz się nie zmieni."
+
+#: src/config/ui/ForgetDialog.qml
+#, kde-format
+msgid ""
+"It is still plugged in, so it will then be in the list again as a new key."
+msgstr ""
+"Jest nadal podłączony, więc potem znów pojawi się na liście, jako nowy klucz."
 
 #: src/config/ui/KeyDelegate.qml
 #, kde-format

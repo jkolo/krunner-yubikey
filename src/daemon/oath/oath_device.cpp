@@ -166,6 +166,9 @@ void OathDevice::setErrorState(const OathError &error)
 {
     {
         const QMutexLocker locker(&m_stateMutex);
+        if (m_state == Shared::DeviceState::Error && m_lastError == error) {
+            return;  // The next attempt has failed as well
+        }
         m_state = Shared::DeviceState::Error;
         m_lastError = error;
     }
@@ -340,7 +343,9 @@ bool OathDevice::announceReading()
     if (m_isToBeRead.exchange(true)) {
         return false;
     }
-    setState(Shared::DeviceState::FetchingCredentials);
+    if (state() != Shared::DeviceState::Error) {  // Then nobody has to know of the attempt until it works
+        setState(Shared::DeviceState::FetchingCredentials);
+    }
     return true;
 }
 

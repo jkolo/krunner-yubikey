@@ -373,14 +373,18 @@ private Q_SLOTS:
             }
             m_wallet->unlock();
         });
+        bool isForgotten = false;
+        connect(service(), &OathService::deviceForgotten, this, [&isForgotten] { isForgotten = true; });
 
         const QDBusPendingCall reply = call(DEVICE_PATH, DEVICE, "Forget", {});
 
         QTRY_VERIFY(reply.isFinished());
+        QVERIFY(isForgotten);
         QVERIFY(m_wallet->isLocked());
-        QVERIFY(!QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
         m_wallet->unlock();
-        QTRY_COMPARE(m_wallet->password(WALLET_ENTRY), QString());
+        QTRY_COMPARE(state(), DeviceState::Ready);  // because it is still plugged in
+        QCOMPARE(hasValidPassword(), false);
+        QCOMPARE(m_wallet->password(WALLET_ENTRY), QString());
     }
 
     /// The user has wanted to get rid of the password, too
@@ -388,15 +392,15 @@ private Q_SLOTS:
     {
         connectKey({ACCOUNT}, PASSWORD);
         m_wallet->stayClosed();
+        bool isForgotten = false;
+        connect(service(), &OathService::deviceForgotten, this, [&isForgotten] { isForgotten = true; });
         call(DEVICE_PATH, DEVICE, "Forget", {});
-        QTRY_VERIFY(!QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
-        VirtualPcsc::unplug(READER);
-        QTest::qWait(600);  // in which the daemon ignores this key
+        QTRY_VERIFY(isForgotten);
+        unplugKey();
         m_wallet->openForOthers();
 
         plugInKey();
 
-        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
         QTRY_COMPARE(state(), DeviceState::Ready);
         QCOMPARE(hasValidPassword(), false);
         QCOMPARE(m_wallet->password(WALLET_ENTRY), QString());

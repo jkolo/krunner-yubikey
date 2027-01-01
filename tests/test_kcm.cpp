@@ -40,6 +40,8 @@ namespace {
 
 const QString NAME = QStringLiteral("YubiKey 5 NFC");  ///< of the key in fake_pcsc.cpp
 const QString PASSWORD = QStringLiteral("password");
+/// Only for a key that is plugged in
+const QString COMES_BACK = QStringLiteral("It is still plugged in, so it will then be in the list again as a new key.");
 
 } // namespace
 
@@ -352,6 +354,7 @@ private Q_SLOTS:
         press(QAccessible::Button, "Forget…");
         QTRY_VERIFY(isDialogOpen());
         QTRY_VERIFY(hasFocus("Cancel"));
+        QVERIFY(!findText(COMES_BACK));
         QTest::keyClick(m_view, Qt::Key_Space);
         QTRY_VERIFY(!isDialogOpen());
         QTest::qWait(50);
@@ -364,6 +367,27 @@ private Q_SLOTS:
         QTRY_VERIFY(!find(QAccessible::ListItem, NAME));
         QTRY_VERIFY(!isDialogOpen());
         QVERIFY(findText("No keys yet"));
+        QTRY_VERIFY(hasUsableFocus());
+    }
+
+    void testForgetsPluggedInKey()
+    {
+        openWindowWithKey();
+        press(QAccessible::Button, "Rename…");
+        QTRY_VERIFY(hasFocus("Name:"));
+        enterText("My key");
+        QTest::keyClick(m_view, Qt::Key_Return);
+        QTRY_VERIFY(find(QAccessible::ListItem, "My key"));
+        QTRY_VERIFY(!isDialogOpen());
+
+        press(QAccessible::Button, "Forget…");
+        QTRY_VERIFY(hasFocus("Cancel"));
+        QVERIFY(findText(COMES_BACK));
+        press(QAccessible::Button, "Forget");
+
+        QTRY_VERIFY(find(QAccessible::ListItem, NAME));
+        QVERIFY(!find(QAccessible::ListItem, "My key"));
+        QTRY_VERIFY(!isDialogOpen());
         QTRY_VERIFY(hasUsableFocus());
     }
 

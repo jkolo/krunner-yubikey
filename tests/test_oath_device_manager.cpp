@@ -42,6 +42,7 @@ const QString NFC_READER = QStringLiteral("Some NFC reader 00 00");
 /// Of all Nitrokeys with firmware before 1.5, which do not tell which one they are
 const QString OLD_NITROKEY_ID = QStringLiteral("4e6974726f6b6579");
 const QString NAME = QStringLiteral("GitHub:user");
+const QByteArray CALCULATE_ALL = QByteArray::fromHex("00a40001");
 
 /// Tells nothing but the version of its OATH application, 5.4.3
 class NamelessKey : public VirtualOathDevice
@@ -513,6 +514,129 @@ private Q_SLOTS:
         QCOMPARE(m_manager->getDevice(KEY_ID)->readerName(), OTHER_READER);
     }
 
+    /// Otherwise the key in the USB port would be missing until somebody plugs it in again
+    void testReturnsToOtherReaderOfKey()
+    {
+        connectKey();
+        VirtualPcsc::placeCard(OTHER_READER, m_key);
+        QTRY_COMPARE(m_connected->count(), 2);
+
+        VirtualPcsc::takeCard(OTHER_READER);
+
+        QTRY_COMPARE(m_connected->count(), 3);
+        QCOMPARE(m_manager->getDevice(KEY_ID)->readerName(), READER);
+        QCOMPARE(m_disconnected->count(), 2);
+        VirtualPcsc::unplug(READER);
+        QTRY_COMPARE(m_disconnected->count(), 3);
+        finishWork();
+        QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList());
+    }
+
+    /// For example while GnuPG keeps the key for itself, or if somebody held it against an NFC reader not quite right
+    void testTriesAgainToConnect()
+    {
+        QElapsedTimer timer;
+        QMutex mutex;
+        QList<qint64> attempts;
+        VirtualPcsc::setErrorHook([&](const QByteArray &) {
+            const QMutexLocker locker(&mutex);
+            attempts.append(timer.elapsed());
+            return attempts.size() <= 2 ? SCARD_E_NOT_TRANSACTED : SCARD_S_SUCCESS;
+        });
+        const auto noErrors = qScopeGuard([] { VirtualPcsc::setErrorHook({}); });
+        const LogCapture log;
+        timer.start();
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+
+        QTRY_COMPARE(m_connected->count(), 1);
+
+        const QMutexLocker locker(&mutex);
+        QCOMPARE_GE(attempts.at(1) - attempts.at(0), 950);  // Timers may be a little early
+        QCOMPARE_GE(attempts.at(2) - attempts.at(1), 1900);
+        QCOMPARE(log.messagesWith("Could not connect").size(), 1);
+    }
+
+    /// Searches in KRunner wait for keys that are being connected to. This must not happen again and again.
+    void testLooksForKeyOnlyOnce()
+    {
+        VirtualPcsc::setErrorHook([](const QByteArray &) { return SCARD_E_NOT_TRANSACTED; });
+        const auto noErrors = qScopeGuard([] { VirtualPcsc::setErrorHook({}); });
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_COMPARE(VirtualPcsc::connections(READER), 1);
+        QTRY_VERIFY(!m_manager->isLookingForKeys());
+
+        HeldCommand connecting;
+        QTRY_VERIFY(connecting.isHeld());
+
+        QVERIFY(!m_manager->isLookingForKeys());
+    }
+
+    void testTriesAtOnceIfKeyComesBack()
+    {
+        VirtualPcsc::setErrorHook([](const QByteArray &) { return SCARD_E_NOT_TRANSACTED; });
+        const auto noErrors = qScopeGuard([] { VirtualPcsc::setErrorHook({}); });
+        VirtualPcsc::plugIn(READER, m_key);
+        m_manager->startMonitoring();
+        QTRY_COMPARE(VirtualPcsc::connections(READER), 2);  // so the next pause is longer
+        QTRY_COMPARE(VirtualPcsc::openHandles(), 0);
+
+        VirtualPcsc::unplug(READER);
+        QTest::qWait(100);
+        VirtualPcsc::setErrorHook({});
+        VirtualPcsc::plugIn(READER, m_key);
+
+        QVERIFY(QTest::qWaitFor([this] { return m_connected->count() == 1; }, 500));
+        QTest::qWait(2100);
+        QCOMPARE(m_connected->count(), 1);
+    }
+
+    void testDoesNotTryOtherCardsAgain()
+    {
+        VirtualPcsc::placeCard(READER, std::make_shared<OtherCard>());
+        m_manager->startMonitoring();
+        QTRY_COMPARE(VirtualPcsc::connections(READER), 1);
+
+        QTest::qWait(1200);
+
+        QCOMPARE(VirtualPcsc::connections(READER), 1);
+    }
+
+    void testTriesAgainToReadAccounts()
+    {
+        connectKey();
+        OathDevice *const device = m_manager->getDevice(KEY_ID);
+        const QSignalSpy states(device, &OathDevice::stateChanged);
+        VirtualPcsc::setErrorHook([attempts = std::make_shared<std::atomic<int>>(0)](const QByteArray &command) {
+            return command.startsWith(CALCULATE_ALL) && ++*attempts <= 2 ? SCARD_E_NOT_TRANSACTED : SCARD_S_SUCCESS;
+        });
+        const auto noErrors = qScopeGuard([] { VirtualPcsc::setErrorHook({}); });
+        m_manager->readCredentials(*device);
+        QTRY_COMPARE(states.count(), 2);
+        QCOMPARE(device->state(), DeviceState::Error);
+
+        QTRY_COMPARE(states.count(), 3);  // Nobody has to know of attempts that fail
+
+        QCOMPARE(device->state(), DeviceState::Ready);
+        QCOMPARE(device->credentials().size(), 1);
+    }
+
+    void testWaitsForPasswordInsteadOfTrying()
+    {
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        key->setPassword("password");
+        m_key = key;
+        connectKey();
+        m_manager->readCredentials(*m_manager->getDevice(KEY_ID));
+        QTRY_COMPARE(m_manager->getDevice(KEY_ID)->state(), DeviceState::Ready);
+        const qsizetype commands = key->commands(0xA4).size();
+
+        QTest::qWait(1200);
+
+        QCOMPARE(key->commands(0xA4).size(), commands);
+    }
+
     void testKeepsDeviceWhileItIsInUse_data()
     {
         QTest::addColumn<QString>("newReader");
@@ -549,13 +673,26 @@ private Q_SLOTS:
         DeviceLease lease = m_manager->acquireDevice(KEY_ID);
         const QPointer<OathDevice> device = lease.get();
 
-        m_manager->removeDeviceFromMemory(KEY_ID);
+        m_manager->forgetDevice(KEY_ID);
 
         QVERIFY(!m_manager->getDevice(KEY_ID));
         QTest::qWait(50);
         QVERIFY(device);
         lease = DeviceLease();
         QTRY_VERIFY(!device);
+        QCOMPARE(m_connected->count(), 1);
+    }
+
+    void testConnectsAgain()
+    {
+        connectKey();
+        m_manager->forgetDevice(KEY_ID);
+
+        m_manager->connectAgain(KEY_ID);
+
+        QVERIFY(m_manager->isLookingForKeys());
+        QTRY_COMPARE(m_connected->count(), 2);
+        QCOMPARE(fetchedCredentials(), QStringList(NAME));
     }
 
     void testDropsKeyRemovedWhileConnecting()

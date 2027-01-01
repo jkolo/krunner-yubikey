@@ -434,23 +434,23 @@ private Q_SLOTS:
         QCOMPARE(texts(reply.value()), QStringList("Bank (user)"));
     }
 
-    void testDoesNotWaitForForgottenKey()
+    /// It is still plugged in
+    void testWaitsForForgottenKey()
     {
         HeldAnswers answers(CALCULATE_ALL_COMMAND);
         m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        m_key->addAccount(BANK);
         plugInKey();
         QTRY_COMPARE(answers.count(), 1);
         const QDBusPendingReply<RunnerMatches> reply = search("ban");
         QTest::qWait(100);
         QVERIFY(!reply.isFinished());
-        QElapsedTimer timer;
-        timer.start();
 
         call(DEVICE_PATH, DEVICE, "Forget", {});
+        answers.release();
 
         QTRY_VERIFY(reply.isFinished());
-        QCOMPARE_LT(timer.elapsed(), 500);
-        answers.release();
+        QCOMPARE(texts(reply.value()), QStringList("Bank (user)"));
     }
 
     /// There are other cards than keys

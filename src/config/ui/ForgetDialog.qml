@@ -31,4 +31,12 @@ KeyDialog {
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
+
+    QQC2.Label {
+        Layout.fillWidth: true
+        visible: dialog.key.isConnected
+        text: texts.i18n("It is still plugged in, so it will then be in the list again as a new key.")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+    }
 }

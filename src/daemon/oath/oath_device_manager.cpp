@@ -11,14 +11,18 @@
 #include <QDebug>
 #include <QMetaObject>
 #include <QMutexLocker>
+#include <QPointer>
+#include <QTimer>
 
 #include <algorithm>
+#include <chrono>
 #include <iterator>
 #include <tuple>
 
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
+using namespace std::chrono_literals;
 
 OathDeviceManager::OathDeviceManager(QObject* parent)
     : QObject(parent)
@@ -61,40 +65,49 @@ void OathDeviceManager::cleanup()
 
 // ===== Keys that come and go =====
 
+bool OathDeviceManager::isLookingForKeys() const
+{
+    return m_isStarting || std::ranges::any_of(m_cards, [](const auto &entry) {
+        const Card &card = entry.second;
+        return card.isConnecting && card.failures == 0;
+    });
+}
+
 void OathDeviceManager::onCardInserted(const QString &readerName)
 {
-    if (const auto connecting = m_connecting.find(readerName); connecting != m_connecting.end()) {
-        connecting->newCard = true;
-        return;
+    if (const auto card = m_cards.find(readerName); card != m_cards.end() && card->second.isConnecting) {
+        card->second.isReplaced = true;
+    } else {
+        connectToReader(readerName);
     }
-    connectToReader(readerName);
 }
 
 void OathDeviceManager::onCardRemoved(const QString &readerName)
 {
-    if (const auto connecting = m_connecting.find(readerName); connecting != m_connecting.end()) {
-        *connecting = {.cardGone = true};
+    const auto card = m_cards.find(readerName);
+    if (card == m_cards.end()) {
+        return;
+    }
+    if (card->second.isConnecting) {
+        card->second.isGone = true;
+        card->second.isReplaced = false;
         return;
     }
 
-    QString deviceId;
-    {
-        const QMutexLocker locker(&m_devicesMutex);
-        const auto it = std::ranges::find_if(m_devices, [&readerName](const auto &entry) {
-            return entry.second.device->readerName() == readerName;
-        });
-        if (it == m_devices.end()) {
-            return;  // It was not an OATH device
-        }
-        deviceId = it->first;
+    const QString deviceId = card->second.deviceId;
+    m_cards.erase(card);
+    if (const OathDevice *const device = getDevice(deviceId); device && device->readerName() == readerName) {
+        disconnectDevice(deviceId);
+        connectAgain(deviceId);  // if it is in another reader as well
     }
-    disconnectDevice(deviceId);
 }
 
 void OathDeviceManager::onPcscServiceLost()
 {
-    for (Connecting &connecting : m_connecting) {
-        connecting = {.cardGone = true};
+    std::erase_if(m_cards, [](const auto &entry) { return !entry.second.isConnecting; });
+    for (auto &[readerName, card] : m_cards) {
+        card.isGone = true;
+        card.isReplaced = false;
     }
     const QStringList deviceIds = getConnectedDeviceIds();
     for (const QString &deviceId : deviceIds) {
@@ -105,7 +118,9 @@ void OathDeviceManager::onPcscServiceLost()
 void OathDeviceManager::connectToReader(const QString &readerName)
 {
     qCDebug(OathDeviceManagerLog) << "Connecting to the card in" << readerName;
-    m_connecting.insert(readerName, {});
+    Card &card = m_cards[readerName];
+    card.isConnecting = true;
+    card.pause.reset();
     PcscWorkerPool::instance().submit(readerName, [this, readerName, rateLimitMs = rateLimitMs()] {
         OathResult<std::unique_ptr<OathDevice>> device = OathDevice::open(readerName, rateLimitMs);
         if (device) {
@@ -117,21 +132,47 @@ void OathDeviceManager::connectToReader(const QString &readerName)
     }, PcscOperationPriority::Normal);
 }
 
+void OathDeviceManager::connectAgain(const QString &deviceId)
+{
+    const auto card = std::ranges::find_if(m_cards, [&deviceId](const auto &entry) {
+        return entry.second.deviceId == deviceId && !entry.second.isConnecting;
+    });
+    if (card != m_cards.end()) {
+        connectToReader(card->first);
+    }
+}
+
 void OathDeviceManager::onConnected(const QString &readerName, OathResult<std::unique_ptr<OathDevice>> device)
 {
-    const Connecting connecting = m_connecting.take(readerName);
-    if (connecting.cardGone) {
-        if (connecting.newCard) {
+    Card &card = m_cards.at(readerName);
+    card.isConnecting = false;
+    if (card.isGone) {
+        const bool isReplaced = card.isReplaced;
+        m_cards.erase(readerName);
+        if (isReplaced) {
             connectToReader(readerName);
         }
     } else if (device) {
+        card.failures = 0;
+        card.deviceId = (*device)->deviceId();
         addDevice(*std::move(device));
     } else if (device.error().kind == OathError::Kind::NotSupported) {
         qCDebug(OathDeviceManagerLog) << "No key in" << readerName << "but another card";
     } else {
-        qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "-" << device.error();
+        if (card.failures == 0) {
+            qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "-" << device.error();
+        }
+        tryAgainLater(card, [this, readerName] { connectToReader(readerName); });
     }
     Q_EMIT lookedForKeys();
+}
+
+void OathDeviceManager::tryAgainLater(Card &card, std::function<void()> attempt)
+{
+    const std::chrono::seconds pause = std::min(1s * (1 << std::min(card.failures, 5)), 30s);
+    ++card.failures;
+    card.pause = std::make_unique<QObject>();
+    QTimer::singleShot(pause, card.pause.get(), std::move(attempt));
 }
 
 int OathDeviceManager::rateLimitMs() const
@@ -148,7 +189,7 @@ void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
     connect(device, &OathDevice::credentialCacheFetched,
             this, [this, device, deviceId](const OathResult<QList<OathCredential>> &credentials) {
         if (getDevice(deviceId) == device) {
-            Q_EMIT credentialCacheFetchedForDevice(deviceId, credentials);
+            onCredentialsRead(*device, credentials);
         }
     });
     connect(device, &OathDevice::passwordStateChanged, this, [this, device, deviceId] {
@@ -159,7 +200,7 @@ void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
     connect(device, &OathDevice::cardReplaced, this, [this, device, deviceId] {
         if (getDevice(deviceId) == device) {
             const QString readerName = device->readerName();
-            disconnectDevice(deviceId);
+            onCardRemoved(readerName);
             onCardInserted(readerName);
         }
     });
@@ -171,6 +212,22 @@ void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
     }
     qCInfo(OathDeviceManagerLog) << "Connected device" << deviceId << "in" << device->readerName();
     Q_EMIT deviceConnected(deviceId);
+}
+
+void OathDeviceManager::onCredentialsRead(OathDevice &device, const OathResult<QList<OathCredential>> &credentials)
+{
+    Card &card = m_cards.at(device.readerName());
+    if (credentials || credentials.error().isAboutPassword()) {
+        card.failures = 0;
+        card.pause.reset();
+    } else {
+        tryAgainLater(card, [this, device = QPointer(&device)] {
+            if (device) {
+                readCredentials(*device);
+            }
+        });
+    }
+    Q_EMIT credentialCacheFetchedForDevice(device.deviceId(), credentials);
 }
 
 void OathDeviceManager::disconnectDevice(const QString &deviceId)
@@ -303,26 +360,10 @@ OathDevice* OathDeviceManager::getDevice(const QString &deviceId)
     return nullptr;
 }
 
-void OathDeviceManager::removeDeviceFromMemory(const QString &deviceId)
+void OathDeviceManager::forgetDevice(const QString &deviceId)
 {
-    qCDebug(OathDeviceManagerLog) << "removeDeviceFromMemory() called for device:" << deviceId;
-
-    const bool wasConnected = retireDevice(deviceId);
-
-    // CRITICAL: Make a local copy of deviceId before emitting signals
-    // The deviceForgotten signal triggers D-Bus object deletion (OathManagerObject::removeDevice())
-    // which may invalidate the deviceId reference if it points to the D-Bus object's member variable
-    // Using the reference after object deletion would cause use-after-delete (segfault)
-    const QString deviceIdCopy = deviceId;  // NOLINT(performance-unnecessary-copy-initialization) - Intentional copy to prevent use-after-delete
-
-    // CRITICAL: ALWAYS emit deviceForgotten signal, even if device wasn't in cache
-    // This is necessary because:
-    // - D-Bus objects exist for BOTH connected AND disconnected devices
-    // - deviceForgotten signal triggers D-Bus object removal via OathManagerObject::removeDevice()
-    // - Disconnected devices need D-Bus cleanup too (they're not in cache but still in D-Bus tree)
-    Q_EMIT deviceForgotten(deviceIdCopy);
-    qCDebug(OathDeviceManagerLog) << "Emitted deviceForgotten signal for" << deviceIdCopy
-                                      << (wasConnected ? "(was connected)" : "(was NOT connected)");
+    retireDevice(deviceId);
+    Q_EMIT deviceForgotten(deviceId);
 }
 
 } // namespace Daemon

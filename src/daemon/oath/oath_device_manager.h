@@ -7,13 +7,14 @@
 
 // Qt includes
 #include <QByteArray>
-#include <QHash>
 #include <QList>
 #include <QMutex>
 #include <QObject>
 #include <QString>
 
 // STL includes
+#include <functional>
+#include <map>
 #include <memory>
 #include <unordered_map>
 #include <utility>
@@ -136,8 +137,8 @@ public:
      */
     OathDevice* getDevice(const QString &deviceId);
 
-    /// @return Whether there may be a key that is not in getConnectedDeviceIds() yet
-    [[nodiscard]] bool isLookingForKeys() const { return m_isStarting || !m_connecting.isEmpty(); }
+    /// @return Whether there may be a key that is not in getConnectedDeviceIds() yet. Without those that did not work at first.
+    [[nodiscard]] bool isLookingForKeys() const;
 
     /**
      * @brief Acquires an RAII lease on a device, safe to use across thread boundaries (TASK-021)
@@ -164,15 +165,14 @@ public:
     void releaseDevice(const OathDevice *device);
 
     /**
-     * @brief Removes device from memory (called when device is forgotten)
-     * @param deviceId Device ID to remove from memory
+     * @brief Drops a key as if nobody had ever seen it
      *
-     * This method clears the device from m_devices map, effectively
-     * forgetting it from the daemon's runtime state. Used when a device
-     * is removed from configuration/database via ForgetDevice().
-     * If the key stays plugged in, it is connected to again after it was removed and came back.
+     * Others know keys from the database as well, so deviceForgotten() also comes if the key is not connected.
      */
-    void removeDeviceFromMemory(const QString &deviceId);
+    void forgetDevice(const QString &deviceId);
+
+    /// Connects to a key that is still in a reader, for example after forgetDevice()
+    void connectAgain(const QString &deviceId);
 
 Q_SIGNALS:
     /// The first look at the readers is over, or an attempt to connect to a card. isLookingForKeys() can have changed.
@@ -212,9 +212,22 @@ private Q_SLOTS:
     void onPcscServiceLost();
 
 private:
+    /// A card in a reader. One key can be in two: in a USB port and on an NFC reader. Then the latest one is used.
+    struct Card {
+        QString deviceId;  ///< Empty if it is not a key, or if nobody knows yet
+        bool isConnecting = false;  ///< A worker connects to it. There is never more than one for each reader.
+        bool isGone = false;        ///< It was removed in the meantime, so the result is useless
+        bool isReplaced = false;    ///< Then a card was inserted, maybe the same one
+        int failures = 0;           ///< How often it has not worked in a row
+        std::unique_ptr<QObject> pause;  ///< Exists until the next attempt
+    };
+
     void connectToReader(const QString &readerName);
     void onConnected(const QString &readerName, OathResult<std::unique_ptr<OathDevice>> device);
     void addDevice(std::unique_ptr<OathDevice> newDevice);
+    void onCredentialsRead(OathDevice &device, const OathResult<QList<OathCredential>> &credentials);
+    /// Waits longer each time
+    void tryAgainLater(Card &card, std::function<void()> attempt);
     /// @return see OathDevice::setRateLimitMs()
     [[nodiscard]] int rateLimitMs() const;
     void disconnectDevice(const QString &deviceId);
@@ -228,12 +241,7 @@ private:
     const Shared::OathSettings *m_config = nullptr;  ///< Not owned
     bool m_isStarting = true;  ///< The monitor has not told yet which cards are there
 
-    /// What happened to a card while a worker connects to it
-    struct Connecting {
-        bool cardGone = false;  ///< It was removed, so the result is useless
-        bool newCard = false;   ///< Then a card was inserted, maybe the same one
-    };
-    QHash<QString, Connecting> m_connecting;  ///< by reader name, one worker at most for each reader
+    std::map<QString, Card> m_cards;  ///< by the name of the reader
 
     // Use std::unordered_map for unique_ptr support (Qt containers don't support move-only types)
     struct QStringHash {

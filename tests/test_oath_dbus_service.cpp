@@ -303,6 +303,21 @@ private Q_SLOTS:
         QCOMPARE(outcome(deleted.result()), "CardGone");
     }
 
+    /// Otherwise the user would have to plug it in again, and nothing would tell them so
+    void testForgottenKeyComesBackAsNewOne()
+    {
+        connectKey({{.name = "GitHub:user"}}, "password");
+        const QString defaultName = property(DEVICE, "Name").toString();
+        QDBusConnection("client").asyncCall(message(DEVICE_PATH, PROPERTIES, "Set", {DEVICE, "Name", QVariant::fromValue(QDBusVariant("My key"))}));
+        QTRY_COMPARE(property(DEVICE, "Name").toString(), "My key");
+
+        call(DEVICE_PATH, DEVICE, "Forget", {});
+
+        QTRY_COMPARE(property(DEVICE, "Name").toString(), defaultName);
+        QTRY_COMPARE(state(), DeviceState::Ready);
+        QCOMPARE(property(DEVICE_SESSION, "HasValidPassword").toBool(), false);
+    }
+
     void testKeyCanBeForgottenWhileItWorks_data()
     {
         QTest::addColumn<QDBusMessage>("request");

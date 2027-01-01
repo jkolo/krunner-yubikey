@@ -56,7 +56,6 @@ RunnerSearch::RunnerSearch(const ActionTools &tools, QString query)
     connect(m_tools.devices, &OathDeviceManager::lookedForKeys, this, goOn);
     // Later, because the next key can be in the reader already, and the manager does not know it yet at this moment
     connect(m_tools.devices, &OathDeviceManager::deviceDisconnected, this, goOn, Qt::QueuedConnection);
-    connect(m_tools.devices, &OathDeviceManager::deviceForgotten, this, goOn, Qt::QueuedConnection);
     QTimer::singleShot(1s, this, &RunnerSearch::finished);
 }
 

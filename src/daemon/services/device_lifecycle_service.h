@@ -81,15 +81,7 @@ public:
      */
     bool setDeviceName(const QString &deviceId, const QString &newName);
 
-    /**
-     * @brief Removes device from system (database, KWallet, memory)
-     * @param deviceId Device ID
-     *
-     * Order matters to prevent race conditions:
-     * 1. Remove password from KWallet
-     * 2. Remove from database
-     * 3. Clear from memory (may trigger re-detection)
-     */
+    /// Deletes everything that is known of a key. If it is plugged in, it comes back like one that was never seen before.
     void forgetDevice(const QString &deviceId);
 
     /// Version 2.6.0 took a key for another one after a reset. This only keeps the ID that was added last, because an old
@@ -135,12 +127,6 @@ public Q_SLOTS:
 
 private:
     /**
-     * @brief Clears device from memory
-     * @param deviceId Device ID
-     */
-    void clearDeviceFromMemory(const QString &deviceId);
-
-    /**
      * @brief Forgets the IDs that a key had before its OATH application was reset
      *
      * A reset gives the key a new ID, and deletes its accounts and its password. The key keeps the name that the
@@ -178,8 +164,6 @@ private:
     OathDeviceManager *m_deviceManager;  // Not owned
     OathDatabase *m_database;            // Not owned
     PasswordService *m_passwords;        // Not owned
-
-    QMap<QString, qint64> m_lastForgetTimestamp;  ///< Debounce: timestamp of last forget per device
 };
 
 } // namespace Daemon

@@ -187,49 +187,17 @@ bool DeviceLifecycleService::setDeviceName(const QString &deviceId, const QStrin
 
 void DeviceLifecycleService::forgetDevice(const QString &deviceId)
 {
-    qCDebug(OathDaemonLog) << "DeviceLifecycleService: forgetDevice:" << deviceId;
-
-    // IMPORTANT: Order matters to prevent race condition!
-    // 1. Remove password from KWallet FIRST (before device is re-detected)
-    m_passwords->forgetPassword(deviceId, SecretStorage::Caller::User);
-
-    // 2. Remove from database
-    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Removing device from database";
-    if (!m_database->removeDevice(deviceId)) {
-        qCWarning(OathDaemonLog) << "DeviceLifecycleService: Failed to remove device from database:" << deviceId;
-        qCWarning(OathDaemonLog) << "DeviceLifecycleService: Continuing with memory cleanup despite database failure";
-    }
-
-    // 3. Record forget timestamp for debounce (prevents immediate re-detection)
-    m_lastForgetTimestamp[deviceId] = QDateTime::currentMSecsSinceEpoch();
-    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Recorded forget timestamp for debounce";
-
-    // 4. Clear device from memory LAST
-    // This may trigger immediate re-detection if device is physically connected,
-    // but password and database entry are already gone, and debounce will prevent re-add
-    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Clearing device from memory";
-    clearDeviceFromMemory(deviceId);
-
-    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Device forgotten (password, database, memory cleared)";
+    const QString id = deviceId;  // NOLINT(performance-unnecessary-copy-initialization) The D-Bus object that it is from gets deleted
+    qCInfo(OathDaemonLog) << "Forgetting device" << id;
+    m_deviceManager->forgetDevice(id);
+    m_database->removeDevice(id);
+    m_passwords->forgetPassword(id, SecretStorage::Caller::User);
+    m_deviceManager->connectAgain(id);
 }
 
 void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
 {
     qCDebug(OathDaemonLog) << "DeviceLifecycleService: Device connected:" << deviceId;
-
-    // Debounce: ignore re-detection shortly after forget (prevents dev_XXXXXXXX paths)
-    // 500ms grace period allows PC/SC state to settle properly
-    if (m_lastForgetTimestamp.contains(deviceId)) {
-        const qint64 timeSinceForget = QDateTime::currentMSecsSinceEpoch() - m_lastForgetTimestamp[deviceId];
-        if (timeSinceForget < 500) {
-            qCDebug(OathDaemonLog) << "DeviceLifecycleService: Ignoring re-detection"
-                                       << timeSinceForget << "ms after forget (debounce)";
-            return;
-        }
-        // Grace period expired, clear timestamp
-        m_lastForgetTimestamp.remove(deviceId);
-        qCDebug(OathDaemonLog) << "DeviceLifecycleService: Debounce expired, processing connection";
-    }
 
     // Get device pointer to access requiresPassword
     auto *device = m_deviceManager->getDevice(deviceId);
@@ -290,7 +258,7 @@ void DeviceLifecycleService::forgetOldIds(const QString &deviceId)
             m_passwords->forgetPassword(old.deviceId, SecretStorage::Caller::Daemon);
         }
         m_database->removeDevice(old.deviceId);
-        clearDeviceFromMemory(old.deviceId);
+        m_deviceManager->forgetDevice(old.deviceId);
         if (needsName && !hasDefaultName(old)) {
             m_database->updateDeviceName(deviceId, old.deviceName);
             needsName = false;
@@ -328,16 +296,6 @@ void DeviceLifecycleService::onDeviceDisconnected(const QString &deviceId)
     m_database->updateLastSeen(deviceId);
 
     Q_EMIT deviceDisconnected(deviceId);
-}
-
-void DeviceLifecycleService::clearDeviceFromMemory(const QString &deviceId)
-{
-    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Clearing device from memory:" << deviceId;
-
-    // removeDeviceFromMemory() will delete the device object
-    // Destructor handles PC/SC cleanup automatically
-    m_deviceManager->removeDeviceFromMemory(deviceId);
-    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Device cleared from memory";
 }
 
 QString DeviceLifecycleService::generateDefaultDeviceName(const QString &deviceId) const

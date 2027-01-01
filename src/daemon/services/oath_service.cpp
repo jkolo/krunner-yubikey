@@ -185,11 +185,7 @@ bool OathService::setDeviceName(const QString &deviceId, const QString &newName)
 void OathService::onCredentialCacheFetched(const QString &deviceId,
                                              const OathResult<QList<OathCredential>> &credentials)
 {
-    if (!credentials) {
-        qCWarning(OathDaemonLog) << "OathService: Could not read the credentials of" << deviceId << "-" << credentials.error();
-        return;
-    }
-    if (m_config->enableCredentialsCache()) {
+    if (credentials && m_config->enableCredentialsCache()) {
         rememberCredentials(deviceId, *credentials);
     }
 }

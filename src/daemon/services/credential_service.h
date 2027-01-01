@@ -10,8 +10,9 @@
 #include <QString>
 #include <QList>
 #include <QHash>
-#include <QSet>
+#include <memory>
 #include <stop_token>
+#include <utility>
 #include "types/oath_credential.h"
 #include "types/oath_credential_data.h"
 #include "types/yubikey_value_types.h"
@@ -21,10 +22,11 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 // Forward declarations
+class CodeCalculation;
 class DeviceLease;
-class OathDeviceManager;
+class Notifier;
 class OathDatabase;
-class DBusNotificationManager;
+class OathDeviceManager;
 
 /**
  * @brief Service responsible for credential operations on YubiKey devices
@@ -46,12 +48,14 @@ public:
      * @brief Construct CredentialService
      * @param deviceManager Device manager for accessing YubiKey hardware
      * @param database Database for credential caching
-     * @param config Configuration for cache and notification settings
+     * @param config Configuration for the cache
+     * @param notifier Tells the user when a credential was added
      * @param parent Parent QObject
      */
     explicit CredentialService(OathDeviceManager *deviceManager,
                               OathDatabase *database,
                               const Shared::OathSettings *config,
+                              Notifier *notifier,
                               QObject *parent = nullptr);
 
     ~CredentialService() override;
@@ -103,17 +107,12 @@ public:
                                               int counter,
                                               bool requireTouch);
 
-    // === ASYNC API (for new D-Bus interface in Phase 4) ===
-
     /**
-     * @brief Generates TOTP/HOTP code asynchronously
-     * @param deviceId Device ID
-     * @param credentialName Full credential name
+     * @brief Gets a code from the key, or the last one again if the user still has enough time for it
      *
-     * Returns immediately. Result emitted via codeGenerated signal.
-     * Non-blocking - uses worker pool for PC/SC operations.
+     * Returns at once. The key can take any length of time, because another application may use it.
      */
-    void generateCodeAsync(const QString &deviceId, const QString &credentialName);
+    [[nodiscard]] std::shared_ptr<CodeCalculation> calculateCode(const QString &deviceId, const QString &credentialName);
 
     /**
      * @brief Deletes credential asynchronously
@@ -133,20 +132,6 @@ Q_SIGNALS:
     void credentialsUpdated(const QString &deviceId);
 
     /**
-     * @brief Emitted when async code generation completes
-     * @param deviceId Device ID
-     * @param credentialName Credential name
-     * @param code Generated code (empty if error)
-     * @param validUntil Unix timestamp when code expires (0 for HOTP or if error)
-     * @param error Error message (empty if success)
-     */
-    void codeGenerated(const QString &deviceId,
-                      const QString &credentialName,
-                      const QString &code,
-                      qint64 validUntil,
-                      const QString &error);
-
-    /**
      * @brief Emitted when async credential deletion completes
      * @param deviceId Device ID
      * @param credentialName Credential name
@@ -157,30 +142,6 @@ Q_SIGNALS:
                           const QString &credentialName,
                           bool success,
                           const QString &error);
-
-    /**
-     * @brief Emitted when async clipboard copy completes
-     * @param deviceId Device ID
-     * @param credentialName Credential name
-     * @param success true if copied successfully
-     * @param error Error message (empty if success)
-     */
-    void clipboardCopied(const QString &deviceId,
-                        const QString &credentialName,
-                        bool success,
-                        const QString &error);
-
-    /**
-     * @brief Emitted when async code typing completes
-     * @param deviceId Device ID
-     * @param credentialName Credential name
-     * @param success true if typed successfully
-     * @param error Error message (empty if success)
-     */
-    void codeTyped(const QString &deviceId,
-                  const QString &credentialName,
-                  bool success,
-                  const QString &error);
 
 private:
     /**
@@ -218,32 +179,21 @@ private:
                                      const QPointer<class AddCredentialDialog> &dialog,
                                      const std::stop_token &cancelled);
 
-    // === Code cache helpers ===
-
-    /**
-     * @brief Builds cache key from device ID and credential name
-     * @return Key in format "deviceId/credentialName"
-     */
-    [[nodiscard]] static QString cacheKey(const QString &deviceId, const QString &credentialName);
-
-    /// Also makes sure that the results of running calculations are used only once
+    /// The next key with this ID and the next account with this name can have other secrets
     void forgetCodes(const QString &deviceId);
+
+    using CodeId = std::pair<QString, QString>;  ///< ID of the device, name of the credential
 
     OathDeviceManager *m_deviceManager;  // Not owned
     OathDatabase *m_database;            // Not owned
     const Shared::OathSettings *m_config;          // Not owned
-    std::unique_ptr<DBusNotificationManager> m_notificationManager;  // Owned
+    Notifier *m_notifier;                // Not owned
 
     // Active add credential dialogs (kept alive until user closes or save completes)
     QList<class AddCredentialDialog*> m_activeDialogs;
 
-    // === TOTP code cache (avoids redundant PC/SC operations) ===
-    // Main-thread only access (no mutex needed):
-    // - Read/written in generateCodeAsync() (main thread)
-    // - Written in QueuedConnection callback from worker thread (main thread)
-
-    QHash<QString, Shared::GenerateCodeResult> m_codeCache;   ///< key: "deviceId/credentialName"
-    QSet<QString> m_pendingGenerations;        ///< Prevents duplicate PC/SC operations
+    QHash<CodeId, Shared::GenerateCodeResult> m_codes;  ///< The last ones, as long as they can be used again
+    QHash<CodeId, std::shared_ptr<CodeCalculation>> m_calculations;  ///< Those that others can still join
 };
 
 } // namespace Daemon

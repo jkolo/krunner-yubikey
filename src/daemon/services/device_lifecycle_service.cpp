@@ -142,11 +142,6 @@ OathDevice* DeviceLifecycleService::getDevice(const QString &deviceId)
     return m_deviceManager->getDevice(deviceId);
 }
 
-QList<QString> DeviceLifecycleService::getConnectedDeviceIds() const
-{
-    return m_deviceManager->getConnectedDeviceIds();
-}
-
 QDateTime DeviceLifecycleService::getDeviceLastSeen(const QString &deviceId) const
 {
     auto deviceRecord = m_database->getDevice(deviceId);

@@ -41,6 +41,7 @@ class DaemonTest : public QObject
 {
     Q_OBJECT
 
+protected:
     PrivateSession m_session;  // Declared first: everything else uses its message bus
 
 public:
@@ -95,7 +96,7 @@ protected:
     FakeWallet *m_wallet = nullptr;
     FakeKWin *m_kwin = nullptr;
 
-private Q_SLOTS:
+protected Q_SLOTS:
     // QtTest calls these
     void initTestCase();
     void init();

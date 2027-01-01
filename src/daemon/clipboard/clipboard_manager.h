@@ -35,14 +35,13 @@ public:
      * @brief Copies sensitive text to system clipboard with security hints
      * @param text Text to copy
      * @param clearAfterSeconds Auto-clear timeout in seconds (0 = no auto-clear)
-     * @return true if successful
      */
-    virtual bool copyToClipboard(const QString &text, int clearAfterSeconds = 0);
+    void copyToClipboard(const QString &text, int clearAfterSeconds = 0);
 
     /**
      * @brief Manually clears clipboard if it contains our copied text
      */
-    virtual void clearClipboard();
+    void clearClipboard();
 
 private Q_SLOTS:
     void onClearTimerTimeout();

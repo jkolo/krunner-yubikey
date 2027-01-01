@@ -55,7 +55,7 @@ public:
 
     // ========== OATH Operations ==========
 
-    OathResult<Shared::GenerateCodeResult> generateCode(const QString &) override { return m_codeResult; }
+    OathResult<Shared::GenerateCodeResult> generateCode(const QString &, const OnCalculation &) override { return m_codeResult; }
 
     OathResult<void> addCredential(const Shared::OathCredentialData &, IfExists, const std::stop_token &) override
     {

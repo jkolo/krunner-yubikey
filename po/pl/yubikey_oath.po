@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 14:58+0100\n"
+"POT-Creation-Date: 2027-01-01 02:38+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -98,96 +98,88 @@ msgstr[0] "miesiąc temu"
 msgstr[1] "%1 miesiące temu"
 msgstr[2] "%1 miesięcy temu"
 
-#: src/daemon/actions/action_executor.cpp
-#: src/daemon/actions/oath_action_coordinator.cpp
-#: src/daemon/workflows/reconnect_workflow_coordinator.cpp
+#: src/daemon/actions/code_request.cpp
 #, kde-format
-msgid "Error"
-msgstr "Błąd"
+msgid "'%1' was not connected in time"
+msgstr "Nie podłączono na czas klucza „%1”"
 
-#: src/daemon/actions/action_executor.cpp
+#: src/daemon/actions/code_request.cpp
 #, kde-format
-msgid "No code available to type"
-msgstr "Brak kodu do wpisania"
+msgid "Modifier keys were held down for too long"
+msgstr "Klawisze modyfikujące były trzymane zbyt długo"
 
-#: src/daemon/actions/action_executor.cpp
+#: src/daemon/actions/code_request.cpp
 #, kde-format
-msgid "Text input not available"
-msgstr "Wprowadzanie tekstu niedostępne"
+msgid "Pressed keys: %1"
+msgstr "Wciśnięte klawisze: %1"
 
-#: src/daemon/actions/action_executor.cpp
+#: src/daemon/actions/code_request.cpp
 #, kde-format
-msgid "Permission Denied"
-msgstr "Odmowa dostępu"
+msgid "The desktop has no permission to type the code"
+msgstr "Pulpit nie ma zgody na wpisanie kodu"
 
-#: src/daemon/actions/action_executor.cpp
+#: src/daemon/actions/code_request.cpp
 #, kde-format
-msgid "Code: %1 (copied to clipboard)"
-msgstr "Kod: %1 (skopiowano do schowka)"
+msgid "The desktop could not type the code"
+msgstr "Pulpit nie zdołał wpisać kodu"
 
-#: src/daemon/actions/action_executor.cpp
+#: src/daemon/actions/code_request.cpp
 #, kde-format
-msgid "Typing Failed"
-msgstr "Wpisywanie nie powiodło się"
+msgid "The desktop did not get permission in time"
+msgstr "Pulpit nie dostał zgody na czas"
 
-#: src/daemon/actions/action_executor.cpp
+#: src/daemon/actions/code_request.cpp
 #, kde-format
-msgid ""
-"Could not type code (portal session error). Code copied to clipboard instead."
-msgstr ""
-"Nie udało się wpisać kodu (błąd sesji portalu). Kod skopiowano do schowka."
+msgctxt "%1 is why it could not be typed"
+msgid "%1. The code is in the clipboard instead."
+msgstr "%1. Kod jest za to w schowku."
 
-#: src/daemon/actions/action_executor.cpp
+#: src/daemon/actions/notifier.cpp
 #, kde-format
-msgid "No code available to copy"
-msgstr "Brak kodu do skopiowania"
+msgid "Timeout in %1s"
+msgstr "Limit czasu: %1s"
 
-#: src/daemon/actions/action_executor.cpp
+#: src/daemon/actions/notifier.cpp
 #, kde-format
-msgid "Clipboard not available"
-msgstr "Schowek niedostępny"
+msgctxt "%1 is a one-time code"
+msgid "%1 (copied)"
+msgstr "%1 (w schowku)"
 
-#: src/daemon/actions/action_executor.cpp
-#: src/daemon/dbus/oath_credential_object.cpp
+#: src/daemon/actions/notifier.cpp
 #, kde-format
-msgid "Failed to copy to clipboard"
-msgstr "Nie udało się skopiować do schowka"
+msgctxt "%1 is a one-time code"
+msgid "%1 (copied) • expired"
+msgstr "%1 (w schowku) • kod wygasł"
 
-#: src/daemon/actions/oath_action_coordinator.cpp
-#: src/daemon/workflows/touch_workflow_coordinator.cpp
+#: src/daemon/actions/notifier.cpp
 #, kde-format
-msgid "Failed to generate code"
-msgstr "Nie udało się wygenerować kodu"
+msgid "%1 (copied) • expires in %2s"
+msgstr "%1 (w schowku) • do wygaśnięcia %2s"
 
-#: src/daemon/dbus/oath_credential_object.cpp
+#: src/daemon/actions/notifier.cpp
 #, kde-format
-msgid "Failed to type code"
-msgstr "Nie udało się wpisać kodu"
+msgid "Touch '%1'"
+msgstr "Dotknij klucza „%1”"
+
+#: src/daemon/actions/notifier.cpp
+#, kde-format
+msgid "Connect '%1'"
+msgstr "Podłącz klucz „%1”"
+
+#: src/daemon/actions/notifier.cpp
+#, kde-format
+msgid "Please release modifier keys"
+msgstr "Zwolnij klawisze modyfikujące"
+
+#: src/daemon/actions/notifier.cpp
+#, kde-format
+msgid "Cancel"
+msgstr "Anuluj"
 
 #: src/daemon/dbus/oath_device_object.cpp
 #, kde-format
 msgid "The device does not support OATH passwords"
 msgstr "Urządzenie nie obsługuje haseł OATH"
-
-#: src/daemon/input/modifier_key_checker.cpp
-#, kde-format
-msgid "Shift"
-msgstr "Shift"
-
-#: src/daemon/input/modifier_key_checker.cpp
-#, kde-format
-msgid "Ctrl"
-msgstr "Ctrl"
-
-#: src/daemon/input/modifier_key_checker.cpp
-#, kde-format
-msgid "Alt"
-msgstr "Alt"
-
-#: src/daemon/input/modifier_key_checker.cpp
-#, kde-format
-msgid "AltGr"
-msgstr "AltGr"
 
 #: src/daemon/services/credential_service.cpp
 #, kde-format
@@ -198,11 +190,6 @@ msgstr "Wyświetlanie okna dialogowego danych uwierzytelniających"
 #, kde-format
 msgid "Invalid credential type (must be TOTP or HOTP)"
 msgstr "Nieprawidłowy typ danych uwierzytelniających (musi być TOTP lub HOTP)"
-
-#: src/daemon/services/credential_service.cpp
-#, kde-format
-msgid "Invalid parameters: deviceId and credentialName cannot be empty"
-msgstr "Nieprawidłowe parametry: deviceId i credentialName nie mogą być puste"
 
 #: src/daemon/services/credential_service.cpp
 #, kde-format
@@ -223,12 +210,6 @@ msgstr "Oczekiwanie na podłączenie urządzenia"
 #, kde-format
 msgid "Device connected - saving credential"
 msgstr "Urządzenie podłączone - zapisywanie danych"
-
-#: src/daemon/services/credential_service.cpp
-#: src/shared/ui/password_dialog_helper.cpp
-#, kde-format
-msgid "YubiKey OATH"
-msgstr "YubiKey OATH"
 
 #: src/daemon/services/credential_service.cpp
 #, kde-format
@@ -497,8 +478,6 @@ msgid "The device does not accept this credential"
 msgstr "Urządzenie nie przyjmuje tych danych"
 
 #: src/daemon/ui/error_text.cpp
-#: src/daemon/workflows/reconnect_workflow_coordinator.cpp
-#: src/daemon/workflows/touch_workflow_coordinator.cpp
 #, kde-format
 msgid "Cancelled"
 msgstr "Anulowano"
@@ -567,98 +546,6 @@ msgstr "Parametr licznika jest wymagany dla HOTP"
 #, kde-format
 msgid "Invalid counter value"
 msgstr "Nieprawidłowa wartość licznika"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Timeout in %1s"
-msgstr "Limit czasu: %1s"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Cancel"
-msgstr "Anuluj"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Please touch your YubiKey"
-msgstr "Dotknij YubiKey"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Pressed keys: %1\n"
-msgstr "Wciśnięte klawisze: %1\n"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Please release modifier keys"
-msgstr "Zwolnij klawisze modyfikujące"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Code Input Cancelled"
-msgstr "Wpisywanie kodu anulowane"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Modifier keys were held down for too long"
-msgstr "Klawisze modyfikujące były trzymane zbyt długo"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Connect YubiKey '%1'"
-msgstr "Podłącz YubiKey '%1'"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgctxt "%1 is a one-time code"
-msgid "%1 (copied)"
-msgstr "%1 (w schowku)"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgctxt "%1 is a one-time code"
-msgid "%1 (copied) • expired"
-msgstr "%1 (w schowku) • kod wygasł"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "%1 (copied) • expires in %2s"
-msgstr "%1 (w schowku) • do wygaśnięcia %2s"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Operation cancelled"
-msgstr "Operacja anulowana"
-
-#: src/daemon/workflows/notification_orchestrator.cpp
-#, kde-format
-msgid "Touch Timeout"
-msgstr "Przekroczono limit czasu dotknięcia"
-
-#: src/daemon/workflows/reconnect_workflow_coordinator.cpp
-#, kde-format
-msgid "Failed to execute action after reconnect"
-msgstr "Nie udało się wykonać akcji po ponownym podłączeniu"
-
-#: src/daemon/workflows/reconnect_workflow_coordinator.cpp
-#, kde-format
-msgid "Timeout"
-msgstr "Limit czasu"
-
-#: src/daemon/workflows/reconnect_workflow_coordinator.cpp
-#, kde-format
-msgid "YubiKey '%1' was not reconnected in time"
-msgstr "YubiKey '%1' nie został podłączony na czas"
-
-#: src/daemon/workflows/reconnect_workflow_coordinator.cpp
-#, kde-format
-msgid "Reconnect to '%1' cancelled"
-msgstr "Anulowano ponowne łączenie z '%1'"
-
-#: src/daemon/workflows/touch_workflow_coordinator.cpp
-#, kde-format
-msgid "Touch operation cancelled for '%1'"
-msgstr "Operacja dotknięcia anulowana dla '%1'"
 
 #. i18n: file: src/config/oath_config.ui:214
 #. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
@@ -917,6 +804,11 @@ msgstr "Nie znaleziono sesji urządzenia"
 #, kde-format
 msgid "Invalid password. Please try again."
 msgstr "Nieprawidłowe hasło. Spróbuj ponownie."
+
+#: src/shared/ui/password_dialog_helper.cpp
+#, kde-format
+msgid "YubiKey OATH"
+msgstr "YubiKey OATH"
 
 #. i18n: file: src/config/oath_config.ui:14
 #. i18n: ectx: property (windowTitle), widget (QWidget, OathConfigForm)

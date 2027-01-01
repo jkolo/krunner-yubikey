@@ -21,9 +21,11 @@
 
 #include <winscard.h>
 
+#include "daemon/actions/notifier.h"
 #include "daemon/infrastructure/pcsc_worker_pool.h"
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath/oath_device_manager.h"
+#include "daemon/services/code_calculation.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/password_service.h"
 #include "shared/config/live_settings.h"
@@ -564,7 +566,7 @@ private Q_SLOTS:
         QTest::addColumn<Request>("request");
         const auto addRequest = [](const char *name, const Request &request) { QTest::newRow(name) << request; };
         addRequest("generate code", [](CredentialService &credentials, PasswordService &) {
-            credentials.generateCodeAsync(KEY_ID, NAME);
+            std::ignore = credentials.calculateCode(KEY_ID, NAME);
         });
         addRequest("add credential", [](CredentialService &credentials, PasswordService &) {
             PcscWorkerPool::instance().submit(KEY_ID, [&credentials] {
@@ -591,7 +593,8 @@ private Q_SLOTS:
         MockOathDatabase database;
         LiveSettings config;
         MockSecretStorage storage;
-        CredentialService credentials(m_manager.get(), &database, &config);
+        Notifier notifier(config);
+        CredentialService credentials(m_manager.get(), &database, &config, &notifier);
         PasswordService passwords(m_manager.get(), &database, &storage);
         const QPointer<OathDevice> device = m_manager->getDevice(KEY_ID);
         HeldCommand answer;

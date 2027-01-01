@@ -24,15 +24,10 @@ ClipboardManager::ClipboardManager(QObject *parent)
     qCDebug(OathDaemonLog) << "ClipboardManager: Initialized with KSystemClipboard for Wayland support";
 }
 
-bool ClipboardManager::copyToClipboard(const QString &text, int clearAfterSeconds)
+void ClipboardManager::copyToClipboard(const QString &text, int clearAfterSeconds)
 {
     qCDebug(OathDaemonLog) << "ClipboardManager: Copying sensitive text to clipboard"
              << "auto-clear:" << clearAfterSeconds << "seconds";
-
-    if (!m_clipboard) {
-        qCWarning(OathDaemonLog) << "ClipboardManager: Clipboard not available";
-        return false;
-    }
 
     // Create MIME data with security hint for KDE Plasma's Klipper
     // This prevents the password/OTP from being stored in clipboard history
@@ -63,17 +58,10 @@ bool ClipboardManager::copyToClipboard(const QString &text, int clearAfterSecond
     } else {
         m_clearTimer->stop();
     }
-
-    return true;
 }
 
 void ClipboardManager::clearClipboard()
 {
-    if (!m_clipboard) {
-        qCWarning(OathDaemonLog) << "ClipboardManager: Clipboard not available";
-        return;
-    }
-
     // Only clear if clipboard still contains our text
     const QString currentContent = m_clipboard->text(QClipboard::Clipboard);
     // Log only the comparison result, never the clipboard/secret contents (TASK-034).

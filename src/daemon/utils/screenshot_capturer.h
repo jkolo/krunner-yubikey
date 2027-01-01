@@ -47,7 +47,7 @@ private:
  * - Direct D-Bus communication with compositor
  * - In-memory processing (no temp files for security)
  *
- * Works on Wayland and X11. Requires X-KDE-DBUS-Restricted-Interfaces permission.
+ * Requires X-KDE-DBUS-Restricted-Interfaces permission.
  */
 class ScreenshotCapturer : public QObject
 {

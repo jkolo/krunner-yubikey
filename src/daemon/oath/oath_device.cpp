@@ -245,9 +245,9 @@ std::invoke_result_t<Operation> OathDevice::withCard(const std::optional<QString
     return operation();
 }
 
-OathResult<GenerateCodeResult> OathDevice::generateCode(const QString &name)
+OathResult<GenerateCodeResult> OathDevice::generateCode(const QString &name, const OnCalculation &onCalculation)
 {
-    return withCard(std::nullopt, [this, &name] -> OathResult<GenerateCodeResult> {
+    return withCard(std::nullopt, [this, &name, &onCalculation] -> OathResult<GenerateCodeResult> {
         if (!hasReadCredentials()) {
             return std::unexpected(lastError().value_or(OathError{.kind = OathError::Kind::NotReady}));
         }
@@ -256,8 +256,8 @@ OathResult<GenerateCodeResult> OathDevice::generateCode(const QString &name)
         if (credential == knownCredentials.end()) {
             return std::unexpected(OathError{.kind = OathError::Kind::NoSuchCredential});
         }
-        if (credential->requiresTouch) {
-            Q_EMIT touchRequired();  // before the key waits for it, because it does not answer until then
+        if (onCalculation) {
+            onCalculation(*credential);
         }
         return m_session->calculateCode(*credential);
     });

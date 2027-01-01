@@ -432,7 +432,7 @@ void OathRunner::run(const KRunner::RunnerContext &context, const KRunner::Query
             // Fire-and-forget async call with fallback to clipboard
             cred->typeCode(true);
             // Result will be delivered via CodeTyped signal
-            // TouchWorkflowCoordinator will show notifications if needed
+            // The daemon shows a notification if it needs the user
             qCDebug(OathRunnerLog) << "Type action requested (async)";
         });
 
@@ -444,7 +444,7 @@ void OathRunner::run(const KRunner::RunnerContext &context, const KRunner::Query
     qCDebug(OathRunnerLog) << "Executing copy action (async) via credential proxy";
     credential->copyToClipboard();
     // Result will be delivered via ClipboardCopied signal
-    // TouchWorkflowCoordinator will show notifications if needed
+    // The daemon shows a notification if it needs the user
     qCDebug(OathRunnerLog) << "Copy action requested (async)";
 }
 

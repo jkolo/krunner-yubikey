@@ -18,9 +18,11 @@
 #include <winscard.h>
 
 #include "daemon/oath/oath_device.h"
+#include "daemon/services/code_calculation.h"
 #include "daemon/services/credential_service.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
+#include "daemon/ui/error_text.h"
 #include "helpers/daemon_test.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
@@ -353,9 +355,9 @@ private Q_SLOTS:
             return QTest::qWaitFor([&reply] { return reply.isFinished(); }) ? reply.value().message : QString();
         });
         QTest::newRow("calculate a code") << Request([](OathService &service) {
-            const QSignalSpy codes(service.getCredentialService(), &CredentialService::codeGenerated);
-            service.getCredentialService()->generateCodeAsync(KEY_ID, ACCOUNT_NAME);
-            return QTest::qWaitFor([&codes] { return !codes.isEmpty(); }) ? codes.first().last().toString() : QString();
+            const std::shared_ptr<CodeCalculation> calculation = service.getCredentialService()->calculateCode(KEY_ID, ACCOUNT_NAME);
+            QSignalSpy codes(calculation.get(), &CodeCalculation::finished);
+            return codes.wait() ? errorText(codes.first().first().value<OathResult<GenerateCodeResult>>().error()) : QString();
         });
         QTest::newRow("delete an account") << Request([](OathService &service) {
             const QSignalSpy deletions(service.getCredentialService(), &CredentialService::credentialDeleted);

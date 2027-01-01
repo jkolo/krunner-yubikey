@@ -119,10 +119,9 @@ void TestClipboardManager::testCopyToClipboard_Success()
     const QString testText = QStringLiteral("123456");
 
     // Act
-    bool result = m_manager->copyToClipboard(testText, 0);
+    m_manager->copyToClipboard(testText, 0);
 
     // Assert
-    QVERIFY(result);
 
     // Verify clipboard contains the text
     const QString clipboardText = KSystemClipboard::instance()->text(QClipboard::Clipboard);
@@ -135,10 +134,9 @@ void TestClipboardManager::testCopyToClipboard_EmptyString()
     const QString emptyText;
 
     // Act
-    bool result = m_manager->copyToClipboard(emptyText, 0);
+    m_manager->copyToClipboard(emptyText, 0);
 
     // Assert
-    QVERIFY(result);  // Empty string is valid
 
     const QString clipboardText = KSystemClipboard::instance()->text(QClipboard::Clipboard);
     QCOMPARE(clipboardText, emptyText);
@@ -150,10 +148,9 @@ void TestClipboardManager::testCopyToClipboard_SpecialCharacters()
     const QString specialText = QStringLiteral("!@#$%^&*()_+-={}[]|\\:;\"'<>,.?/~`");
 
     // Act
-    bool result = m_manager->copyToClipboard(specialText, 0);
+    m_manager->copyToClipboard(specialText, 0);
 
     // Assert
-    QVERIFY(result);
 
     const QString clipboardText = KSystemClipboard::instance()->text(QClipboard::Clipboard);
     QCOMPARE(clipboardText, specialText);
@@ -165,10 +162,9 @@ void TestClipboardManager::testCopyToClipboard_Unicode()
     const QString unicodeText = QStringLiteral("Hello 世界 🔑 Ñoño");
 
     // Act
-    bool result = m_manager->copyToClipboard(unicodeText, 0);
+    m_manager->copyToClipboard(unicodeText, 0);
 
     // Assert
-    QVERIFY(result);
 
     const QString clipboardText = KSystemClipboard::instance()->text(QClipboard::Clipboard);
     QCOMPARE(clipboardText, unicodeText);
@@ -184,10 +180,9 @@ void TestClipboardManager::testCopyToClipboard_LongText()
     // 1000 characters
 
     // Act
-    bool result = m_manager->copyToClipboard(longText, 0);
+    m_manager->copyToClipboard(longText, 0);
 
     // Assert
-    QVERIFY(result);
 
     const QString clipboardText = KSystemClipboard::instance()->text(QClipboard::Clipboard);
     QCOMPARE(clipboardText, longText);
@@ -245,10 +240,9 @@ void TestClipboardManager::testCopyToClipboard_VerifiesClipboardContent()
     const QString testText = QStringLiteral("verify123");
 
     // Act
-    bool result = m_manager->copyToClipboard(testText, 0);
+    m_manager->copyToClipboard(testText, 0);
 
     // Assert - copyToClipboard should verify and return true
-    QVERIFY(result);
 
     // Content should match
     const QString clipboardText = KSystemClipboard::instance()->text(QClipboard::Clipboard);

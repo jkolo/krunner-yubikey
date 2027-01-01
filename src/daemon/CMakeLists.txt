@@ -16,24 +16,18 @@ qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/pl.jkolo.yubikey.oath.Credential.xml
 # daemon uses libpcsclite, the tests use virtual card readers and cannot reach a real key.
 add_library(yubikey_oath_core STATIC
     ${ADAPTOR_SOURCES}
-    actions/action_executor.cpp
+    actions/action_controller.cpp
+    actions/code_request.cpp
     actions/notifier.cpp
-    actions/oath_action_coordinator.cpp
-    cache/credential_cache_searcher.cpp
     clipboard/clipboard_manager.cpp
     dbus/credential_object_manager.cpp
     dbus/oath_credential_object.cpp
     dbus/oath_device_object.cpp
     dbus/oath_manager_object.cpp
     infrastructure/pcsc_worker_pool.cpp
-    input/modifier_key_checker.cpp
     input/modifier_keys.cpp
     input/portal_keyboard.cpp
-    input/portal_text_input.cpp
-    input/text_input_factory.cpp
-    input/x11_text_input.cpp
     logging_categories.cpp
-    notification/dbus_notification_manager.cpp
     oath/apdu.cpp
     oath/device_details.cpp
     oath/nitrokey_oath_session.cpp
@@ -46,6 +40,7 @@ add_library(yubikey_oath_core STATIC
     oath_error.cpp
     pcsc/card_connection.cpp
     pcsc/card_reader_monitor.cpp
+    services/code_calculation.cpp
     services/credential_service.cpp
     services/device_lifecycle_service.cpp
     services/oath_service.cpp
@@ -62,12 +57,6 @@ add_library(yubikey_oath_core STATIC
     utils/qr_code_parser.cpp
     utils/screenshot_capturer.cpp
     utils/secure_memory.cpp
-    workflows/notification_helper.cpp
-    workflows/notification_orchestrator.cpp
-    workflows/notification_utils.cpp
-    workflows/reconnect_workflow_coordinator.cpp
-    workflows/touch_handler.cpp
-    workflows/touch_workflow_coordinator.cpp
 )
 target_include_directories(yubikey_oath_core
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PCSCLITE_INCLUDE_DIRS}
@@ -85,8 +74,6 @@ target_link_libraries(yubikey_oath_core
         Qt6::Sql
         Qt6::Widgets
     PRIVATE
-        PkgConfig::LIBPORTAL_QT6
-        PkgConfig::X11
         ZXing::ZXing
 )
 # ZXing-C++ throws exceptions

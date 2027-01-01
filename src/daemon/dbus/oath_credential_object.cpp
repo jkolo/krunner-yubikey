@@ -5,18 +5,15 @@
 
 #include "oath_credential_object.h"
 #include "services/oath_service.h"
+#include "services/code_calculation.h"
 #include "services/credential_service.h"
-#include "actions/oath_action_coordinator.h"
-#include "actions/action_executor.h"  // For ActionExecutor::ActionResult
-#include "actions/action_readiness.h"  // For shouldDeferActionUntilReady()
-#include "oath/oath_device.h"  // For OathDevice::touchRequired() signal
+#include "actions/action_controller.h"
+#include "ui/error_text.h"
 #include "logging_categories.h"
 #include "credentialadaptor.h"  // Auto-generated D-Bus adaptor
 
-#include <KLocalizedString>
 #include <QDBusConnection>
 #include <QDBusError>
-#include <QElapsedTimer>
 #include <utility>
 
 namespace YubiKeyOath {
@@ -46,6 +43,7 @@ OathCredentialObject::OathCredentialObject(Shared::OathCredential credential,
     // Create D-Bus adaptor for Credential interface
     // This automatically registers pl.jkolo.yubikey.oath.Credential interface
     new CredentialAdaptor(this);
+    connect(m_service->actions(), &ActionController::finished, this, &OathCredentialObject::onActionFinished);
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: CredentialAdaptor created";
 }
 
@@ -53,7 +51,6 @@ OathCredentialObject::~OathCredentialObject()
 {
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: Destructor for credential:"
                               << m_credential.originalName;
-    disconnectPending();
     unregisterObject();
 }
 
@@ -161,196 +158,43 @@ QString OathCredentialObject::deviceId() const
 
 // === ASYNC API IMPLEMENTATION ===
 
-void OathCredentialObject::disconnectPending()
-{
-    if (m_pendingConnection) {
-        disconnect(m_pendingConnection);
-        m_pendingConnection = {};
-    }
-    if (m_touchSignalConnection) {
-        disconnect(m_touchSignalConnection);
-        m_touchSignalConnection = {};
-    }
-}
-
-void OathCredentialObject::executeWithCodeGeneration(bool handleTouch, const CodeResultCallback &onResult)
-{
-    const bool showTouch = handleTouch && m_credential.requiresTouch;
-
-    // Cancel any previous pending operation (must be before touch signal setup)
-    disconnectPending();
-
-    if (showTouch) {
-        const auto *device = m_service->getDevice(m_deviceId);
-        if (device) {
-            // Capture values now - device may be destroyed later
-            const Shared::DeviceModel deviceModel = device->deviceModel();
-            const int timeout = m_service->getActionCoordinator()->touchTimeout();
-            const QString credentialName = m_credential.originalName;
-
-            // Show notification when device emits preemptive touchRequired() signal
-            // (fired from worker thread just before CALCULATE APDU - LED blinks immediately after)
-            m_touchSignalConnection = connect(device, &OathDevice::touchRequired,
-                this, [this, credentialName, timeout, deviceModel] {
-                    if (m_touchSignalConnection) {
-                        disconnect(m_touchSignalConnection);
-                        m_touchSignalConnection = {};
-                    }
-                    m_service->getActionCoordinator()->showTouchNotification(
-                        credentialName, timeout, deviceModel);
-                });
-        }
-    }
-
-    m_pendingConnection = connect(m_service->getCredentialService(), &CredentialService::codeGenerated,
-            this, [this, onResult, showTouch](const QString &deviceId, const QString &credentialName,
-                                              const QString &code, qint64 validUntil, const QString &error) {
-        if (deviceId == m_deviceId && credentialName == m_credential.originalName) {
-            disconnectPending();
-
-            if (showTouch) {
-                m_service->getActionCoordinator()->closeTouchNotification();
-            }
-
-            onResult({.code = code, .validUntil = validUntil}, error);
-        }
-    });
-
-    m_service->getCredentialService()->generateCodeAsync(m_deviceId, m_credential.originalName);
-}
-
-bool OathCredentialObject::deferIfDeviceNotReady(const QString &actionType)
-{
-    const OathDevice *const device = m_service->getDevice(m_deviceId);
-    const Shared::DeviceState state =
-        device ? device->state() : Shared::DeviceState::Disconnected;
-
-    if (!shouldDeferActionUntilReady(state)) {
-        return false; // Device is Ready (or in Error) — proceed normally.
-    }
-
-    qCDebug(OathDaemonLog) << "YubiKeyCredentialObject:" << actionType
-                              << "on not-ready device (" << deviceStateToString(state)
-                              << ") — deferring until reconnect:" << m_credential.originalName;
-
-    // Tell D-Bus clients a reconnect/wait is in progress for this credential.
-    const Shared::DeviceModel deviceModel = device ? device->deviceModel() : Shared::DeviceModel{};
-    Q_EMIT ReconnectRequired(deviceModel.name());
-
-    // Arm the reconnect workflow: shows the reconnect notification and executes
-    // the action once the device becomes Ready and authenticated.
-    m_service->getActionCoordinator()->deferActionUntilDeviceReady(
-        m_deviceId, m_credential.originalName, actionType);
-    return true;
-}
-
 void OathCredentialObject::GenerateCode()
 {
-    qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: GenerateCode (async) for credential:"
-                              << m_credential.originalName << "on device:" << m_deviceId;
+    const std::shared_ptr<CodeCalculation> calculation = m_service->getCredentialService()->calculateCode(m_deviceId, m_credential.originalName);
+    connect(calculation.get(), &CodeCalculation::finished, this, &OathCredentialObject::onCodeCalculated, Qt::UniqueConnection);
+}
 
-    executeWithCodeGeneration(false, [this](const Shared::GenerateCodeResult &code, const QString &error) {
-        Q_EMIT CodeGenerated(code.code, code.validUntil, error);
-    });
+void OathCredentialObject::onCodeCalculated(const OathResult<GenerateCodeResult> &code)
+{
+    if (code) {
+        Q_EMIT CodeGenerated(code->code, code->validUntil, QString());
+    } else {
+        Q_EMIT CodeGenerated(QString(), 0, errorText(code.error()));
+    }
 }
 
 void OathCredentialObject::CopyToClipboard()
 {
-    qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: CopyToClipboard (async) for credential:"
-                              << m_credential.originalName << "on device:" << m_deviceId;
-
-    // If the device is offline or still initializing, defer via the reconnect
-    // workflow (notification + wait + auto-execute) instead of failing silently.
-    if (deferIfDeviceNotReady(QStringLiteral("copy"))) {
-        return;
-    }
-
-    // Capture the timer by value so its lifetime is tied to the callback lambda.
-    // If the operation is abandoned (disconnectPending) the lambda — and the timer
-    // with it — is destroyed automatically; no manual delete, no leak (TASK-041).
-    QElapsedTimer copyTimer;
-    copyTimer.start();
-
-    executeWithCodeGeneration(true, [this, copyTimer](const Shared::GenerateCodeResult &code, const QString &error) {
-        qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] CopyToClipboard code generation callback at"
-                                  << copyTimer.elapsed() << "ms";
-
-        if (!error.isEmpty()) {
-            qCWarning(OathDaemonLog) << "YubiKeyCredentialObject: Code generation failed:" << error;
-            Q_EMIT ClipboardCopied(false, error);
-            return;
-        }
-
-        qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: Code generated, copying to clipboard";
-
-        QElapsedTimer actionTimer;
-        actionTimer.start();
-
-        const auto *device = m_service->getDevice(m_deviceId);
-        const Shared::DeviceModel deviceModel = device ? device->deviceModel() : Shared::DeviceModel{};
-
-        const auto result = m_service->getActionCoordinator()->executeActionWithNotification(
-            code, m_credential.originalName, QStringLiteral("copy"), deviceModel);
-        const bool success = (result == ActionExecutor::ActionResult::Success);
-
-        qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] CopyToClipboard action took"
-                                  << actionTimer.elapsed() << "ms, total:" << copyTimer.elapsed() << "ms";
-
-        Q_EMIT ClipboardCopied(success, success ? QString() : i18n("Failed to copy to clipboard"));
-    });
+    m_service->actions()->start(CodeRequest::Action::Copy, m_deviceId, m_credential.originalName);
 }
 
-void OathCredentialObject::TypeCode(bool fallbackToCopy)
+void OathCredentialObject::TypeCode(bool /*fallbackToCopy*/)
 {
-    qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: TypeCode (async) for credential:"
-                              << m_credential.originalName << "on device:" << m_deviceId
-                              << "fallbackToCopy:" << fallbackToCopy;
+    m_service->actions()->start(CodeRequest::Action::Type, m_deviceId, m_credential.originalName);
+}
 
-    // If the device is offline or still initializing, defer via the reconnect
-    // workflow (notification + wait + auto-execute) instead of failing silently.
-    if (deferIfDeviceNotReady(QStringLiteral("type"))) {
+void OathCredentialObject::onActionFinished(CodeRequest::Action action, const QString &deviceId, const QString &credentialName,
+                                            const OathResult<void> &result)
+{
+    if (deviceId != m_deviceId || credentialName != m_credential.originalName) {
         return;
     }
-
-    // Timer captured by value — tied to the callback lambda's lifetime (TASK-041).
-    QElapsedTimer typeCodeTimer;
-    typeCodeTimer.start();
-
-    executeWithCodeGeneration(true, [this, fallbackToCopy, typeCodeTimer](const Shared::GenerateCodeResult &code, const QString &error) {
-        qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] Code generation callback at"
-                                  << typeCodeTimer.elapsed() << "ms";
-
-        if (!error.isEmpty()) {
-            qCWarning(OathDaemonLog) << "YubiKeyCredentialObject: Code generation failed:" << error;
-            Q_EMIT CodeTyped(false, error);
-            return;
-        }
-
-        qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: Code generated, typing code";
-
-        QElapsedTimer actionTimer;
-        actionTimer.start();
-
-        const auto result = m_service->getActionCoordinator()->executeTypeOnly(code, m_credential.originalName);
-        bool success = (result == ActionExecutor::ActionResult::Success);
-
-        qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] executeTypeOnly took"
-                                  << actionTimer.elapsed() << "ms";
-
-        if (!success && fallbackToCopy) {
-            qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: TypeCode failed, falling back to clipboard";
-            const auto *device = m_service->getDevice(m_deviceId);
-            const Shared::DeviceModel deviceModel = device ? device->deviceModel() : Shared::DeviceModel{};
-            const auto copyResult = m_service->getActionCoordinator()->executeActionWithNotification(
-                code, m_credential.originalName, QStringLiteral("copy"), deviceModel);
-            success = (copyResult == ActionExecutor::ActionResult::Success);
-        }
-
-        qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: [TIMING] TypeCode total:"
-                                  << typeCodeTimer.elapsed() << "ms";
-
-        Q_EMIT CodeTyped(success, success ? QString() : i18n("Failed to type code"));
-    });
+    const QString error = result ? QString() : errorText(result.error());
+    if (action == CodeRequest::Action::Copy) {
+        Q_EMIT ClipboardCopied(result.has_value(), error);
+    } else {
+        Q_EMIT CodeTyped(result.has_value(), error);
+    }
 }
 
 void OathCredentialObject::Delete()
@@ -358,13 +202,12 @@ void OathCredentialObject::Delete()
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: Delete (async) credential:"
                               << m_credential.originalName << "from device:" << m_deviceId;
 
-    disconnectPending();
-
-    m_pendingConnection = connect(m_service->getCredentialService(), &CredentialService::credentialDeleted,
+    disconnect(m_pendingDeletion);
+    m_pendingDeletion = connect(m_service->getCredentialService(), &CredentialService::credentialDeleted,
             this, [this](const QString &deviceId, const QString &credentialName,
                          bool success, const QString &error) {
         if (deviceId == m_deviceId && credentialName == m_credential.originalName) {
-            disconnectPending();
+            disconnect(m_pendingDeletion);
 
             qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: Credential deleted async:"
                                       << m_credential.originalName << "success:" << success;

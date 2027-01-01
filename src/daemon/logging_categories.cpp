@@ -23,13 +23,9 @@ Q_LOGGING_CATEGORY(CardReaderMonitorLog, "pl.jkolo.yubikey.oath.daemon.pcsc", Qt
 Q_LOGGING_CATEGORY(SecretStorageLog, "pl.jkolo.yubikey.oath.daemon.storage", QtWarningMsg)
 Q_LOGGING_CATEGORY(OathDatabaseLog, "pl.jkolo.yubikey.oath.daemon.database", QtWarningMsg)
 
-// Action and workflow components (moved from krunner)
-Q_LOGGING_CATEGORY(OathActionCoordinatorLog, "pl.jkolo.yubikey.oath.daemon.actioncoordinator", QtWarningMsg)
-Q_LOGGING_CATEGORY(ActionExecutorLog, "pl.jkolo.yubikey.oath.daemon.action", QtWarningMsg)
-Q_LOGGING_CATEGORY(NotificationOrchestratorLog, "pl.jkolo.yubikey.oath.daemon.notification", QtWarningMsg)
-Q_LOGGING_CATEGORY(TouchWorkflowCoordinatorLog, "pl.jkolo.yubikey.oath.daemon.touch", QtWarningMsg)
+// What the user does with codes
+Q_LOGGING_CATEGORY(ActionLog, "pl.jkolo.yubikey.oath.daemon.action", QtWarningMsg)
 Q_LOGGING_CATEGORY(TextInputLog, "pl.jkolo.yubikey.oath.daemon.input", QtWarningMsg)
-Q_LOGGING_CATEGORY(DBusNotificationLog, "pl.jkolo.yubikey.oath.daemon.dbus", QtWarningMsg)
 
 // Utility components
 Q_LOGGING_CATEGORY(ScreenshotCaptureLog, "pl.jkolo.yubikey.oath.daemon.screenshot", QtWarningMsg)

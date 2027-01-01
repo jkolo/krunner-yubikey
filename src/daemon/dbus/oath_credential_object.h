@@ -9,7 +9,8 @@
 #include <QString>
 #include <QDBusConnection>
 #include <QVariant>
-#include <functional>
+#include "actions/code_request.h"
+#include "oath_error.h"
 #include "types/oath_credential.h"
 #include "types/yubikey_value_types.h"
 
@@ -120,11 +121,10 @@ public Q_SLOTS:
     void CopyToClipboard();
 
     /**
-     * @brief Types code via keyboard emulation asynchronously
-     * @param fallbackToCopy If typing fails, copy to clipboard instead
+     * @brief Types the code, or copies it to the clipboard if nobody can type it
+     * @param fallbackToCopy Without effect
      *
      * Returns immediately. Result emitted via CodeTyped signal.
-     * Generates code and types it via input system.
      */
     void TypeCode(bool fallbackToCopy);
 
@@ -167,32 +167,6 @@ Q_SIGNALS:
      */
     void Deleted(bool success, const QString &error);
 
-    // === Workflow Status Signals ===
-    /**
-     * @brief Emitted when user needs to touch the device
-     * @param timeoutSeconds Number of seconds before timeout
-     * @param deviceModel Device model string for icon/description
-     */
-    void TouchRequired(int timeoutSeconds, const QString &deviceModel);
-
-    /**
-     * @brief Emitted when touch workflow completes
-     * @param success true if touch detected and operation continuing, false if cancelled/timeout
-     */
-    void TouchCompleted(bool success);
-
-    /**
-     * @brief Emitted when device needs to be reconnected
-     * @param deviceModel Device model string for icon/description
-     */
-    void ReconnectRequired(const QString &deviceModel);
-
-    /**
-     * @brief Emitted when reconnect workflow completes
-     * @param success true if device reconnected and operation continuing, false if cancelled
-     */
-    void ReconnectCompleted(bool success);
-
 public:
     /**
      * @brief Gets ObjectManager data for this credential
@@ -203,39 +177,8 @@ public:
     QVariantMap getManagedObjectData() const;
 
 private:
-    using CodeResultCallback = std::function<void(const Shared::GenerateCodeResult &code, const QString &error)>;
-
-    /**
-     * @brief Common async pattern for code generation methods
-     * @param handleTouch If true, shows/closes touch notification for touch-required credentials
-     * @param onResult Callback invoked when code is generated (or error occurs)
-     *
-     * Handles: touch notification lifecycle, one-shot signal connection,
-     * deviceId/credentialName filtering, and connection cleanup.
-     * Used by GenerateCode, CopyToClipboard, TypeCode.
-     */
-    void executeWithCodeGeneration(bool handleTouch, const CodeResultCallback &onResult);
-
-    /**
-     * @brief Defers the action via the reconnect workflow if the device is not Ready.
-     * @param actionType "copy" or "type"
-     * @return true if the action was deferred (caller must return); false if the
-     *         device is Ready and the caller should proceed normally.
-     *
-     * When the device is offline or still initializing, generating a code now
-     * fails silently with no notification. Instead this emits ReconnectRequired
-     * and arms the reconnect workflow (notification + wait + auto-execute on
-     * reconnect). See shouldDeferActionUntilReady().
-     */
-    bool deferIfDeviceNotReady(const QString &actionType);
-
-    /**
-     * @brief Disconnects any pending one-shot signal connection
-     *
-     * Called before connecting a new operation (to cancel previous)
-     * and in destructor (to prevent dangling callbacks).
-     */
-    void disconnectPending();
+    void onCodeCalculated(const OathResult<Shared::GenerateCodeResult> &code);
+    void onActionFinished(CodeRequest::Action action, const QString &deviceId, const QString &credentialName, const OathResult<void> &result);
 
     Shared::OathCredential m_credential;     ///< Credential data
     QString m_deviceId;                      ///< Parent device ID
@@ -243,8 +186,7 @@ private:
     QDBusConnection m_connection;            ///< D-Bus connection
     QString m_objectPath;                    ///< Our object path
     bool m_registered = false;                       ///< Registration state
-    QMetaObject::Connection m_pendingConnection;       ///< Current one-shot signal connection
-    QMetaObject::Connection m_touchSignalConnection;   ///< Connection to OathDevice::touchRequired()
+    QMetaObject::Connection m_pendingDeletion;  ///< Waits for the answer to Delete()
 };
 
 } // namespace Daemon

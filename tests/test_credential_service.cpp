@@ -6,6 +6,8 @@
 #include <QTest>
 #include <QSignalSpy>
 
+#include "daemon/actions/notifier.h"
+#include "daemon/services/code_calculation.h"
 #include "daemon/services/credential_service.h"
 #include "mocks/mock_oath_device_manager.h"
 #include "mocks/mock_oath_device.h"
@@ -40,7 +42,8 @@ private Q_SLOTS:
         m_config = new LiveSettings(this);
         m_deviceManager = new MockOathDeviceManager(this);
 
-        m_service = new CredentialService(m_deviceManager, m_database, m_config, this);
+        m_notifier = new Notifier(*m_config, this);
+        m_service = new CredentialService(m_deviceManager, m_database, m_config, m_notifier, this);
 
         // Initialize database
         m_database->initialize();
@@ -51,6 +54,9 @@ private Q_SLOTS:
         // Clean up after each test
         delete m_service;
         m_service = nullptr;
+
+        delete m_notifier;
+        m_notifier = nullptr;
 
         delete m_deviceManager;
         m_deviceManager = nullptr;
@@ -248,37 +254,32 @@ private Q_SLOTS:
     void testGenerateCode()
     {
         connectDevice()->setCodeResult(GenerateCodeResult{.code = QStringLiteral("123456"), .validUntil = 1797961380});
-        QSignalSpy generated(m_service, &CredentialService::codeGenerated);
 
-        m_service->generateCodeAsync(DEVICE_ID, "GitHub:user");
+        const OathResult<GenerateCodeResult> code = calculateCode(DEVICE_ID);
 
-        QTRY_COMPARE(generated.count(), 1);
-        // Only the device knows for which moment it has asked
-        QCOMPARE(generated.first(), QVariantList({DEVICE_ID, "GitHub:user", "123456", 1797961380LL, QString()}));
+        QVERIFY(code);
+        QCOMPARE(code->code, "123456");
+        QCOMPARE(code->validUntil, 1797961380LL);  // Only the device knows for which moment it has asked
     }
 
     void testGenerateCodeFails_data()
     {
         QTest::addColumn<QString>("deviceId");
-        QTest::addColumn<QString>("name");
-        QTest::addColumn<QString>("error");
-        QTest::newRow("device not connected") << "FEDCBA0987654321" << "GitHub:user" << "Device not found";
-        QTest::newRow("error of the device") << DEVICE_ID << "GitHub:user" << "Could not access the device (PC/SC error 0x8010002f)";
-        QTest::newRow("no name") << DEVICE_ID << "" << "Invalid parameters: deviceId and credentialName cannot be empty";
+        QTest::addColumn<OathError>("error");
+        QTest::newRow("device not connected") << "FEDCBA0987654321" << OathError{.kind = OathError::Kind::CardGone};
+        QTest::newRow("error of the device") << DEVICE_ID << OathError{.kind = OathError::Kind::Pcsc, .code = 0x8010002F};
     }
 
     void testGenerateCodeFails()
     {
         QFETCH(const QString, deviceId);
-        QFETCH(const QString, name);
-        QFETCH(const QString, error);
+        QFETCH(const OathError, error);
         connectDevice()->setCodeResult(std::unexpected(OathError{.kind = OathError::Kind::Pcsc, .code = 0x8010002F}));
-        QSignalSpy generated(m_service, &CredentialService::codeGenerated);
 
-        m_service->generateCodeAsync(deviceId, name);
+        const OathResult<GenerateCodeResult> code = calculateCode(deviceId);
 
-        QTRY_COMPARE(generated.count(), 1);
-        QCOMPARE(generated.first(), QVariantList({deviceId, name, QString(), 0LL, error}));
+        QVERIFY(!code);
+        QCOMPARE(code.error(), error);
     }
 
     void testAddCredentialAutomatic()
@@ -394,6 +395,17 @@ private Q_SLOTS:
 private:
     static inline const QString DEVICE_ID = QStringLiteral("1234567890ABCDEF");
 
+    /// Calculates a code of the account "GitHub:user"
+    OathResult<GenerateCodeResult> calculateCode(const QString &deviceId)
+    {
+        const std::shared_ptr<CodeCalculation> calculation = m_service->calculateCode(deviceId, "GitHub:user");
+        QSignalSpy finished(calculation.get(), &CodeCalculation::finished);
+        if (!finished.wait()) {
+            return std::unexpected(OathError{.kind = OathError::Kind::Cancelled});
+        }
+        return finished.first().first().value<OathResult<GenerateCodeResult>>();
+    }
+
     /// Returns a device with the account "GitHub:user"
     MockOathDevice *connectDevice()
     {
@@ -407,6 +419,7 @@ private:
     MockOathDeviceManager *m_deviceManager = nullptr;
     MockOathDatabase *m_database = nullptr;
     LiveSettings *m_config = nullptr;
+    Notifier *m_notifier = nullptr;
 };
 
 QTEST_GUILESS_MAIN(TestCredentialService)

@@ -19,6 +19,8 @@ using namespace YubiKeyOath::Shared;
 
 namespace {
 
+const QString KEY_PATH = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_1234567890abcdef");
+
 /// @return A property of the interface DeviceSession, invalid if the daemon does not know the key
 QVariant property(const QString &name)
 {
@@ -77,8 +79,7 @@ bool DaemonProcess::waitsForKey()
 
 QDBusPendingCall DaemonProcess::call(const QString &interface, const QString &method, const QVariantList &arguments)
 {
-    const QString key = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_1234567890abcdef");
-    QDBusMessage message = QDBusMessage::createMethodCall(SERVICE, key, interface, method);
+    QDBusMessage message = QDBusMessage::createMethodCall(SERVICE, KEY_PATH, interface, method);
     message.setArguments(arguments);
     return QDBusConnection::sessionBus().asyncCall(message);
 }
@@ -87,6 +88,12 @@ QDBusPendingCall DaemonProcess::addCredential(const QString &name)
 {
     return call(DEVICE, QStringLiteral("AddCredential"),
                 {name, QStringLiteral("JBSWY3DPEHPK3PXP"), QString(), QString(), 0, 0, 0, false});
+}
+
+QDBusPendingCall DaemonProcess::copyCode()
+{
+    return QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(SERVICE, KEY_PATH + QStringLiteral("/credentials/github_colon_user"),
+                                                                                  QStringLiteral("pl.jkolo.yubikey.oath.Credential"), QStringLiteral("CopyToClipboard")));
 }
 
 DeviceState DaemonProcess::state()

@@ -196,43 +196,6 @@ void OathCredentialProxy::connectToSignals()
         this,
         SLOT(onDeleted(bool,QString))
     );
-
-    // Connect to workflow signals
-    QDBusConnection::sessionBus().connect(
-        QLatin1String(SERVICE_NAME),
-        m_objectPath,
-        QLatin1String(INTERFACE_NAME),
-        QStringLiteral("TouchRequired"),
-        this,
-        SLOT(onTouchRequired(int,QString))
-    );
-
-    QDBusConnection::sessionBus().connect(
-        QLatin1String(SERVICE_NAME),
-        m_objectPath,
-        QLatin1String(INTERFACE_NAME),
-        QStringLiteral("TouchCompleted"),
-        this,
-        SLOT(onTouchCompleted(bool))
-    );
-
-    QDBusConnection::sessionBus().connect(
-        QLatin1String(SERVICE_NAME),
-        m_objectPath,
-        QLatin1String(INTERFACE_NAME),
-        QStringLiteral("ReconnectRequired"),
-        this,
-        SLOT(onReconnectRequired(QString))
-    );
-
-    QDBusConnection::sessionBus().connect(
-        QLatin1String(SERVICE_NAME),
-        m_objectPath,
-        QLatin1String(INTERFACE_NAME),
-        QStringLiteral("ReconnectCompleted"),
-        this,
-        SLOT(onReconnectCompleted(bool))
-    );
 }
 
 // ========== Signal Slots ==========
@@ -274,35 +237,6 @@ void OathCredentialProxy::onCodeTyped(bool success, const QString &error)
     qCDebug(OathCredentialProxyLog) << "Code typed signal received for" << m_fullName
                                       << "success:" << success;
     Q_EMIT codeTyped(success, error);
-}
-
-void OathCredentialProxy::onTouchRequired(int timeoutSeconds, const QString &deviceModel)
-{
-    qCDebug(OathCredentialProxyLog) << "Touch required signal received for" << m_fullName
-                                      << "timeout:" << timeoutSeconds << "s"
-                                      << "device:" << deviceModel;
-    Q_EMIT touchRequired(timeoutSeconds, deviceModel);
-}
-
-void OathCredentialProxy::onTouchCompleted(bool success)
-{
-    qCDebug(OathCredentialProxyLog) << "Touch completed signal received for" << m_fullName
-                                      << "success:" << success;
-    Q_EMIT touchCompleted(success);
-}
-
-void OathCredentialProxy::onReconnectRequired(const QString &deviceModel)
-{
-    qCDebug(OathCredentialProxyLog) << "Reconnect required signal received for" << m_fullName
-                                      << "device:" << deviceModel;
-    Q_EMIT reconnectRequired(deviceModel);
-}
-
-void OathCredentialProxy::onReconnectCompleted(bool success)
-{
-    qCDebug(OathCredentialProxyLog) << "Reconnect completed signal received for" << m_fullName
-                                      << "success:" << success;
-    Q_EMIT reconnectCompleted(success);
 }
 
 } // namespace Shared

@@ -23,8 +23,12 @@ namespace Daemon {
     class OathDeviceManager;
     class OathDatabase;
     class SecretStorage;
-    class OathActionCoordinator;
+    class ActionController;
+    class ClipboardManager;
+    class ModifierKeys;
+    class Notifier;
     class OathDevice;
+    class PortalKeyboard;
     class PasswordService;
     class DeviceLifecycleService;
     class CredentialService;
@@ -103,20 +107,8 @@ public:
      */
     CredentialService* getCredentialService() const;
 
-    /**
-     * @brief Gets action coordinator for direct action execution
-     * @return Pointer to OathActionCoordinator (not owned)
-     *
-     * Use this for async workflows where you need to execute copy/type
-     * operations after code generation is complete (e.g., from D-Bus objects).
-     */
-    OathActionCoordinator* getActionCoordinator() const { return m_actionCoordinator.get(); }
-
-    /**
-     * @brief Gets IDs of all currently connected devices
-     * @return List of connected device IDs
-     */
-    QList<QString> getConnectedDeviceIds() const;
+    /// @return What copies and types codes (not owned)
+    ActionController *actions() const { return m_actions.get(); }
 
     /**
      * @brief Gets last seen timestamp for device
@@ -192,18 +184,6 @@ Q_SIGNALS:
      */
     void deviceConnected(const QString &deviceId);
 
-    /**
-     * @brief Emitted when device connected and successfully authenticated
-     * @param deviceId Device ID that was authenticated
-     *
-     * This signal is emitted AFTER successful authentication AND credential fetch.
-     * Guarantees device is ready with valid credentials.
-     */
-    void deviceConnectedAndAuthenticated(const QString &deviceId);
-
-    /// The accounts of a device could not be read, and it does not help to unplug it and plug it in again
-    void deviceUnusable(const QString &deviceId, const OathError &error);
-
     // ========================================================================
     // IMPLEMENTATION-SPECIFIC SIGNALS (not in interface)
     // ========================================================================
@@ -238,10 +218,14 @@ private:
     std::unique_ptr<OathDatabase> m_database;
     std::unique_ptr<SecretStorage> m_secretStorage;
     std::unique_ptr<Shared::LiveSettings> m_config;
-    std::unique_ptr<OathActionCoordinator> m_actionCoordinator;
+    std::unique_ptr<Notifier> m_notifier;
     std::unique_ptr<PasswordService> m_passwordService;
     std::unique_ptr<DeviceLifecycleService> m_deviceLifecycleService;
     std::unique_ptr<CredentialService> m_credentialService;
+    std::unique_ptr<ClipboardManager> m_clipboard;
+    std::unique_ptr<PortalKeyboard> m_keyboard;
+    std::unique_ptr<ModifierKeys> m_modifierKeys;
+    std::unique_ptr<ActionController> m_actions;
 };
 
 } // namespace Daemon

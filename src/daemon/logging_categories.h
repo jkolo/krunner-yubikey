@@ -32,13 +32,9 @@ Q_DECLARE_LOGGING_CATEGORY(CardReaderMonitorLog)
 Q_DECLARE_LOGGING_CATEGORY(SecretStorageLog)
 Q_DECLARE_LOGGING_CATEGORY(OathDatabaseLog)
 
-// Action and workflow components (moved from krunner)
-Q_DECLARE_LOGGING_CATEGORY(OathActionCoordinatorLog)
-Q_DECLARE_LOGGING_CATEGORY(ActionExecutorLog)
-Q_DECLARE_LOGGING_CATEGORY(NotificationOrchestratorLog)
-Q_DECLARE_LOGGING_CATEGORY(TouchWorkflowCoordinatorLog)
+// What the user does with codes
+Q_DECLARE_LOGGING_CATEGORY(ActionLog)
 Q_DECLARE_LOGGING_CATEGORY(TextInputLog)
-Q_DECLARE_LOGGING_CATEGORY(DBusNotificationLog)
 
 // Utility components
 Q_DECLARE_LOGGING_CATEGORY(ScreenshotCaptureLog)

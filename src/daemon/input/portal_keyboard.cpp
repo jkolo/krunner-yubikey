@@ -260,18 +260,16 @@ void PortalKeyboard::advance()
 void PortalKeyboard::openSession()
 {
     m_state = State::Opening;
-    if (m_restoreToken) {
+    if (!m_restoreToken) {
+        m_secretStorage.loadRestoreToken().then(this, [this](SecureMemory::SecureString token) {
+            m_restoreToken = std::move(token);
+            openSession();
+        });
+    } else if (m_restoreToken->isEmpty() && m_texts.empty()) {
+        m_state = State::Closed;  // Without a token the user would be asked, but nobody has to type anything
+    } else {
         startSession();
-        return;
     }
-    m_secretStorage.loadRestoreToken().then(this, [this](SecureMemory::SecureString token) {
-        m_restoreToken = std::move(token);
-        if (m_restoreToken->isEmpty() && m_texts.empty()) {
-            m_state = State::Closed;  // Without a token the user would be asked, but nobody has to type anything
-            return;
-        }
-        startSession();
-    });
 }
 
 void PortalKeyboard::startSession()

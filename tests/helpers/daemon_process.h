@@ -50,6 +50,8 @@ public:
     static QDBusPendingCall call(const QString &interface, const QString &method, const QVariantList &arguments);
     /// Without a name, the daemon opens the dialog
     static QDBusPendingCall addCredential(const QString &name);
+    /// Asks for the code of the account "GitHub:user"
+    static QDBusPendingCall copyCode();
     [[nodiscard]] static YubiKeyOath::Shared::DeviceState state();
     [[nodiscard]] static bool hasValidPassword();
 

@@ -24,16 +24,10 @@ configure_file(${CMAKE_SOURCE_DIR}/src/daemon/krunner_yubikey.notifyrc data/knot
 
 add_library(test_mocks STATIC
     mocks/fake_modifier_keys.h
-    mocks/mock_clipboard_manager.cpp
-    mocks/mock_dbus_notification_manager.cpp
-    mocks/mock_notification_orchestrator.cpp
-    mocks/mock_oath_action_coordinator.cpp
     mocks/mock_oath_database.cpp
     mocks/mock_oath_device.cpp
     mocks/mock_oath_device_manager.cpp
     mocks/mock_secret_storage.cpp
-    mocks/mock_text_input_provider.cpp
-    mocks/mock_touch_handler.cpp
 )
 target_link_libraries(test_mocks PUBLIC yubikey_oath_core)
 
@@ -52,8 +46,6 @@ add_library(daemon_test STATIC helpers/daemon_test.cpp)
 target_link_libraries(daemon_test PUBLIC yubikey_oath_core test_fakes Qt6::Test)
 
 ecm_add_tests(
-    test_action_executor.cpp
-    test_action_readiness.cpp
     test_apdu.cpp
     test_base32.cpp
     test_credential_finder.cpp
@@ -64,10 +56,7 @@ ecm_add_tests(
     test_device_lifecycle_service.cpp
     test_device_model.cpp
     test_flexible_display_strategy.cpp
-    test_modifier_key_checker.cpp
     test_modifier_keys.cpp
-    test_notification_orchestrator.cpp
-    test_notification_utils.cpp
     test_oath_database.cpp
     test_oath_device.cpp
     test_oath_device_manager.cpp
@@ -79,8 +68,6 @@ ecm_add_tests(
     test_secure_logging.cpp
     test_secure_memory.cpp
     test_settings.cpp
-    test_touch_handler.cpp
-    test_touch_workflow_coordinator.cpp
     test_version.cpp
     test_virtual_key.cpp
     LINK_LIBRARIES test_environment test_mocks Qt6::Test
@@ -91,6 +78,7 @@ ecm_add_test(test_clipboard_manager.cpp
 )
 
 ecm_add_tests(
+    test_actions.cpp
     test_add_credential.cpp
     test_key_models.cpp
     test_notifier.cpp
@@ -98,7 +86,8 @@ ecm_add_tests(
     test_password.cpp
     test_portal_keyboard.cpp
     test_secret_storage.cpp
-    LINK_LIBRARIES test_environment daemon_test
+    test_typing.cpp
+    LINK_LIBRARIES test_environment daemon_test test_mocks
 )
 
 # The finished daemon in a process of its own, with this module instead of pcscd

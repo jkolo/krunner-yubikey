@@ -201,41 +201,11 @@ Q_SIGNALS:
      */
     void deleted(bool success, const QString &error);
 
-    // === Workflow Status Signals ===
-    /**
-     * @brief Emitted when user needs to touch the device
-     * @param timeoutSeconds Number of seconds before timeout
-     * @param deviceModel Device model string for icon/description
-     */
-    void touchRequired(int timeoutSeconds, const QString &deviceModel);
-
-    /**
-     * @brief Emitted when touch workflow completes
-     * @param success true if touch detected and operation continuing, false if cancelled/timeout
-     */
-    void touchCompleted(bool success);
-
-    /**
-     * @brief Emitted when device needs to be reconnected
-     * @param deviceModel Device model string for icon/description
-     */
-    void reconnectRequired(const QString &deviceModel);
-
-    /**
-     * @brief Emitted when reconnect workflow completes
-     * @param success true if device reconnected and operation continuing, false if cancelled
-     */
-    void reconnectCompleted(bool success);
-
 private Q_SLOTS:
     void onCodeGenerated(const QString &code, qint64 validUntil, const QString &error);
     void onClipboardCopied(bool success, const QString &error);
     void onCodeTyped(bool success, const QString &error);
     void onDeleted(bool success, const QString &error);
-    void onTouchRequired(int timeoutSeconds, const QString &deviceModel);
-    void onTouchCompleted(bool success);
-    void onReconnectRequired(const QString &deviceModel);
-    void onReconnectCompleted(bool success);
 
 private:
     void connectToSignals();

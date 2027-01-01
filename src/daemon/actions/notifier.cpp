@@ -44,12 +44,21 @@ void closeNotification(KNotification *notification)
 
 } // namespace
 
-Countdown::Countdown(KNotification *notification, std::chrono::seconds time)
+Countdown::Countdown(KNotification *notification, std::chrono::seconds time, std::chrono::milliseconds delay)
     : m_notification(notification)
     , m_end(time == 0s ? QDeadlineTimer(QDeadlineTimer::Forever) : QDeadlineTimer(time))
 {
     m_timer.setTimerType(Qt::PreciseTimer);  // otherwise it can come too early and show the same second twice
     connect(&m_timer, &QTimer::timeout, this, &Countdown::update);
+    if (delay > 0ms) {
+        QTimer::singleShot(delay, this, &Countdown::show);
+    } else {
+        show();
+    }
+}
+
+void Countdown::show()
+{
     if (m_notification) {
         update();
         m_notification->sendEvent();
@@ -187,7 +196,14 @@ std::unique_ptr<Countdown> Notifier::countDown(const QString &event, const QStri
 {
     KNotification *const notification = m_settings.showNotifications() ? create(event, title, iconName, true) : nullptr;
     KNotificationAction *const cancel = notification && canCancel ? notification->addAction(i18n("Cancel")) : nullptr;
-    std::unique_ptr<Countdown> countdown(new Countdown(notification, timeout));
+
+    // Plasma refuses a notification that repeats the last one within a second, and shows nothing at all then. That happens
+    // if the user starts the same action twice, or takes the key away at once.
+    const auto delay = title == m_lastQuestion ? std::chrono::ceil<std::chrono::milliseconds>(m_noRepetition.remainingTimeAsDuration()) : 0ms;
+    m_lastQuestion = title;
+    m_noRepetition.setRemainingTime(delay + 1100ms);
+
+    std::unique_ptr<Countdown> countdown(new Countdown(notification, timeout, delay));
     if (cancel) {
         connect(cancel, &KNotificationAction::activated, countdown.get(), &Countdown::cancelled);
     }

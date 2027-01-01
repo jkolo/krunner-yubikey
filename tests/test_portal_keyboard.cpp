@@ -128,6 +128,8 @@ private Q_SLOTS:
         m_keyboard->prepare();
         QTRY_VERIFY(m_wallet->timesOpened > timesOpened);
         QTest::qWait(200);
+        m_keyboard->prepare();
+        QTest::qWait(200);
         QCOMPARE(m_portal->sessionsStarted, sessions);
         QCOMPARE(m_portal->timesAsked, 0);
 

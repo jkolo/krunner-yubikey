@@ -492,7 +492,7 @@ private Q_SLOTS:
         QFETCH(const int, period);
         const QString name = QStringLiteral("%1/GitHub:user").arg(period);
         connectKey({{.name = name.toUtf8()}});
-        const QSignalSpy generated(service()->getCredentialService(), &CredentialService::codeGenerated);
+        const QSignalSpy generated(account(name), &OathCredentialObject::CodeGenerated);
 
         for (int i = 1; i <= 2; ++i) {
             call(credentialPath(name), CREDENTIAL, "GenerateCode", {});
@@ -563,16 +563,21 @@ private Q_SLOTS:
             QThread::msleep(2500);
             return true;
         });
-        const QSignalSpy generated(service()->getCredentialService(), &CredentialService::codeGenerated);
+        const QSignalSpy generated(account(name), &OathCredentialObject::CodeGenerated);
 
         call(credentialPath(name), CREDENTIAL, "GenerateCode", {});
 
         QTRY_COMPARE(generated.count(), 1);
         const qint64 step = qFromBigEndian<qint64>(m_key->commands(0xA2).constLast().last(8).constData());
-        QCOMPARE(generated.first().at(3).toLongLong(), (step + 1) * 2);
+        QCOMPARE(generated.first().at(1).toLongLong(), (step + 1) * 2);
     }
 
 private:
+    static OathCredentialObject *account(const QString &name)
+    {
+        return qobject_cast<OathCredentialObject *>(QDBusConnection::sessionBus().objectRegisteredAt(credentialPath(name)));
+    }
+
     /// @return What clients read when they ask for a code
     static QString reasonForNoCode(const QString &path)
     {

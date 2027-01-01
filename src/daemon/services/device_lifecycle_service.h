@@ -67,12 +67,6 @@ public:
     OathDevice* getDevice(const QString &deviceId);
 
     /**
-     * @brief Gets IDs of all currently connected devices
-     * @return List of connected device IDs
-     */
-    QList<QString> getConnectedDeviceIds() const;
-
-    /**
      * @brief Gets last seen timestamp for device
      * @param deviceId Device ID
      * @return Last seen timestamp or invalid QDateTime if not in database

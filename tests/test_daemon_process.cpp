@@ -9,6 +9,7 @@
 
 #include <memory>
 
+#include "fakes/fake_notifications.h"
 #include "fakes/fake_wallet.h"
 #include "helpers/daemon_process.h"
 #include "helpers/private_session.h"
@@ -41,11 +42,14 @@ private Q_SLOTS:
         QVERIFY(m_session.start());
         m_wallet = m_session.offer<FakeWallet>();
         QVERIFY(m_wallet);
+        m_notifications = m_session.offer<FakeNotifications>();
+        QVERIFY(m_notifications);
     }
 
     void init()
     {
         m_wallet->clear();
+        m_notifications->clear();
         m_daemon = std::make_unique<DaemonProcess>();
         QVERIFY(m_daemon->start());
     }
@@ -147,6 +151,31 @@ private Q_SLOTS:
         QVERIFY(m_daemon->msToStop() < MS_UNTIL_KILLED);
     }
 
+    void testLeavesNoNotification_data()
+    {
+        QTest::addColumn<bool>("isKeyInUse");
+        QTest::newRow("has nothing to do") << false;
+        QTest::newRow("waits for the key until it is killed") << true;
+    }
+
+    void testLeavesNoNotification()
+    {
+        QFETCH(const bool, isKeyInUse);
+        connectKey();
+        DaemonProcess::copyCode();
+        QTRY_COMPARE(m_notifications->open().size(), 1);
+        if (isKeyInUse) {
+            m_daemon->send("use");
+            DaemonProcess::copyCode();
+            QVERIFY(m_daemon->waitsForKey());
+        }
+
+        m_daemon->requestStop();
+
+        QCOMPARE(m_daemon->exitCode(), 0);
+        QTRY_COMPARE(m_notifications->open().size(), 0);
+    }
+
 private:
     void connectKey()
     {
@@ -156,6 +185,7 @@ private:
 
     PrivateSession m_session;
     FakeWallet *m_wallet = nullptr;
+    FakeNotifications *m_notifications = nullptr;
     std::unique_ptr<DaemonProcess> m_daemon;
 };
 

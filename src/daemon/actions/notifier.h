@@ -51,8 +51,10 @@ private:
     friend class Notifier;
     /// @param notification Not sent yet, or nullptr to show nothing
     /// @param time 0 if there is no limit
-    Countdown(KNotification *notification, std::chrono::seconds time);
+    /// @param delay How long to wait until the notification appears. The time already runs.
+    Countdown(KNotification *notification, std::chrono::seconds time, std::chrono::milliseconds delay);
 
+    void show();
     void update();
 
     QPointer<KNotification> m_notification;
@@ -104,6 +106,8 @@ private:
     Shared::GenerateCodeResult m_code;
     QDeadlineTimer m_codeEnd;
     QTimer m_codeTimer;
+    QString m_lastQuestion;
+    QDeadlineTimer m_noRepetition;  ///< Until then, the desktop refuses the last question
 };
 
 } // namespace Daemon

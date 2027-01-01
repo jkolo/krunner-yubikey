@@ -27,6 +27,7 @@ add_library(yubikey_oath_core STATIC
     infrastructure/pcsc_worker_pool.cpp
     input/modifier_keys.cpp
     input/portal_keyboard.cpp
+    input/portal_session.cpp
     logging_categories.cpp
     oath/apdu.cpp
     oath/device_details.cpp

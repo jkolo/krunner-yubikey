@@ -13,7 +13,6 @@
 #include <deque>
 #include <expected>
 #include <memory>
-#include <optional>
 
 #include "utils/secure_memory.h"
 
@@ -40,6 +39,8 @@ public:
     };
     using Result = std::expected<void, Problem>;
 
+    static constexpr QLatin1StringView SERVICE{"org.freedesktop.portal.Desktop"};
+
     explicit PortalKeyboard(SecretStorage &secretStorage, QObject *parent = nullptr);
     ~PortalKeyboard() override;
     Q_DISABLE_COPY_MOVE(PortalKeyboard)
@@ -53,7 +54,7 @@ public:
     /**
      * @param text What to type, only characters of ASCII
      * @return Tells when it is done. It can take any length of time, because the user may be asked. If it is canceled
-     *         before that, nothing gets typed.
+     *         before that, nothing more gets typed.
      */
     [[nodiscard]] QFuture<Result> type(const QString &text);
 
@@ -67,6 +68,7 @@ private:
 
     /// Does what is to be done next
     void advance();
+    void forgetCanceledTexts();
     void openSession();
     void startSession();
     void closeSession();
@@ -78,9 +80,9 @@ private:
     std::unique_ptr<PortalSession> m_session;
     State m_state = State::Closed;
     bool m_persistent = true;
-    bool m_isSessionUsed = false;  ///< It has typed something, so it may have ended since then
-    /// With it the portal does not ask the user again. No value if it has not been looked up yet.
-    std::optional<SecureMemory::SecureString> m_restoreToken;
+    bool m_wasIdle = false;  ///< The session has had nothing to do for a while, so it may have ended since then
+    bool m_isRestoreTokenKnown = false;  ///< It has been looked up
+    SecureMemory::SecureString m_restoreToken;  ///< With it the portal does not ask the user again
     std::deque<Text> m_texts;      ///< Not typed yet. While State::Typing, the first one is in progress.
 };
 

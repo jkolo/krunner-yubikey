@@ -13,6 +13,7 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 #include <atomic>
@@ -50,10 +51,16 @@ public:
     [[nodiscard]] bool isAnyKeyPressed() const;
     [[nodiscard]] int openSessions() const;
 
+    /// @return Paths that were given to more than one session. Who closes the first one late hits the other one.
+    [[nodiscard]] QStringList usedAgain() const;
+
     /// Ends all sessions. The real portal tells the programs if the user has ended it, but not if it has crashed.
     void endSessions(bool tellPrograms);
 
     void clear();
+
+Q_SIGNALS:
+    void characterTyped();
 
 public Q_SLOTS:
     // NOLINTBEGIN(readability-identifier-naming) - the names are those of the portal
@@ -84,6 +91,8 @@ private:
 
     mutable std::mutex m_mutex;
     QHash<QString, Session> m_sessions;  ///< by path
+    QSet<QString> m_paths;
+    QStringList m_usedAgain;
     QSet<QString> m_tokens;
     std::optional<Question> m_question;
     QString m_typed;

@@ -54,6 +54,12 @@ int FakePortal::openSessions() const
     return static_cast<int>(m_sessions.size());
 }
 
+QStringList FakePortal::usedAgain() const
+{
+    const std::scoped_lock lock(m_mutex);
+    return m_usedAgain;
+}
+
 void FakePortal::endSessions(bool tellPrograms)
 {
     const std::scoped_lock lock(m_mutex);
@@ -76,6 +82,8 @@ void FakePortal::clear()
     timesAsked = 0;
     sessionsStarted = 0;
     isBroken = false;
+    m_paths.clear();
+    m_usedAgain.clear();
     m_tokens.clear();
     m_question.reset();
     m_typed.clear();
@@ -92,6 +100,11 @@ QDBusObjectPath FakePortal::CreateSession(const QVariantMap &options)
         respond(program, request, FAILED);
         return QDBusObjectPath(request);
     }
+
+    if (m_paths.contains(path)) {
+        m_usedAgain.append(path);
+    }
+    m_paths.insert(path);
 
     auto *const session = new FakePortalSession(this);
     connect(session, &FakePortalSession::closed, this, [this, session, path] {
@@ -166,6 +179,7 @@ void FakePortal::NotifyKeyboardKeysym(const QDBusObjectPath &session, const QVar
     } else {
         m_pressed.insert(keysym);
         m_typed.append(QChar(keysym));
+        Q_EMIT characterTyped();
     }
 }
 

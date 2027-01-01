@@ -70,6 +70,7 @@ private Q_SLOTS:
         m_keyboard.reset();
         m_secretStorage.reset();
         QVERIFY2(!m_portal->isAnyKeyPressed(), "A key is still pressed");
+        QCOMPARE(m_portal->usedAgain(), QStringList());
     }
 
     void testTypesAfterPermission()
@@ -222,6 +223,46 @@ private Q_SLOTS:
         m_portal->decide(User::Permits);
         QTRY_COMPARE(outcome(second), QStringLiteral("typed"));
         QCOMPARE(m_portal->typed(), NEXT_CODE);
+    }
+
+    void testCanceledTextIsNotTypedToTheEnd()
+    {
+        auto typing = m_keyboard->type(CODE);
+        const auto cancel = connect(m_portal, &FakePortal::characterTyped, this, [&typing] { typing.cancel(); });
+        QTRY_COMPARE(outcome(typing), QStringLiteral("canceled"));
+        disconnect(cancel);
+        QTest::qWait(100);
+        QVERIFY2(m_portal->typed().size() < CODE.size(), qPrintable(m_portal->typed()));
+
+        const auto next = m_keyboard->type(NEXT_CODE);
+        QTRY_COMPARE(outcome(next), QStringLiteral("typed"));
+        QVERIFY(m_portal->typed().endsWith(NEXT_CODE));
+    }
+
+    void testDoesNotAskForCanceledText()
+    {
+        m_wallet->lock();
+        auto typing = m_keyboard->type(CODE);
+        QTest::qWait(100);
+        typing.cancel();
+        m_wallet->unlock();
+        QTest::qWait(300);
+        QCOMPARE(m_portal->timesAsked, 0);
+    }
+
+    /// For example if the portal has crashed while nobody has typed anything
+    void testPreparedSessionEnds()
+    {
+        m_portal->addToken(TOKEN);
+        m_wallet->setPassword(WALLET_ENTRY, TOKEN);
+        m_keyboard->prepare();
+        QTRY_COMPARE(m_portal->sessionsStarted, 1);
+        QTest::qWait(100);
+        m_portal->endSessions(false);
+
+        const auto typing = m_keyboard->type(CODE);
+        QTRY_COMPARE(outcome(typing), QStringLiteral("typed"));
+        QCOMPARE(m_portal->typed(), CODE);
     }
 
     void testClosesSession()

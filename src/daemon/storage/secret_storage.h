@@ -87,7 +87,7 @@ private:
         return QStringLiteral("yubikey_") + deviceId;
     }
 
-    // Portal restore token key (used by portal_text_input for session persistence)
+    // Portal restore token key (PortalKeyboard needs it to type without another question to the user)
     static constexpr const char* PORTAL_TOKEN_KEY = "portal_restore_token";
 
     /// Needs m_walletMutex locked

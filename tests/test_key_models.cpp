@@ -363,6 +363,34 @@ private Q_SLOTS:
         QTRY_COMPARE(m_wallet->password(QStringLiteral("yubikey_") + KEY_ID), QString());
     }
 
+    void testKeepsDifferentKeysAtStart_data()
+    {
+        QTest::addColumn<quint32>("otherCode");
+        QTest::addColumn<quint32>("serialNumber");
+        QTest::newRow("two keys that do not tell their serial number") << 0x100009FEU << 0U;
+        // Nobody can use both at once then, because the D-Bus path is made of it. But nothing may get lost.
+        QTest::newRow("same serial number, but of another brand") << 0x83000000U << SERIAL_NUMBER;
+    }
+
+    void testKeepsDifferentKeysAtStart()
+    {
+        QFETCH(const quint32, otherCode);
+        QFETCH(const quint32, serialNumber);
+        m_wallet->setPassword("yubikey_" + OTHER_ID, "password");
+        stopDaemon();
+        addRecord(OTHER_ID, "Home", otherCode, serialNumber, true);
+        addRecord(KEY_ID, "Work", 0x100009FE, serialNumber);
+
+        startDaemon();
+
+        const QList<DeviceInfo> keys = tools().registry->devices();
+        QCOMPARE(keys.size(), 2);
+        QCOMPARE(tools().registry->device(OTHER_ID).deviceName, "Home");
+        QCOMPARE(tools().registry->device(KEY_ID).deviceName, "Work");
+        QTest::qWait(200);  // The wallet has a thread of its own
+        QCOMPARE(m_wallet->password("yubikey_" + OTHER_ID), "password");
+    }
+
     void testForgetsOldIdsAtStart_data()
     {
         QTest::addColumn<QString>("id");

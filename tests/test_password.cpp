@@ -275,6 +275,39 @@ private Q_SLOTS:
         QTRY_COMPARE(QApplication::clipboard()->text(), FIRST_CODE);
     }
 
+    void testGivesCodesWhileWalletIsLocked_data()
+    {
+        QTest::addColumn<QString>("interface");
+        QTest::addColumn<QString>("method");
+        QTest::addColumn<QVariantList>("arguments");
+        QTest::addColumn<quint8>("lastCommand");
+        QTest::newRow("save") << DEVICE_SESSION << "SavePassword" << QVariantList{PASSWORD} << quint8{0xA3};
+        QTest::newRow("change") << DEVICE << "ChangePassword" << QVariantList{PASSWORD, "new"} << quint8{0x03};
+    }
+
+    /// The key has accepted the password, so nothing else has to wait until the user has unlocked KWallet
+    void testGivesCodesWhileWalletIsLocked()
+    {
+        QFETCH(const QString, interface);
+        QFETCH(const QString, method);
+        QFETCH(const QVariantList, arguments);
+        QFETCH(const quint8, lastCommand);
+        connectKey({ACCOUNT}, PASSWORD);
+        m_wallet->lock();
+        const auto openWallet = qScopeGuard([this] { m_wallet->unlock(); });
+        const qsizetype commands = m_key->commands(lastCommand).size();
+        const QDBusPendingCall reply = call(DEVICE_PATH, interface, method, arguments);
+        QTRY_VERIFY(m_key->commands(lastCommand).size() > commands);
+
+        copyCode();
+
+        QTRY_COMPARE(QApplication::clipboard()->text(), FIRST_CODE);
+        QVERIFY(!reply.isFinished());
+        m_wallet->unlock();
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(errorOf(reply), QString());
+    }
+
     void testSaysThatNitrokeyHasNoPasswords()
     {
         VirtualPcsc::plugIn(NITROKEY_READER, std::make_shared<VirtualNitrokey>(KEY_ID));

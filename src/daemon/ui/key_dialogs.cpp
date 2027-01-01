@@ -137,7 +137,7 @@ void KeyDialogs::askForPassword(const QString &keyId, const QString &activationT
 
 void KeyDialogs::tryPassword(const QPointer<PasswordDialog> &dialog, const QString &keyId, const QString &password)
 {
-    PcscWorkerPool::instance().submit(keyId, [this, dialog, keyId, password] {
+    PcscWorkerPool::instance().submit(PasswordService::queueOf(keyId), [this, dialog, keyId, password] {
         const OathResult<void> saved = m_passwords.savePassword(keyId, password);
         QMetaObject::invokeMethod(this, [this, dialog, keyId, saved] {
             const bool isAccepted = saved || saved.error().kind == OathError::Kind::PasswordNotSaved;

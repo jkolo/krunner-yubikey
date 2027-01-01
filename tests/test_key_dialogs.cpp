@@ -158,6 +158,24 @@ private Q_SLOTS:
         QTRY_VERIFY(openDialogs<KPasswordDialog>().isEmpty());
     }
 
+    /// KWallet may ask for a password of its own, which the user does not have to enter first
+    void testShowsAccountsWhileWalletIsLocked()
+    {
+        connectLockedKey();
+        m_wallet->lock();
+        const auto openWallet = qScopeGuard([this] { m_wallet->unlock(); });
+
+        KPasswordDialog *const dialog = askForPassword();
+        QVERIFY(dialog);
+        enter(dialog, PASSWORD);
+
+        QTRY_VERIFY(hasAccount(ACCOUNT.name));
+        QVERIFY(hasValidPassword());
+        m_wallet->unlock();
+        QTRY_COMPARE(m_wallet->password("yubikey_" + KEY_ID), PASSWORD);
+        QTRY_VERIFY(openDialogs<KPasswordDialog>().isEmpty());
+    }
+
     void testTellsIfPasswordIsNotSaved()
     {
         connectLockedKey();

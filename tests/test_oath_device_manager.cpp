@@ -570,10 +570,10 @@ private Q_SLOTS:
             std::ignore = credentials.deleteCredential(KEY_ID, NAME);
         });
         addRequest("save password", [](CredentialService &, PasswordService &passwords) {
-            PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { std::ignore = passwords.savePassword(KEY_ID, "password"); });
+            PcscWorkerPool::instance().submit(PasswordService::queueOf(KEY_ID), [&passwords] { std::ignore = passwords.savePassword(KEY_ID, "password"); });
         });
         addRequest("change password", [](CredentialService &, PasswordService &passwords) {
-            PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { std::ignore = passwords.changePassword(KEY_ID, {}, "password"); });
+            PcscWorkerPool::instance().submit(PasswordService::queueOf(KEY_ID), [&passwords] { std::ignore = passwords.changePassword(KEY_ID, {}, "password"); });
         });
     }
 

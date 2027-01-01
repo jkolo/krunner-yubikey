@@ -38,7 +38,8 @@ public:
     Q_DISABLE_COPY_MOVE(PcscWorkerPool)
 
     /**
-     * @param key Name of the queue: the ID of the key, or the reader as long as nobody knows what is in it
+     * @param key Name of the queue: the ID of the key, or the reader as long as nobody knows what is in it. What can wait for
+     *            something else than the key needs another one, see PasswordService::queueOf().
      * @param operation Is called in a worker thread. What it contains is destroyed there as well.
      */
     void submit(const QString &key, std::move_only_function<void()> operation, PcscOperationPriority priority = PcscOperationPriority::Normal);

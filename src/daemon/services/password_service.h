@@ -22,7 +22,7 @@ class SecretStorage;
 /**
  * @brief Changes the passwords of keys and keeps them in KWallet
  *
- * The methods wait for the key and for the wallet, so they are called in workers.
+ * The methods wait for the key and for the wallet, so they are called in workers, in the queue that queueOf() tells.
  */
 class PasswordService : public QObject
 {
@@ -35,6 +35,12 @@ public:
                             QObject *parent = nullptr);
 
     ~PasswordService() override = default;
+
+    /**
+     * @return Name of a queue in PcscWorkerPool that is not the one of the key. KWallet can wait for the user for any length of
+     *         time, and until then the key has to go on working.
+     */
+    [[nodiscard]] static QString queueOf(const QString &deviceId) { return deviceId + QStringLiteral("/password"); }
 
     /**
      * @brief Uses and stores a password if the key accepts it
@@ -51,7 +57,7 @@ public:
                                                   const QString &newPassword);
 
 private:
-    /// Stores the password that the key has now, and reads its credentials with it
+    /// Reads the credentials of the key with the password that it has now, and stores that password
     OathResult<void> storePassword(OathDevice &device, const QString &password);
 
     /**

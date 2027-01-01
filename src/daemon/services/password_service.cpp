@@ -58,10 +58,10 @@ OathResult<void> PasswordService::storePassword(OathDevice &device, const QStrin
 {
     const QString deviceId = device.deviceId();
     const bool requiresPassword = device.requiresPassword();
+    device.updateCredentialCacheAsync();  // first, because the wallet may have to ask the user
     const bool isStored = requiresPassword ? m_secretStorage->savePassword(password, deviceId)
                                            : m_secretStorage->removePassword(deviceId);
     setRequiresPassword(deviceId, requiresPassword);
-    device.updateCredentialCacheAsync();
 
     if (requiresPassword && !isStored) {
         return std::unexpected(OathError{.kind = OathError::Kind::PasswordNotSaved});

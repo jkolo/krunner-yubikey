@@ -6,6 +6,7 @@
 #include "oath_device_object.h"
 #include "services/credential_service.h"
 #include "services/oath_service.h"
+#include "services/password_service.h"
 #include "oath/oath_device.h"
 #include "../infrastructure/pcsc_worker_pool.h" // off-thread PC/SC for password ops (TASK-031)
 #include "../ui/error_text.h"
@@ -249,7 +250,7 @@ bool OathDeviceObject::ChangePassword(const QString &oldPassword, const QString 
 bool OathDeviceObject::runPasswordOperation(const std::function<OathResult<void>()> &operation)
 {
     setDelayedReply(true);
-    PcscWorkerPool::instance().submit(m_deviceId, [operation, request = message(), client = connection()] {
+    PcscWorkerPool::instance().submit(PasswordService::queueOf(m_deviceId), [operation, request = message(), client = connection()] {
         const OathResult<void> done = operation();
         if (done) {
             client.send(request.createReply(true));

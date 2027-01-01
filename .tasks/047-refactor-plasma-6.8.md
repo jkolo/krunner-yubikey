@@ -29,7 +29,7 @@ a A76–A90 przy jego recenzjach.
 | 0 | Zapis gotowych poprawek, środowisko testów, rejestr | zrobiony 2026-12-22 |
 | 1 | Najgroźniejsze błędy | zrobiony 2026-12-22 |
 | 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzony z YubiKeyem |
-| 3 | Protokół, błędy, modele | zrobiony 2026-12-23, czeka na sprawdzenie z YubiKeyem i Nitrokeyem |
+| 3 | Protokół, błędy, modele | zrobiony 2026-12-23, niesprawdzony z prawdziwym kluczem: punkty drugiego sprawdzenia przechodzą do trzeciego (YubiKey i Nitrokey) |
 | 4 | Akcje, powiadomienia, wpisywanie | otwarty |
 | 5 | Wyniki w KRunnerze | otwarty |
 | 6 | Okno ustawień | otwarty |

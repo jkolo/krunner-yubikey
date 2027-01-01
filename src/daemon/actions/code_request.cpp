@@ -61,6 +61,7 @@ CodeRequest::~CodeRequest()
 
 void CodeRequest::start()
 {
+    m_focusDeadline.setRemainingTime(m_tools.focusDelay);
     // For the notifications, which can come when the key is gone
     m_deviceName = DeviceNameFormatter::getDeviceDisplayName(m_deviceId, m_tools.database);
     if (const OathDevice *const device = m_tools.devices->getDevice(m_deviceId)) {
@@ -229,12 +230,23 @@ void CodeRequest::waitForKey(const OathError &reason)
 void CodeRequest::deliver(const GenerateCodeResult &code)
 {
     if (m_action == Action::Type) {
-        waitForModifierKeys(code);
+        waitForFocus(code);
         return;
     }
     copy(code);
     m_tools.notifier->showCode(m_accountName, code, m_model, timeToUse(code, *m_tools.settings));
     finish({});
+}
+
+void CodeRequest::waitForFocus(const GenerateCodeResult &code)
+{
+    if (m_focusDeadline.hasExpired()) {
+        waitForModifierKeys(code);
+        return;
+    }
+    const QObject *const scope = enterState();
+    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(m_focusDeadline.remainingTimeAsDuration());
+    QTimer::singleShot(remaining, Qt::PreciseTimer, scope, [this, code] { waitForModifierKeys(code); });
 }
 
 void CodeRequest::waitForModifierKeys(const GenerateCodeResult &code)

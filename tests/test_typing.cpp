@@ -5,6 +5,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QElapsedTimer>
 #include <QScopeGuard>
 #include <QTest>
 #include <QTimer>
@@ -44,6 +45,7 @@ const VirtualAccount OTHER_ACCOUNT{.name = "Mail:user", .secret = "another secre
 
 struct Limits {
     std::chrono::milliseconds keyTimeout = 20s;
+    std::chrono::milliseconds focusDelay = 0ms;
     std::chrono::milliseconds modifierKeysTimeout = 15s;
     std::chrono::milliseconds typingTimeout = 30s;
 };
@@ -86,6 +88,22 @@ private Q_SLOTS:
         QTest::qWait(200);
         QCOMPARE(QApplication::clipboard()->text(), QString());
         QCOMPARE(m_notifications->texts(), QStringList());
+    }
+
+    /// The key works in the meantime
+    void testTypesOnlyWhenKRunnerIsClosed()
+    {
+        connectKey({ACCOUNT});
+        useOwnActions({.focusDelay = 500ms});
+
+        QElapsedTimer timer;
+        timer.start();
+        m_actions->controller.start(Action::Type, KEY_ID, NAME);
+
+        QTRY_COMPARE(m_key->account(ACCOUNT.name)->counter, 1U);
+        QVERIFY2(timer.elapsed() < 400, qPrintable(QString::number(timer.elapsed())));
+        QTRY_COMPARE(m_portal->typed(), CODE);
+        QVERIFY2(timer.elapsed() >= 500, qPrintable(QString::number(timer.elapsed())));
     }
 
     /// Or else the desktop would ask for permission when the user logs in
@@ -242,6 +260,7 @@ private:
                           .keyboard = &keyboard,
                           .modifierKeys = &modifierKeys,
                           .keyTimeout = limits.keyTimeout,
+                          .focusDelay = limits.focusDelay,
                           .modifierKeysTimeout = limits.modifierKeysTimeout,
                           .typingTimeout = limits.typingTimeout})
         {

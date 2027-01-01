@@ -52,6 +52,8 @@ struct ActionTools {
     /// How long something else can keep the key busy. Later, nobody expects the code any more. Longer than a key waits for
     /// a touch, because another application may be waiting for one.
     std::chrono::milliseconds keyTimeout = std::chrono::seconds(20);
+    /// How long KRunner can take to close and to give the focus back, once it has told us what the user has chosen
+    std::chrono::milliseconds focusDelay = std::chrono::milliseconds(100);
     /// How long the user can hold keys like Shift, which a typed code must not meet
     std::chrono::milliseconds modifierKeysTimeout = std::chrono::seconds(15);
     /// How long the desktop can take to type. It may be asking the user for permission.
@@ -108,6 +110,7 @@ private:
     /// @param reason Why there was no code. The user gets to know it if the key does not come back in time.
     void waitForKey(const OathError &reason);
     void deliver(const Shared::GenerateCodeResult &code);
+    void waitForFocus(const Shared::GenerateCodeResult &code);
     void waitForModifierKeys(const Shared::GenerateCodeResult &code);
     void showPressedKeys();
     void type(const Shared::GenerateCodeResult &code);
@@ -125,6 +128,7 @@ private:
     QString m_accountName;  ///< For the user
     QString m_deviceName;
     Shared::DeviceModel m_model;
+    QDeadlineTimer m_focusDeadline;
     std::optional<QDeadlineTimer> m_keyDeadline;  ///< Counts from when the key was missing first, until it is there again
     QDeadlineTimer m_touchDeadline;  ///< Has expired if the key decides how long it waits
     QElapsedTimer m_sinceKeyWasAsked;

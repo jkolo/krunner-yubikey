@@ -7,13 +7,14 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 105 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 112 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
 A58–A60 przy recenzji. A61–A64 pochodzą z etapu 2, z nowych testów, a A65 z recenzji tego etapu. A66 była w dzienniku
 usługi po pierwszym sprawdzeniu z kluczem. A67–A75 znalazły się w etapie 3, przy pisaniu protokołu od nowa,
 a A76–A90 przy jego recenzjach. A91 i A92 znalazły się w testach etapu 4, a A93–A98 przy jego recenzji. A99 zgłosił użytkownik przy trzecim sprawdzeniu.
-A100 wyszła przy usuwaniu obiektów kont w etapie 5, a A101–A105 przy recenzji tego etapu. A106–A108 znalazła recenzja etapu 6.
+A100 wyszła przy usuwaniu obiektów kont w etapie 5, a A101–A105 przy recenzji tego etapu. A106–A108 znalazła recenzja etapu 6,
+a A109–A112 recenzja etapu 7.
 
 ## Decyzje właściciela
 
@@ -34,7 +35,7 @@ A100 wyszła przy usuwaniu obiektów kont w etapie 5, a A101–A105 przy recenzj
 | 4 | Akcje, powiadomienia, wpisywanie | zrobiony i sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem, poprawka A99 także |
 | 5 | Wyniki w KRunnerze | zrobiony 2027-01-01, niesprawdzony z kluczami: decyzją użytkownika sprawdzenia 4, 5 i 6 odbędą się razem na końcu |
 | 6 | Okno ustawień | zrobiony 2027-01-01, sprawdzenie razem z 4 i 5 na końcu. Odstępstwa od planu: teksty w QML przez `KI18nContext` zamiast `i18nd()`, `test_kcm` z usługą w osobnym procesie |
-| 7 | Klucze i wątki | otwarty |
+| 7 | Klucze i wątki | zrobiony 2027-01-02, sprawdzenie razem z 4 i 5 na końcu. Nowy `test_load` miesza losowo wszystko, co może się zdarzyć |
 | – | Zakończenie: dokumentacja, raport | otwarty |
 
 ## Rejestr
@@ -87,11 +88,11 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A34 | Lista kluczy w ustawieniach nie działa z klawiatury ani z czytnikiem ekranu | `config/device_delegate.cpp`, `device_card_painter.cpp`, `device_card_layout.cpp` | średnia | czytanie | 6 | naprawione: cały `test_kcm` używa okna przez `QAccessible` i klawiaturę |
 | A35 | Różne wartości domyślne w trzech miejscach | `shared/config/yubikey_oath.kcfg:42`, `daemon/config/daemon_configuration.cpp:77,92,102`, `krunner/config/krunner_configuration.cpp:101,106` | średnia | czytanie | 2 | naprawione: jeden opis ustawień `shared/config/oath_settings.kcfg` (`test_settings`). Użytkownik różnic nie widział: dotyczyły tylko wartości, z których dany program nie korzystał |
 | A36 | Zmiana ustawień niezauważona, jeśli plik nie istniał przy starcie | obie klasy konfiguracji (`QFileSystemWatcher`) | średnia | czytanie | 2 | naprawione: `test_oath_dbus_service` (`testCopiesCodeWhenKeyComesBack`), `test_settings` (`testFollowsFile`) |
-| A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 3 (lista kluczy), 4 (token), 7 | otwarte. Lista kluczy już nie pyta portfela o hasła odłączonych kluczy, więc nie prosi on o odblokowanie zaraz po zalogowaniu (`test_password`, `testDoesNotOpenWalletForUnpluggedKey`). Token portalu czyta i zapisuje osobny wątek, pierwszy raz po podłączeniu klucza (`test_portal_keyboard`) |
-| A38 | Klucz widoczny w dwóch czytnikach rozłącza się po wyjęciu z drugiego | `daemon/oath/oath_device_manager.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
-| A39 | Klucz włożony do 500 ms po „Zapomnij” zostaje niewidoczny; hasło zapomnianego klucza może zostać | `device_lifecycle_service.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
-| A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa (usunięty w etapie 1 razem z B06) | `daemon/oath/oath_device_manager.cpp` (`onConnected()`) | średnia | wcześniejsze zadanie | 7 | otwarte. Ponawiać też nieudany odczyt listy kont: klucz w stanie „błąd” wraca dziś dopiero po ponownym włożeniu |
-| A41 | Jeden zajęty klucz może zająć wszystkie wątki robocze; część pracy z kartą idzie drugą pulą | `daemon/infrastructure/pcsc_worker_pool.cpp`, `credential_service.cpp:463` | średnia | czytanie, recenzja etapu 5, test | 5, 7 | częściowo naprawione w etapie 5, bo przy kodach w wynikach wystarczało kilka liter, żeby zajęty klucz zatrzymał pozostałe: każdy klucz ma kolejkę, przez którą idą kody, hasła i łączenie. `test_pcsc_worker_pool`, `test_runner_service` (`testBusyKeyDoesNotHoldUpOthers`). Hasła mają osobną, żeby zablokowany portfel nie wstrzymał kodów (`testGivesCodesWhileWalletIsLocked`, `testShowsAccountsWhileWalletIsLocked`). Odczyt kont, dodawanie i usuwanie przejdą do niej w etapie 7. Wtedy też: kto dołącza do obliczenia zaczętego dla wyników, powinien podnieść jego pierwszeństwo |
+| A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 3 (lista kluczy), 4 (token), 7 | naprawione: portfel ma własny wątek, na który usługa nigdy nie czeka. Po odmowie nie pyta sama, dopóki ktoś go nie otworzy albo użytkownik nie zrobi czegoś, co go wymaga. `test_secret_storage`, `test_password` (`testAsksForWalletOnce`, `testUsesWalletThatOtherProgramHasOpened`, `testForgetsKeyWhileWalletIsLocked`), z prawdziwym KWallet `check_kwallet` |
+| A38 | Klucz widoczny w dwóch czytnikach rozłącza się po wyjęciu z drugiego | `daemon/oath/oath_device_manager.cpp` | niska | wcześniejsze zadanie | 7 | naprawione: `test_oath_device_manager` (`testReturnsToOtherReaderOfKey`) |
+| A39 | Klucz włożony do 500 ms po „Zapomnij” zostaje niewidoczny; hasło zapomnianego klucza może zostać | `device_lifecycle_service.cpp` | niska | wcześniejsze zadanie | 7 | naprawione: okna 500 ms nie ma. Klucz, który jest w porcie, wraca od razu jako nowy, a okno potwierdzenia to zapowiada. `test_oath_dbus_service` (`testForgottenKeyComesBackAsNewOne`), `test_password` (`testForgetsPasswordAsSoonAsWalletOpens`), `test_kcm` (`testForgetsPluggedInKey`) |
+| A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa (usunięty w etapie 1 razem z B06) | `daemon/oath/oath_device_manager.cpp` (`onConnected()`) | średnia | wcześniejsze zadanie | 7 | naprawione: po 1, 2, 4… najwyżej 30 s, dopóki karta jest w czytniku, także po nieudanym odczycie kont. `test_oath_device_manager` (`testTriesAgainToConnect`, `testTriesAgainToReadAccounts`, `testTriesAtOnceIfKeyComesBack`) |
+| A41 | Jeden zajęty klucz może zająć wszystkie wątki robocze; część pracy z kartą idzie drugą pulą | `daemon/infrastructure/pcsc_worker_pool.cpp`, `credential_service.cpp:463` | średnia | czytanie, recenzja etapu 5, test | 5, 7 | naprawione w etapach 5 i 7: wszystko, co rozmawia z kluczem, idzie przez jego kolejkę, a różne klucze pracują równolegle. `test_pcsc_worker_pool`, `test_runner_service` (`testBusyKeyDoesNotHoldUpOthers`). **Świadomie zostawione:** kto wybierze konto, którego kod liczy się właśnie dla wyników, nie podnosi jego pierwszeństwa. Wyszukiwanie najpóźniej po sekundzie rezygnuje z niedokończonych kodów, więc dłużej to nie trwa |
 | A42 | Zrzut ekranu do odczytu kodu QR blokuje wątek główny | `daemon/utils/screenshot_capturer.cpp:253` | średnia | czytanie | 5 | naprawione: `test_add_credential` (`testWaitsForSlowDesktop`, `testReadsEveryKindOfPicture`). Do tego: `formatMap` porównywał teksty, a KWin podaje liczbę (`QImage::Format`), `stride` był pomijany, przerwa dłuższa niż 1 s w środku obrazu uchodziła za jego koniec. Zamiast wątku z planu potok czyta pętla zdarzeń (`QSocketNotifier`) |
 | A43 | Adres `otpauth://`: etykieta dekodowana dwa razy, „+” nie staje się spacją | `daemon/utils/otpauth_uri_parser.cpp:43` | niska | czytanie | 3 | naprawione: `test_otpauth_uri_parser` (`testNames`). W wartościach zostawały też `%2B` i `%25`, a adres z odstępem na końcu był odrzucany |
 | A44 | Wynik skrócony bez maski `0x7FFFFFFF` | `oath_protocol.cpp` (`formatCode()`) | niska | czytanie, yubikit | 1 | naprawione: `test_oath_protocol` (`testFormatCodeOfUnusualKeys`) |
@@ -158,7 +159,11 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A105 | Drobne przy `Run()` i w oknie hasła: token aktywacji jednego programu trafia do okna innego, nieznana akcja wpisuje kod, po błędzie innym niż „Błędne hasło” pole hasła traci fokus | `daemon/runner/runner_service.cpp`, `daemon/ui/password_dialog.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: `test_runner_service` (`testTokenBelongsToOneProgram`, `testForgetsTokenAfterSearch`, `testCopiesAndTypes`), `test_key_dialogs` (`testKeepsPasswordIfKeyIsGone`) |
 | A106 | Nowe okno ustawień: po wpisaniu liczby „Domyślne” zostawia ją na ekranie, choć zapisuje inną; następna próba hasła dopisuje się do błędnej; fokus ginie, gdy znika lub blokuje się przycisk, na którym stał; nazwa klucza pokazywana jako HTML | `config/ui/` (`OptionSeconds`, `KeyDialog`, `KeyList`, `KeyDelegate`) | średnia | recenzja etapu 6, test | 6 | naprawione: `test_kcm` (`testGoesBackToDefaults`, `testEntersPassword`, `testForgetsKey`, `testWorksWhileKeyIsInUse`, `testKeepsFocusInDialog`, `testShowsNameAsItIs`) |
 | A107 | Nowe okno ustawień pisze po 25 s, że usługa nie działa, choć ta tylko czeka na portfel | `config/devices_model.cpp` (`reload()`) | średnia | recenzja etapu 6, próba | 6 | naprawione: odczyt nie ma limitu czasu, a okno pokazuje „Wczytywanie…” (`test_kcm`, `testWaitsForDaemon`). Samych 25 s nie pilnuje stały test, sprawdzone jednorazową próbą przez 32 s |
-| A108 | Po „Zapomnij” dla podłączonego klucza okno pisze „Podłącz YubiKeya lub Nitrokeya” | `config/ui/KeyList.qml`, `daemon/services/device_lifecycle_service.cpp` | niska | recenzja etapu 6, próba | 7 | razem z A39: klucz wróci wtedy na listę od razu |
+| A108 | Po „Zapomnij” dla podłączonego klucza okno pisze „Podłącz YubiKeya lub Nitrokeya” | `config/ui/KeyList.qml`, `daemon/services/device_lifecycle_service.cpp` | niska | recenzja etapu 6, próba | 7 | naprawione razem z A39: klucz wraca na listę od razu |
+| A109 | Karta, która nigdy nie będzie kluczem (np. bankowa, mówiąca tylko T=0), jest sprawdzana co 30 s, dopóki leży w czytniku, a każda nieudana próba dopisuje ostrzeżenie do dziennika | `daemon/pcsc/card_connection.cpp`, `daemon/oath/oath_device.cpp` | średnia | recenzja etapu 7, test, kod `pcscd` 2.5.6 | 7 | naprawione: `test_oath_device_manager` (`testDoesNotTryOtherCardsAgain`, `testDoesNotComplainAboutOtherCards`, `testTriesAgainToConnect`, `testTriesAgainToReadAccounts`) |
+| A110 | Hasło zapomnianego klucza wraca: po „Zapomnij” przy zamkniętym portfelu wystarcza nieudany zapis nowego hasła, żeby stare zostało | `daemon/storage/secret_storage.cpp` | niska | recenzja etapu 7, test | 7 | naprawione: `test_secret_storage` (`testRemovesPasswordAfterAnotherRefusal`) |
+| A111 | Po odmowie otwarcia portfela pulpit pyta o zgodę na wpisywanie, choć zapisana zgoda jest w portfelu; „Zapomnij” pyta o portfel także dla klucza bez hasła | `daemon/input/portal_keyboard.cpp`, `daemon/services/device_registry.cpp` | niska | recenzja etapu 7, test | 7 | naprawione: `test_portal_keyboard` (`testFindsPermissionLater`), `test_password` (`testForgetsKeyWithoutPasswordWithoutWallet`) |
+| A112 | Klucz zresetowany, gdy jest w dwóch czytnikach, znika po zabraniu z drugiego | `daemon/oath/oath_device_manager.cpp` | niska | recenzja etapu 7, test | 7 | naprawione: `test_key_models` (`testFollowsKeyInTwoReadersAfterReset`) |
 
 ### B. Budowa programu
 
@@ -166,13 +171,13 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 |---|---|---|---|---|
 | B01 | Dwie równoległe drogi wykonania akcji (obiekt wpisu i koordynator po ponownym włożeniu klucza) z różnym zachowaniem | `daemon/dbus/oath_credential_object.cpp`, `daemon/actions/`, `daemon/workflows/` | 4 | zrobione: każda akcja to jeden `CodeRequest`, którym zarządza `ActionController` |
 | B02 | W procesie KRunnera żyje wtyczka, proxy, pamięć podręczna i okna (razem ok. 4,5 tys. linii) | `krunner/`, `shared/dbus/`, `shared/ui/` | 5 | zrobione: `src/krunner/` i pośrednicy kont usunięte, usługa odpowiada sama (`src/daemon/runner/`) |
-| B03 | Sygnał o kluczu przechodzi przez pięć klas; `OathService` to głównie przekazywanie; deklaracje bez definicji | `daemon/services/oath_service.h:355,364`, `credential_service.h:163,174` | 7 | otwarte |
-| B04 | `listDevices()` wygląda na odczyt, a pisze do bazy i czyta portfel | `device_lifecycle_service.cpp` | 7 | otwarte |
-| B05 | Klasy YubiKey i Nitrokey mają prawie identyczne konstruktory, które rozmawiają z kartą; „blokada → transakcja → hasło → operacja” powtórzone 4–5 razy | `daemon/oath/*_oath_device.cpp`, `oath_device.cpp` | 7 | w większości zrobione w etapie 3: jedna klasa `OathDevice`, `OathDevice::open()` i `withCard()`; testy usług na `VirtualPcsc` w etapie 7 |
+| B03 | Sygnał o kluczu przechodzi przez pięć klas; `OathService` to głównie przekazywanie; deklaracje bez definicji | `daemon/services/oath_service.h:355,364`, `credential_service.h:163,174` | 7 | zrobione: `OathService` zniknął, całość składa `OathDBusService`, a sygnały o kluczach idą z `OathDeviceManager` przez jeden `DeviceRegistry` |
+| B04 | `listDevices()` wygląda na odczyt, a pisze do bazy i czyta portfel | `device_lifecycle_service.cpp` | 7 | zrobione: `DeviceRegistry::devices()` i `device()` tylko czytają; zapis powstaje przy włożeniu i wyjęciu klucza. Jeden opis klucza zamiast dwóch |
+| B05 | Klasy YubiKey i Nitrokey mają prawie identyczne konstruktory, które rozmawiają z kartą; „blokada → transakcja → hasło → operacja” powtórzone 4–5 razy | `daemon/oath/*_oath_device.cpp`, `oath_device.cpp` | 7 | zrobione w etapach 3 i 7: jedna klasa `OathDevice`, `OathDevice::open()` i `withCard()`; testy usług na `VirtualPcsc`, bez makiet |
 | B06 | Reset karty: zagnieżdżona pętla, koordynator i osobny wątek zamiast jednego wywołania | `yk_oath_session.cpp:119`, `daemon/infrastructure/device_reconnect_coordinator.cpp` | 1 | usunięte już w etapie 1: ta droga nigdy nie działała (A07), a nowe połączenie z kroku 1.8 nie może istnieć obok niej |
 | B07 | Komendy do karty składane bajt po bajcie, 5–6 ręcznych pętli TLV | `oath_protocol.cpp`, `management_protocol.cpp`, `nitrokey_secrets_oath_protocol.cpp` | 3 | zrobione: `apdu.{h,cpp}`, `tlv.{h,cpp}`, a w nich jedyna pętla; bajty komend porównane z yubikit |
 | B08 | Warstwa protokołu zwraca przetłumaczone teksty zamiast rodzajów błędów | `yk_oath_session.cpp`, `nitrokey_oath_session.cpp` | 3 | zrobione: `src/daemon/oath_error.h` (rodzaje), `src/daemon/ui/error_text.cpp` (teksty), błędy D-Bus `pl.jkolo.yubikey.oath.Error.*` |
-| B09 | 885 linii obsługi dwóch tabel, ręczna migracja bez numeru wersji schematu | `daemon/storage/oath_database.cpp` | 7 | otwarte |
+| B09 | 885 linii obsługi dwóch tabel, ręczna migracja bez numeru wersji schematu | `daemon/storage/oath_database.cpp` | 7 | zrobione: jeden odczyt i jeden zapis rekordu, `PRAGMA user_version`. Tabele jak w 2.6.0: `test_oath_database` porównuje je z plikiem zapisanym przez 2.6.0, a skrypt z wersją 2.6.0 sprawdził przejście w obie strony |
 | B10 | Dwie prawie identyczne klasy konfiguracji i nieużywany opis `.kcfg` | `daemon/config/`, `krunner/config/`, `shared/config/` | 2 | zrobione: `LiveSettings` zamiast obu klas i ich interfejsu, także w testach; interfejs `ConfigurationProvider` zniknął od razu, bo klasa z KConfig ma te same metody |
 | B11 | 2,5 tys. linii ręcznych proxy D-Bus zamiast generowanych interfejsów; 15 połączeń przez `SLOT()` | `shared/dbus/` | 6 | zrobione: `src/shared/dbus/` usunięte, zamiast niego `src/config/devices_model.cpp` |
 | B12 | Własne okna haseł (ok. 700 linii) zamiast gotowych z KDE | `shared/ui/` | 5, 6 | zrobione: usługa używa `KPasswordDialog`, okno ustawień `Kirigami.PromptDialog`; `src/shared/ui/` usunięte |
@@ -193,7 +198,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | C04 | Prawdopodobnie zbędne zależności: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland (rozstrzygnie kompilacja) | `CMakeLists.txt`, `src/*/CMakeLists.txt` | 2, 4 | zrobione: Qml, Quick, QuickWidgets, ConfigWidgets, KWayland, Xtst i xkbcommon usunięte, program kompiluje się bez nich; w etapie 4 także libportal i X11 |
 | C05 | CI nie egzekwuje clang-tidy (`\|\| true`), buduje to samo kilka razy, wywołuje `podman` w obrazach, które raczej go nie mają | `.gitlab-ci.yml`, `Containerfile` | 2 | zrobione: jedno budowanie, zadania `build`, `test` i `clang-tidy` przeszły w kontenerze tymi samymi poleceniami. Pełny przebieg na GitLabie dopiero po wypchnięciu. Zadania wydania nie działają i zostały bez zmian (`docs/CI_CD.md`) |
 | C06 | Brak pliku licencji; pliki i README podają GPL 2.0+, paczka, kontener i znaczek w README 3.0; obcy nagłówek w `version.h.in` | nagłówki SPDX, `README.md:7,346`, `yubikeyrunner.json`, `Containerfile:192`, PKGBUILD | 2 | zrobione: `LICENSE`, GPL-3.0-or-later we wszystkich plikach źródłowych, w README i metadanych; `version.h.in` zastąpiło `ecm_setup_version()` |
-| C07 | README opisuje inne wersje, klasy, skróty i adres repozytorium | `README.md` | zakończenie | otwarte |
+| C07 | README opisuje inne wersje, klasy, skróty i adres repozytorium | `README.md` | zakończenie | zrobione: README od nowa, sprawdzone z kodem; protokół obu marek w jednym `docs/KEYS.md` zamiast trzech nieaktualnych dokumentów |
 | C08 | Metadane wtyczki z adresami zastępczymi; dwa nieinstalowane pliki `.desktop` | `krunner/yubikeyrunner.json`, `krunner/plasma-runner-yubikey.desktop`, `config/kcm_krunner_yubikey.desktop` | 2, 5 | zrobione: etap 2 (autor, adres, oba pliki `.desktop`), 5 (`pl.jkolo.yubikey.oath.runner.desktop`, wersja z `CMakeLists.txt`) |
 | C09 | Ikony powstają z ImageMagickiem przy każdym budowaniu | `scripts/generate-icon-sizes.sh` | 2 | zrobione: gotowe ikony w `icons/hicolor`, zdjęcia w `icons/source`; te same 94 pliki co w 2.6.0, obrazy co do piksela |
 | C10 | Emulator kluczy odbiega od specyfikacji (format CALCULATE, licznik, hasło); brak testów HOTP i okresów ≠ 30 s | `tests/mocks/virtual_*.cpp` | 1 | zrobione: `VirtualYubiKey` i `VirtualNitrokey` według specyfikacji, `test_virtual_key` z wartościami z RFC 4226 i 6238; HOTP i inne okresy w `test_oath_device` i `test_oath_dbus_service` |
@@ -212,8 +217,28 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | D04 | `KNotification` | własnego klienta powiadomień | 4 | zrobione: `Notifier` |
 | D05 | KConfigXT; `KConfig::sync()` jest przestarzałe od 6.33 (`config/oath_config.cpp:167`) | dwie klasy konfiguracji | 2 | zrobione: `OathSettings` z `oath_settings.kcfg`; okno ustawień przez `KCModule::addConfig()` (`test_kcm`) |
 | D06 | Moduł ustawień na `KQuickManagedConfigModule` | ręczne wczytywanie, zapis i rysowanie listy | 6 | zrobione: `src/config/oath_kcm.cpp` |
-| D07 | `QT_ENABLE_STRICT_MODE_UP_TO`, wyłączanie przestarzałego API przez ECM | ręczne pilnowanie starego API | 2, zakończenie | częściowo: przestarzałe API wyłączone przez ECM w etapie 2, tryb ścisły Qt w zakończeniu |
+| D07 | `QT_ENABLE_STRICT_MODE_UP_TO`, wyłączanie przestarzałego API przez ECM | ręczne pilnowanie starego API | 2, zakończenie | zrobione: przestarzałe API wyłączone przez ECM, tryb ścisły Qt 6.12 dla całości (razem z `QT_LEAN_HEADERS`) |
 | D08 | `std::expected`, inicjalizatory nazwane, `<=>` | `Result<T>`, `FormatOptionsBuilder`, `Version` | 3, 5 | zrobione: etap 3, a w etapie 5 zwykła funkcja `accountLabel()` zamiast `FormatOptionsBuilder` |
 | D09 | `qt_add_dbus_interface` i `QDBusPendingReply` | `QDBusInterface` z blokującą introspekcją | 6 | zrobione inaczej: komunikaty `QDBusMessage` wysyłane asynchronicznie, bez wygenerowanych klas, bo potrzeba tylko pięciu wywołań |
 | D10 | `KPasswordDialog`, `KMessageDialog`, `KPasswordLineEdit` | własne okna haseł i pytań | 5 | zrobione: `src/daemon/ui/key_dialogs.cpp`, `add_credential_dialog.cpp` |
 | D11 | Plasma 6.8 nie ma sesji X11 | cały kod X11 | 4 | zrobione |
+
+## Do wydania
+
+Niczego z tej listy nie wykonano: wydanie, wypychanie i AUR były poza zakresem zgody.
+
+- **Wersja 3.0.0**, bo zmiany są niezgodne wstecz: Plasma 6.8 na Waylandzie, brak wtyczki i obiektów D-Bus pojedynczych kont
+  (`CHANGELOG.md`, „Changed” i „Removed”).
+- **PKGBUILD:** usunąć `kwayland`, `libportal`, `libportal-qt6` i `libxkbcommon`. Dodać `kirigami`, `kwindowsystem`,
+  `qqc2-desktop-style` i `plasma-workspace>=6.8`. Przepis paczki próbnej (`build-refactor-paczki/refaktor/PKGBUILD`) ma już ten zestaw
+  poza ostatnią pozycją.
+- **Komunikat przy aktualizacji:** stara usługa działa do ponownego zalogowania. Okno ustawień mówi o tym samo, a w pliku
+  `.install` warto podać polecenie `systemctl --user restart`.
+- **Decyzja: zadania wydania w GitLabie.** `package:tarball` i dalsze nie mogą dziś zadziałać (`docs/CI_CD.md`), a uruchamia je każdy
+  wypchnięty tag. Albo je naprawić, albo usunąć i wydawać ręcznie, jak dotąd.
+- **Decyzja: `k8s/`.** Te zadania nigdy nie działały. Propozycja: usunąć razem ze `scripts/k8s-deploy.sh`.
+- **Metadane:** plik `.desktop` runnera podaje autora i publiczny adres na GitHubie.
+- **Pierwszy przebieg na GitLabie** po wypchnięciu gałęzi, bo lokalnie sprawdzono tylko kontener i polecenia zadań.
+
+Niesprawdzone podejrzenia, do osobnych zadań: YubiKey 5 FIPS poza trybem zatwierdzonym, Nitrokey z bardzo długą listą kont,
+jednorazowe ponowienie polecenia użytkownika po błędzie transmisji (`SCARD_E_NOT_TRANSACTED`).

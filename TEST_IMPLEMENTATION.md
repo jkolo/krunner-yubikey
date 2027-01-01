@@ -26,6 +26,8 @@ sometimes, add `--repeat until-fail:50`. One test function:
 | What KRunner gets to see | the whole daemon, and KRunner's own library with the finished daemon | `test_runner_service`, `test_krunner` |
 | What the settings window knows of the keys | its model with the whole daemon | `test_devices_model` |
 | The settings window | the finished daemon and the window as KRunner opens it, used through `QAccessible` | `test_kcm` |
+| The database | the database alone, with `fixtures/devices-2.6.0.sql`, which version 2.6.0 has written. Never change that file | `test_oath_database` |
+| Threads, or how long something lives | everything at once, at random | `test_load` |
 
 A new test needs one line in `tests/CMakeLists.txt`. It links the library `yubikey_oath_core`, which is the whole daemon
 except `main.cpp`, so nothing of the program is compiled again.
@@ -103,13 +105,31 @@ it also shows how other programs work with it: `tests/manual/with_pcscd.sh build
 
 What no emulator shows, for example how long a key waits for a touch, needs a real key.
 
-## Memory errors
+## Everything at once
+
+`test_load` plugs keys in and out, searches, copies, adds, deletes, changes passwords, locks the wallet, lets other programs reset the
+cards, and restarts `pcscd` and the daemon, 200 times in a random order. Afterwards every call must have got its answer, and the keys must work. The order comes from a
+number, which is the name of the test case, so a failure can be repeated, although not each time:
+
+```bash
+LOAD_ROUNDS=24 build-clang-debug/bin/test_load                                  # 24 orders instead of 3
+LOAD_ROUNDS=17 build-clang-debug/bin/test_load testCalmsDownAfterEverything:17  # only number 17
+```
+
+## Memory errors and data races
 
 ```bash
 cmake --preset clang-debug -B build-asan '-DECM_ENABLE_SANITIZERS=address;undefined'
 cmake --build build-asan -j$JOBS
-ctest --test-dir build-asan --output-on-failure -j4
+ASAN_OPTIONS=detect_leaks=0 ctest --test-dir build-asan --output-on-failure -j4
 ```
+
+Without that option, each test that registers D-Bus objects fails, because QtDBus never frees some of its own.
+
+`-DECM_ENABLE_SANITIZERS=thread` finds data races. It also reports a lot that is none, because it does not see how Qt synchronizes
+threads. That ends with QtCore, QtDBus and QtConcurrent that are built with `-DFEATURE_sanitize_thread=ON` from the sources of the
+installed version, and put in front of the installed ones with `LD_LIBRARY_PATH` (and `QT_PLUGIN_PATH=/usr/lib/qt6/plugins`). What
+is left then are reports about QtDBus and libdbus alone.
 
 ## Coverage
 

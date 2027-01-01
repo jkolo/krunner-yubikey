@@ -167,7 +167,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings window froze** while the daemon was busy or started. It also changed the password of a key without showing that
   this takes time.
 - **"Defaults" in the settings** also reset `PcscRateLimitMs` and `PersistPortalSession`, which the window does not show.
-- **Codes of all keys had to wait for a single busy one**, if several requests for that one were waiting. Each key now has a queue of its own.
+- **Everything had to wait for a single busy key**, if several requests for it were waiting. Each key now has a queue of its own.
+- **Key that could not be read at the first attempt** stayed unusable until it was plugged in again. The daemon now tries again as long
+  as the key is there, with longer and longer pauses.
+- **Key on an NFC reader and plugged in at the same time** disappeared when one of the two lost it.
+- **Key plugged in right after "Forget"** was not noticed. If it is still plugged in, it now comes back at once as a new key, and the
+  settings say so before.
+- **Daemon frozen while KWallet waited for its password**, for example after "Forget". If you refuse to unlock the wallet, the daemon does
+  not ask again until you do something that needs it, or have unlocked it for another program.
+- **Permission to type codes was asked for again** although it was stored, if the wallet was still locked when the key was plugged in.
+- **"Forget" asked for the wallet** even for a key without a password.
 
 ### Removed
 

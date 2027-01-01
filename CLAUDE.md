@@ -57,7 +57,7 @@ One D-Bus object at `/devices/<id>` exposes **two interfaces** (split in v2.0.0)
 - **pl.jkolo.yubikey.oath.Device** — hardware properties + OATH application ops (`ChangePassword`, `AddCredential`, `Forget`)
 - **pl.jkolo.yubikey.oath.DeviceSession** — connection state + daemon config (`State`, `HasValidPassword`, `SavePassword`, `LastSeen`)
 
-Daemon side: `OathDeviceObject` exposes both via two adaptors (`DeviceAdaptor` + `DeviceSessionAdaptor`) on the same object. What a key tells about itself (model, serial number, …) can get better known whenever it is plugged in, so clients have to follow `PropertiesChanged` for all of it. `InterfacesAdded` comes only once for each key, not when it is plugged in again.
+Daemon side: `OathDeviceObject` exposes both via two adaptors (`DeviceAdaptor` + `DeviceSessionAdaptor`) on the same object. What a key tells about itself (model, serial number, …) can get better known whenever it is plugged in, so clients have to follow `PropertiesChanged` for all of it. `InterfacesAdded` comes when the daemon gets to know a key, not when it is plugged in again. After "Forget", a key that is still plugged in is a new one.
 
 Accounts have no objects: KRunner gets them as results, and `AddCredential` returns the name that the key has for the new account.
 
@@ -139,7 +139,7 @@ Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), 
 D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread, so daemon startup and hot-plug never block.
 
 - **`PcscWorkerPool`** (`src/daemon/infrastructure/`): `PcscWorkerPool::instance().submit(queue, operation, priority)`. Each key has a queue of its own, ordered by `Normal < UserInteraction`, and only one operation of it runs at a time. So however much waits for a busy key, its queue takes one thread, and the other keys go on working. **Everything that talks to a key goes through `OathDevice::queue()`**, which is why `OathDevice` has no mutex for the card (Debug builds check it). Each `OathDevice` has its own queue, also if the same key is plugged in again. As long as a key is being connected to, the name of its reader is the queue.
-- **Errors while connecting or reading the accounts** are tried again after 1, 2, 4 … 30 seconds, as long as the card is in the reader. Not if the card is no key (`NotSupported`) or if the password is wrong.
+- **Errors while connecting or reading the accounts** are tried again after 1, 2, 4 … 30 seconds, as long as the card is in the reader. Not if the card is no key (`NotSupported`, also for cards that only speak T=0 or have no ID) or if the password is wrong. Only the first failure is a warning in the log: what gets a code of PC/SC or a status word only logs it for debugging, and who knows the operation reports it.
 - **Several readers:** `OathDeviceManager::m_cards` has an entry for each card. A key that is in two readers (USB and NFC) is one device, and when one of them loses it, the daemon connects through the other one.
 - **`DeviceState`** (`src/shared/types/`): enum `Disconnected → Connecting → Authenticating → FetchingCredentials → Ready ↔ Error`; helpers `deviceStateToString()` and `isDeviceStateTransitional()`. The D-Bus property `State` has the type `y`.
 - **State machine:** `OathDevice::setState()` emits D-Bus `PropertiesChanged`; transitions happen on worker threads.
@@ -242,6 +242,8 @@ Easy to get wrong:
 **Whole daemon in a test:** derive from `DaemonTest` (`tests/helpers/daemon_test.h`), as `test_oath_dbus_service` and `test_add_credential` do. Each test function starts with a running daemon; `connectKey({{.name = "GitHub:user"}})` plugs in an emulated key, `choose(account, action)` does what the user does in KRunner, `callRunner()` and `call()` send D-Bus calls like a client, `m_notifications->open()` and `texts()` tell what the user sees and has seen, `m_wallet` and `m_kwin` stand in for KWallet and KWin, `HeldAnswers` keeps back the answers of a key so that something can happen in the meantime, and `restartWithoutDatabase()` shows what still works then. `FakeWindowSystem` (`tests/mocks/`) tells which window has asked for the focus, and with which token.
 
 **Finished daemon in a process of its own:** `DaemonProcess` (`tests/helpers/daemon_process.h`), with the module `tests/fakes/fake_pcsc.cpp` in place of `pcscd`. For start and end of the program (`test_daemon_process`) and for its clients (`test_kcm`, `test_krunner`).
+
+**Everything at once:** `test_load` does 200 things in a random order with two keys and three readers. Run it with `LOAD_ROUNDS=24` and with the sanitizers (see `TEST_IMPLEMENTATION.md`) after changes to threads or lifetimes.
 
 **Settings window:** `test_kcm` opens it like KRunner does and uses it like somebody with a screen reader and a keyboard, through `QAccessible`. It fails on every warning of the QML engine. `check_qml` runs `qmllint`. `OldDaemon` (`tests/fakes/`) is a daemon without `ApiVersion`. `test_translations` checks the Polish texts of the QML and of the C++ part.
 

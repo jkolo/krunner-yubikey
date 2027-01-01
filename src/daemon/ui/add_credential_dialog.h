@@ -111,7 +111,7 @@ private:
     /// Shows what is wrong with the input, if anything is
     bool validate();
     QStandardItem *algorithmItem(int index) const;
-    void fillFieldsFromQrData(const OathCredentialData &data);
+    void fillFieldsFromQrData(const OathCredentialData &credential);
     void showMessage(const QString &text, int messageType);
     void showProcessingOverlay(const QString &message);
     void hideProcessingOverlay();

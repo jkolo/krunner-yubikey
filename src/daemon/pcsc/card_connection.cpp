@@ -43,7 +43,7 @@ LONG connectTo(SCARDCONTEXT context, const QString &readerName, SCARDHANDLE &car
 
 OathError toOathError(LONG error)
 {
-    qCWarning(YubiKeyPcscLog) << "PC/SC error" << Qt::hex << error;
+    qCDebug(YubiKeyPcscLog) << "PC/SC error" << Qt::hex << error;  // The caller knows whether it has to be reported
     switch (error) {
     case SCARD_W_REMOVED_CARD:
     case SCARD_E_NO_SMARTCARD:
@@ -57,6 +57,8 @@ OathError toOathError(LONG error)
         return {.kind = OathError::Kind::CardGone};
     case SCARD_E_SHARING_VIOLATION:
         return {.kind = OathError::Kind::CardBusy};
+    case SCARD_E_PROTO_MISMATCH:  // All keys know T=1, but many other cards do not
+        return {.kind = OathError::Kind::NotSupported};
     default:
         return {.kind = OathError::Kind::Pcsc, .code = static_cast<quint32>(error)};
     }

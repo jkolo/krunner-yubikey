@@ -81,7 +81,7 @@ private:
     State m_state = State::Closed;
     bool m_persistent = true;
     bool m_wasIdle = false;  ///< The session has had nothing to do for a while, so it may have ended since then
-    bool m_isRestoreTokenKnown = false;  ///< It has been looked up
+    bool m_isRestoreTokenKnown = false;  ///< It has been looked up, or the user does not open the wallet for it
     SecureMemory::SecureString m_restoreToken;  ///< With it the portal does not ask the user again
     std::deque<Text> m_texts;      ///< Not typed yet. While State::Typing, the first one is in progress.
 };

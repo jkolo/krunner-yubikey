@@ -56,8 +56,7 @@ int main(int argc, char *argv[])
         sigwait(&stopSignal, &signal);
         QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
 
-        // The main thread can wait for the user to unlock the wallet, and ~OathDBusService() for a device that
-        // another application holds
+        // ~OathDBusService() can wait for a key that another application uses, and for the user to open the wallet
         std::this_thread::sleep_for(std::chrono::seconds(3));
         std::_Exit(0);
     }).detach();

@@ -364,5 +364,15 @@ void OathDeviceManager::forgetDevice(const QString &deviceId)
     retireDevice(deviceId);
 }
 
+void OathDeviceManager::forgetOldId(const QString &oldId, const QString &newId)
+{
+    retireDevice(oldId);
+    for (auto &[readerName, card] : m_cards) {
+        if (card.deviceId == oldId) {
+            card.deviceId = newId;
+        }
+    }
+}
+
 } // namespace Daemon
 } // namespace YubiKeyOath

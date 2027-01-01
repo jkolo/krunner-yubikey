@@ -13,6 +13,7 @@
 #include <QPromise>
 
 #include <memory>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -41,18 +42,21 @@ QString entryOf(const QString &deviceId)
 class SecretStorage::Wallet : public QObject
 {
 public:
-    SecureMemory::SecureString load(const QString &entry, Caller caller)
+    /// @return An empty value if there is none, or nothing if the wallet stays closed
+    std::optional<SecureMemory::SecureString> load(const QString &entry, Caller caller)
     {
+        if (!open(caller)) {
+            return std::nullopt;
+        }
         QString value;
-        if (!open(caller) || m_wallet->readPassword(entry, value) != 0) {
-            return {};
+        if (m_wallet->readPassword(entry, value) != 0) {
+            return SecureMemory::SecureString();
         }
         return SecureMemory::SecureString(std::move(value));
     }
 
     bool save(const QString &entry, const QString &value, Caller caller)
     {
-        m_toRemove.erase(entry);
         if (!open(caller) || m_wallet->writePassword(entry, value) != 0) {
             qCWarning(SecretStorageLog) << "Could not store" << entry;
             return false;
@@ -140,7 +144,9 @@ QFuture<T> SecretStorage::run(std::function<T(Wallet &)> function)
 
 QFuture<SecureMemory::SecureString> SecretStorage::loadPassword(const QString &deviceId, Caller caller)
 {
-    return run<SecureMemory::SecureString>([deviceId, caller](Wallet &wallet) { return wallet.load(entryOf(deviceId), caller); });
+    return run<SecureMemory::SecureString>([deviceId, caller](Wallet &wallet) {
+        return wallet.load(entryOf(deviceId), caller).value_or(SecureMemory::SecureString());
+    });
 }
 
 QFuture<bool> SecretStorage::savePassword(const QString &deviceId, const QString &password, Caller caller)
@@ -154,9 +160,9 @@ void SecretStorage::removePassword(const QString &deviceId, Caller caller)
                               Qt::QueuedConnection);
 }
 
-QFuture<SecureMemory::SecureString> SecretStorage::loadRestoreToken(Caller caller)
+QFuture<std::optional<SecureMemory::SecureString>> SecretStorage::loadRestoreToken(Caller caller)
 {
-    return run<SecureMemory::SecureString>([caller](Wallet &wallet) { return wallet.load(RESTORE_TOKEN, caller); });
+    return run<std::optional<SecureMemory::SecureString>>([caller](Wallet &wallet) { return wallet.load(RESTORE_TOKEN, caller); });
 }
 
 void SecretStorage::saveRestoreToken(const QString &token, Caller caller)

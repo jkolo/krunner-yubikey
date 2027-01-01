@@ -98,7 +98,8 @@ DeviceInfo DeviceRegistry::device(const QString &deviceId) const
 
 DeviceInfo DeviceRegistry::describe(const QString &deviceId, const std::optional<Record> &record) const
 {
-    DeviceInfo info{.deviceId = deviceId};
+    DeviceInfo info;
+    info.deviceId = deviceId;
     if (record) {
         info.deviceName = record->deviceName;
         info.firmwareVersion = record->firmwareVersion;
@@ -163,9 +164,11 @@ void DeviceRegistry::forget(const QString &deviceId)
 {
     const QString id = deviceId;  // NOLINT(performance-unnecessary-copy-initialization) The D-Bus object that it is from gets deleted
     qCInfo(OathDaemonLog) << "Forgetting device" << id;
+    // Without a password there is at most an old one in the wallet, for which the user does not have to open it
+    const auto caller = device(id).requiresPassword ? SecretStorage::Caller::User : SecretStorage::Caller::Daemon;
     m_manager.forgetDevice(id);
     m_database.removeDevice(id);
-    m_passwords.forgetPassword(id, SecretStorage::Caller::User);
+    m_passwords.forgetPassword(id, caller);
     Q_EMIT deviceForgotten(id);
     m_manager.connectAgain(id);
 }
@@ -210,7 +213,11 @@ void DeviceRegistry::updateRecord(const OathDevice &device)
     const DeviceModel model = device.deviceModel();
     const quint32 serialNumber = device.serialNumber();
     const std::optional<Record> old = m_database.device(deviceId);
-    Record record = old.value_or(Record{.deviceId = deviceId, .deviceName = defaultName(deviceId, model, serialNumber)});
+    Record record = old.value_or(Record());
+    if (!old) {
+        record.deviceId = deviceId;
+        record.deviceName = defaultName(deviceId, model, serialNumber);
+    }
     record.requiresPassword = device.requiresPassword();
     record.lastSeen = QDateTime::currentDateTime();
     if (!old || !knowsMore(*old, device)) {
@@ -249,7 +256,7 @@ void DeviceRegistry::forgetOldIds(const QString &deviceId)
             continue;
         }
         qCInfo(OathDaemonLog) << "Device" << old.deviceId << "was reset. Its ID is now" << deviceId;
-        m_manager.forgetDevice(old.deviceId);
+        m_manager.forgetOldId(old.deviceId, deviceId);
         m_database.removeDevice(old.deviceId);
         if (old.requiresPassword) {
             m_passwords.forgetPassword(old.deviceId, SecretStorage::Caller::Daemon);

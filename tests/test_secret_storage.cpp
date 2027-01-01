@@ -8,6 +8,8 @@
 #include <QTest>
 #include <QTestEventLoop>
 
+#include <optional>
+
 #include "daemon/storage/secret_storage.h"
 #include "fakes/fake_wallet.h"
 #include "helpers/private_session.h"
@@ -24,6 +26,15 @@ const QString PASSWORD = QStringLiteral("a password that does not fit into the s
 QString resultOf(QFuture<SecureMemory::SecureString> secret)
 {
     return QTest::qWaitFor([&secret] { return secret.isFinished(); }) ? secret.takeResult().data() : QStringLiteral("no answer");
+}
+
+QString resultOf(QFuture<std::optional<SecureMemory::SecureString>> secret)
+{
+    if (!QTest::qWaitFor([&secret] { return secret.isFinished(); })) {
+        return QStringLiteral("no answer");
+    }
+    const std::optional<SecureMemory::SecureString> token = secret.takeResult();
+    return token ? token->data() : QStringLiteral("closed");
 }
 
 QString load(SecretStorage &storage, const QString &keyId = KEY_ID, Caller caller = Caller::User)
@@ -157,6 +168,20 @@ private Q_SLOTS:
         QTest::addColumn<bool>("isSavedAgain");
         QTest::newRow("forgotten") << false;
         QTest::newRow("forgotten and entered again") << true;
+    }
+
+    /// The user can refuse to open the wallet for the next password as well
+    void testRemovesPasswordAfterAnotherRefusal()
+    {
+        SecretStorage storage;
+        m_wallet->stayClosed();
+        storage.removePassword(KEY_ID, Caller::User);
+        QVERIFY(!save(storage, KEY_ID, "other"));
+
+        m_wallet->openForOthers();
+
+        QCOMPARE(load(storage, KEY_ID, Caller::Daemon), QString());
+        QCOMPARE(m_wallet->password(ENTRY), QString());
     }
 
     /// The wallet may be closed when the user forgets a key

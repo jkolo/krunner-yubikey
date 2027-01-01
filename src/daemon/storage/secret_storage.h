@@ -12,6 +12,7 @@
 #include <QThread>
 
 #include <functional>
+#include <optional>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -42,14 +43,15 @@ public:
     /// @return Whether KWallet has the password now
     [[nodiscard]] QFuture<bool> savePassword(const QString &deviceId, const QString &password, Caller caller);
 
-    /// If the wallet stays closed, the password is removed as soon as it gets opened for something else.
+    /// If the wallet stays closed, the password is removed as soon as it gets opened for something else. But it stays in the
+    /// wallet if that does not happen before the daemon ends.
     void removePassword(const QString &deviceId, Caller caller);
 
     /**
      * @brief Loads the token with which the portal does not ask the user for permission again
-     * @return The token, or an empty one if there is none or the wallet stays closed
+     * @return The token, which is empty if there is none, or nothing if the wallet stays closed
      */
-    [[nodiscard]] QFuture<SecureMemory::SecureString> loadRestoreToken(Caller caller);
+    [[nodiscard]] QFuture<std::optional<SecureMemory::SecureString>> loadRestoreToken(Caller caller);
 
     /// @param token replaces the stored one. If it is empty, the stored one is removed.
     void saveRestoreToken(const QString &token, Caller caller);

@@ -259,20 +259,20 @@ bool AddCredentialDialog::validate()
 
 OathCredentialData AddCredentialDialog::getCredentialData() const
 {
-    OathCredentialData data;
+    OathCredentialData credential;
 
-    data.issuer = m_issuerField->text().trimmed();
-    data.account = m_accountField->text().trimmed();
-    data.name = data.issuer + QStringLiteral(":") + data.account;
-    data.secret = m_secretField->password().trimmed();
-    data.type = m_typeCombo->currentData().value<OathType>();
-    data.algorithm = m_algorithmCombo->currentData().value<OathAlgorithm>();
-    data.digits = m_digitsSpinBox->value();
-    data.period = m_periodSpinBox->value();
-    data.counter = static_cast<quint32>(m_counterSpinBox->value());
-    data.requireTouch = m_touchCheckBox->isChecked();
+    credential.issuer = m_issuerField->text().trimmed();
+    credential.account = m_accountField->text().trimmed();
+    credential.name = credential.issuer + QStringLiteral(":") + credential.account;
+    credential.secret = m_secretField->password().trimmed();
+    credential.type = m_typeCombo->currentData().value<OathType>();
+    credential.algorithm = m_algorithmCombo->currentData().value<OathAlgorithm>();
+    credential.digits = m_digitsSpinBox->value();
+    credential.period = m_periodSpinBox->value();
+    credential.counter = static_cast<quint32>(m_counterSpinBox->value());
+    credential.requireTouch = m_touchCheckBox->isChecked();
 
-    return data;
+    return credential;
 }
 
 QString AddCredentialDialog::getSelectedDeviceId() const
@@ -288,25 +288,25 @@ void AddCredentialDialog::onScanQrClicked()
     m_screenshot->capture();
 }
 
-void AddCredentialDialog::fillFieldsFromQrData(const OathCredentialData &data)
+void AddCredentialDialog::fillFieldsFromQrData(const OathCredentialData &credential)
 {
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Filling fields from QR data";
+    qCDebug(OathDaemonLog) << "AddCredentialDialog: Filling the fields from a QR code";
 
     // Fill text fields
-    m_issuerField->setText(data.issuer);
-    m_accountField->setText(data.account);
-    m_secretField->setPassword(data.secret);
+    m_issuerField->setText(credential.issuer);
+    m_accountField->setText(credential.account);
+    m_secretField->setPassword(credential.secret);
 
     // Set type
-    m_typeCombo->setCurrentIndex(data.type == OathType::TOTP ? 0 : 1);
+    m_typeCombo->setCurrentIndex(credential.type == OathType::TOTP ? 0 : 1);
 
     // Set algorithm
-    m_algorithmCombo->setCurrentIndex(algorithmToComboIndex(data.algorithm));
+    m_algorithmCombo->setCurrentIndex(algorithmToComboIndex(credential.algorithm));
 
     // Set numeric fields
-    m_digitsSpinBox->setValue(data.digits);
-    m_periodSpinBox->setValue(data.period);
-    m_counterSpinBox->setValue(static_cast<int>(data.counter));
+    m_digitsSpinBox->setValue(credential.digits);
+    m_periodSpinBox->setValue(credential.period);
+    m_counterSpinBox->setValue(static_cast<int>(credential.counter));
 
     // Update field visibility based on type
     updateFieldsForType();

@@ -374,10 +374,19 @@ void takeCard(const QString &reader)
 void resetCard(const QString &readerName, Reset reset)
 {
     const QMutexLocker locker(&mutex);
-    Reader &reader = world->readers.at(readerName);
-    while (reader.transactionOwner != 0) {
+    const auto findCard = [&readerName] {
+        const auto found = world->readers.find(readerName);
+        return found != world->readers.end() && found->second.card ? &found->second : nullptr;
+    };
+    Reader *card = findCard();
+    while (card && card->transactionOwner != 0) {
         changed->wait(&mutex);
+        card = findCard();
     }
+    if (!card) {
+        return;
+    }
+    Reader &reader = *card;
     reader.card->reset();
     if (reset != Reset::WarmWhileConnecting && reset != Reset::PowerCutWhileConnecting) {
         announce(reader, SCARD_W_RESET_CARD);
@@ -653,7 +662,7 @@ LONG SCardGetStatusChange(SCARDCONTEXT id, DWORD timeout, SCARD_READERSTATE *rea
     }
 }
 
-LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD shareMode, DWORD, LPSCARDHANDLE handle, LPDWORD protocol)
+LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD shareMode, DWORD protocols, LPSCARDHANDLE handle, LPDWORD protocol)
 {
     expectWorker("SCardConnect");
     const Call call("SCardConnect", id);
@@ -683,6 +692,9 @@ LONG SCardConnect(SCARDCONTEXT id, LPCSTR readerName, DWORD shareMode, DWORD, LP
             return SCARD_W_UNPOWERED_CARD;
         }
         ++world->connected[name];
+        if (!toReaderOnly && (protocols & (reader.card->usesT1() ? SCARD_PROTOCOL_T1 : SCARD_PROTOCOL_T0)) == 0) {
+            return SCARD_E_PROTO_MISMATCH;
+        }
         *handle = ++world->lastId;
         reader.protocolAgreed |= !toReaderOnly;
         *protocol = reader.protocolAgreed ? SCARD_PROTOCOL_T1 : SCARD_PROTOCOL_UNDEFINED;

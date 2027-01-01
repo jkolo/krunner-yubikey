@@ -87,7 +87,8 @@ OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerNa
     }
     const QString deviceId = (*session)->selected().deviceId;
     if (deviceId.isEmpty()) {  // Nothing would tell this key apart from others
-        return std::unexpected(OathError{.kind = OathError::Kind::Protocol, .code = ResponseApdu::SUCCESS});
+        qCWarning(YubiKeyOathDeviceLog) << "The key in" << readerName << "does not tell any ID";
+        return std::unexpected(OathError{.kind = OathError::Kind::NotSupported});
     }
     const PasswordState passwordState = (*session)->requiresPassword() ? PasswordState::Known : PasswordState::NotNeeded;
 

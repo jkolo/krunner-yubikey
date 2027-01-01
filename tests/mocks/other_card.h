@@ -12,3 +12,9 @@ class OtherCard : public VirtualOathDevice
 {
     QByteArray execute(const Command &) override { return statusWord(0x6A82); }
 };
+
+/// A smart card that cannot even be asked, like many bank cards and SIM cards
+class T0Card : public OtherCard
+{
+    [[nodiscard]] bool usesT1() const override { return false; }
+};

@@ -51,6 +51,8 @@ pkg_check_modules(PCSCLITE REQUIRED IMPORTED_TARGET libpcsclite)
 
 # What was deprecated up to these versions is not declared at all, so using it does not compile
 ecm_set_disabled_deprecation_versions(QT ${QT_MIN_VERSION} KF ${KF_MIN_VERSION})
+# The same for what Qt only discourages. Raise it together with QT_MIN_VERSION.
+add_compile_definitions(QT_ENABLE_STRICT_MODE_UP_TO=0x060C00)
 
 add_compile_options(-Wshadow)
 

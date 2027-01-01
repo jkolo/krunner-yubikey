@@ -387,6 +387,25 @@ private Q_SLOTS:
         QCOMPARE(m_wallet->password(WALLET_ENTRY), QString());
     }
 
+    /// The user has refused to open the wallet, and there is nothing in it about this key
+    void testForgetsKeyWithoutPasswordWithoutWallet()
+    {
+        m_wallet->stayClosed();
+        connectKey({ACCOUNT});
+        QTRY_VERIFY(m_wallet->timesOpened > 0);  // for the permission to type
+        QTest::qWait(100);
+        m_wallet->timesOpened = 0;
+        bool isForgotten = false;
+        connect(tools().registry, &DeviceRegistry::deviceForgotten, this, [&isForgotten] { isForgotten = true; });
+
+        call(DEVICE_PATH, DEVICE, "Forget", {});
+
+        QTRY_VERIFY(isForgotten);
+        QTRY_COMPARE(state(), DeviceState::Ready);
+        QTest::qWait(100);
+        QCOMPARE(m_wallet->timesOpened.load(), 0);
+    }
+
     /// The user has wanted to get rid of the password, too
     void testForgetsPasswordAsSoonAsWalletOpens()
     {

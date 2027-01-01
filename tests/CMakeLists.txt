@@ -7,7 +7,7 @@ include(ECMAddTests)
 
 # Tests may be written less strictly than the program
 set(CMAKE_CXX_CLANG_TIDY "")
-add_compile_options(-UQT_NO_CAST_FROM_ASCII)
+add_compile_options(-UQT_NO_CAST_FROM_ASCII -Wno-missing-field-initializers)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
 # Object files, so every test contains all of them: no test uses the session of whoever starts it, and the PC/SC functions
@@ -77,6 +77,7 @@ ecm_add_tests(
     test_add_credential.cpp
     test_key_dialogs.cpp
     test_key_models.cpp
+    test_load.cpp
     test_notifier.cpp
     test_oath_dbus_service.cpp
     test_password.cpp

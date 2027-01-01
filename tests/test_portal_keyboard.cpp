@@ -139,6 +139,39 @@ private Q_SLOTS:
         QCOMPARE(m_portal->sessionsStarted, 1);
     }
 
+    /// Nobody was asked for the wallet beforehand, so it is not known whether there is a permission in it
+    void testFindsPermissionLater_data()
+    {
+        QTest::addColumn<bool>("isOpenedForOthers");
+        QTest::newRow("the user opens the wallet for it") << false;
+        QTest::newRow("another program has opened the wallet") << true;
+    }
+
+    void testFindsPermissionLater()
+    {
+        QFETCH(const bool, isOpenedForOthers);
+        m_portal->addToken(TOKEN);
+        m_wallet->setPassword(WALLET_ENTRY, TOKEN);
+        m_wallet->stayClosed();
+        const int timesOpened = m_wallet->timesOpened;
+        m_keyboard->prepare();
+        QTRY_VERIFY(m_wallet->timesOpened > timesOpened);
+        QTest::qWait(100);
+        QCOMPARE(m_portal->sessionsStarted, 0);
+
+        if (isOpenedForOthers) {
+            m_wallet->openForOthers();
+            m_keyboard->prepare();  // for the next key
+            QTRY_COMPARE(m_portal->sessionsStarted, 1);
+        } else {
+            m_wallet->validHandle = 1;
+        }
+
+        const auto typing = m_keyboard->type(CODE);
+        QTRY_COMPARE(outcome(typing), QStringLiteral("typed"));
+        QCOMPARE(m_portal->timesAsked, 0);
+    }
+
     void testTypesWhilePreparing()
     {
         m_wallet->lock();
@@ -228,7 +261,7 @@ private Q_SLOTS:
     void testCanceledTextIsNotTypedToTheEnd()
     {
         auto typing = m_keyboard->type(CODE);
-        const auto cancel = connect(m_portal, &FakePortal::characterTyped, this, [&typing] { typing.cancel(); });
+        auto cancel = connect(m_portal, &FakePortal::characterTyped, this, [&typing] { typing.cancel(); });
         QTRY_COMPARE(outcome(typing), QStringLiteral("canceled"));
         disconnect(cancel);
         QTest::qWait(100);

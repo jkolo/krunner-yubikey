@@ -30,6 +30,7 @@
  *   Whoever connects to the card during that reset is not told about it, but cannot send commands either.
  * - SCardConnect() turns the power of a card on again. SCardReconnect() with SCARD_LEAVE_CARD does not, but
  *   PC/SC then believes that the card has power, and nobody can connect to it until somebody resets it.
+ * - Nobody can connect to a card that does not know the protocol.
  * - A reader is listed before it is known whether there is a card in it.
  * - If the service stops during a call, that call fails with another error than later ones.
  * - SCardGetStatusChange() tells about readers that came or went between two calls only if the
@@ -65,7 +66,7 @@ enum class Reset {
     WarmWhileConnecting,
     PowerCutWhileConnecting,
 };
-/// Waits for the end of a transaction before
+/// Waits for the end of a transaction before. Does nothing if the card is gone by then.
 void resetCard(const QString &reader, Reset reset);
 
 /// While false, a card does not start when its power is turned on
@@ -87,7 +88,7 @@ void setAnswerHook(std::function<void(const QByteArray &command, QByteArray &ans
 /// Called without locks after the readers were listed, before the caller gets the list
 void setListHook(std::function<void()> hook);
 
-int connections(const QString &reader);  ///< how often a card in this reader was connected to
+int connections(const QString &reader);  ///< how often somebody has tried to connect to a card in this reader
 int statusCalls();                       ///< how often SCardGetStatusChange() was called
 int statusTimeouts();                    ///< how often it returned because nothing had changed
 int openHandles();

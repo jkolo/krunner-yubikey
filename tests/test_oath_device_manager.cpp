@@ -165,10 +165,18 @@ private Q_SLOTS:
         QCOMPARE(device->deviceModel().brand(), DeviceBrand::Nitrokey);
     }
 
+    void testDoesNotComplainAboutOtherCards_data()
+    {
+        QTest::addColumn<std::shared_ptr<VirtualOathDevice>>("card");
+        QTest::newRow("no OATH application") << std::shared_ptr<VirtualOathDevice>(std::make_shared<OtherCard>());
+        QTest::newRow("other protocol") << std::shared_ptr<VirtualOathDevice>(std::make_shared<T0Card>());
+    }
+
     void testDoesNotComplainAboutOtherCards()
     {
+        QFETCH(const std::shared_ptr<VirtualOathDevice>, card);
         const LogCapture log;
-        VirtualPcsc::plugIn(OTHER_READER, std::make_shared<OtherCard>());
+        VirtualPcsc::plugIn(OTHER_READER, card);
 
         m_manager->startMonitoring();
 
@@ -184,7 +192,7 @@ private Q_SLOTS:
         m_manager->startMonitoring();
 
         QTRY_COMPARE(log.warnings().size(), 1);
-        QVERIFY2(log.warnings().first().contains("Could not connect to the card in"), qPrintable(log.warnings().first()));
+        QVERIFY2(log.warnings().first().contains("does not tell any ID"), qPrintable(log.warnings().first()));
         QCOMPARE(m_connected->count(), 0);
     }
 
@@ -554,6 +562,7 @@ private Q_SLOTS:
         QCOMPARE_GE(attempts.at(1) - attempts.at(0), 950);  // Timers may be a little early
         QCOMPARE_GE(attempts.at(2) - attempts.at(1), 1900);
         QCOMPARE(log.messagesWith("Could not connect").size(), 1);
+        QCOMPARE(log.warnings().size(), 1);  // The same again and again would only fill the journal
     }
 
     /// Searches in KRunner wait for keys that are being connected to. This must not happen again and again.
@@ -591,9 +600,19 @@ private Q_SLOTS:
         QCOMPARE(m_connected->count(), 1);
     }
 
+    /// They can stay in the reader of a notebook for days
+    void testDoesNotTryOtherCardsAgain_data()
+    {
+        QTest::addColumn<std::shared_ptr<VirtualOathDevice>>("card");
+        QTest::newRow("no OATH application") << std::shared_ptr<VirtualOathDevice>(std::make_shared<OtherCard>());
+        QTest::newRow("other protocol") << std::shared_ptr<VirtualOathDevice>(std::make_shared<T0Card>());
+        QTest::newRow("no ID") << std::shared_ptr<VirtualOathDevice>(std::make_shared<NamelessKey>());
+    }
+
     void testDoesNotTryOtherCardsAgain()
     {
-        VirtualPcsc::placeCard(READER, std::make_shared<OtherCard>());
+        QFETCH(const std::shared_ptr<VirtualOathDevice>, card);
+        VirtualPcsc::placeCard(READER, card);
         m_manager->startMonitoring();
         QTRY_COMPARE(VirtualPcsc::connections(READER), 1);
 
@@ -607,6 +626,7 @@ private Q_SLOTS:
         connectKey();
         OathDevice *const device = m_manager->getDevice(KEY_ID);
         const QSignalSpy states(device, &OathDevice::stateChanged);
+        const LogCapture log;
         VirtualPcsc::setErrorHook([attempts = std::make_shared<std::atomic<int>>(0)](const QByteArray &command) {
             return command.startsWith(CALCULATE_ALL) && ++*attempts <= 2 ? SCARD_E_NOT_TRANSACTED : SCARD_S_SUCCESS;
         });
@@ -619,6 +639,7 @@ private Q_SLOTS:
 
         QCOMPARE(device->state(), DeviceState::Ready);
         QCOMPARE(device->credentials().size(), 1);
+        QCOMPARE(log.warnings().size(), 1);
     }
 
     void testWaitsForPasswordInsteadOfTrying()

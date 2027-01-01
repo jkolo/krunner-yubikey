@@ -112,12 +112,12 @@ public:
     // Device query operations
     /**
      * @brief Gets list of all connected device IDs
-     * @return List of device IDs for all currently connected YubiKeys
+     * @return List of device IDs of all keys that are connected
      */
     QStringList getConnectedDeviceIds() const;
 
     /**
-     * @brief Gets YubiKeyOathDevice instance for specific device
+     * @brief Gets the device with this ID
      * @param deviceId Device ID to get
      * @return Pointer to device instance or nullptr if not found/connected
      *
@@ -155,6 +155,9 @@ public:
     /// Drops a key as if nobody had ever seen it. DeviceRegistry::deviceForgotten() tells the others.
     void forgetDevice(const QString &deviceId);
 
+    /// The same for the old ID of a key that was reset. The key can still be in the reader in which it had that ID.
+    void forgetOldId(const QString &oldId, const QString &newId);
+
     /// Connects to a key that is still in a reader, for example after forgetDevice()
     void connectAgain(const QString &deviceId);
 
@@ -163,14 +166,14 @@ Q_SIGNALS:
     void lookedForKeys();
 
     /**
-     * @brief Emitted when a YubiKey device is connected
-     * @param deviceId Device ID of the connected YubiKey
+     * @brief Emitted when a key is connected
+     * @param deviceId Device ID of the key
      */
     void deviceConnected(const QString &deviceId);
 
     /**
-     * @brief Emitted when a YubiKey device is disconnected (physically removed)
-     * @param deviceId Device ID of the disconnected YubiKey
+     * @brief Emitted when a key is not in any reader any more
+     * @param deviceId Device ID of the key
      */
     void deviceDisconnected(const QString &deviceId);
 

@@ -11,6 +11,7 @@
 #include <QDBusConnection>
 #include <QDBusServiceWatcher>
 
+#include <optional>
 #include <utility>
 
 namespace YubiKeyOath {
@@ -83,11 +84,16 @@ void PortalKeyboard::openSession()
     m_state = State::Opening;
     forgetCanceledTexts();
     if (!m_isRestoreTokenKnown) {
-        const auto caller = m_texts.empty() ? SecretStorage::Caller::Daemon : SecretStorage::Caller::User;
-        m_secretStorage.loadRestoreToken(caller).then(this, [this](SecureMemory::SecureString token) {
-            m_restoreToken = std::move(token);
-            m_isRestoreTokenKnown = true;
-            openSession();
+        const bool isForUser = !m_texts.empty();
+        const auto caller = isForUser ? SecretStorage::Caller::User : SecretStorage::Caller::Daemon;
+        m_secretStorage.loadRestoreToken(caller).then(this, [this, isForUser](std::optional<SecureMemory::SecureString> token) {
+            m_isRestoreTokenKnown = token.has_value() || isForUser;
+            m_restoreToken = std::move(token).value_or(SecureMemory::SecureString());
+            if (m_isRestoreTokenKnown || !m_texts.empty()) {
+                openSession();
+            } else {
+                m_state = State::Closed;  // The wallet can be open the next time
+            }
         });
     } else if (m_restoreToken.isEmpty() && m_texts.empty()) {
         m_state = State::Closed;  // Without a token the user would be asked, but nobody has to type anything

@@ -59,6 +59,9 @@ public:
     ///                     Without it, the key is touched at once.
     void setTouch(std::function<bool()> waitForTouch);
 
+    /// Keys use the protocol T=1, but many other cards only know T=0.
+    [[nodiscard]] virtual bool usesT1() const { return true; }
+
 protected:
     using Locker = QMutexLocker<QMutex>;
 

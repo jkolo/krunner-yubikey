@@ -87,12 +87,9 @@ OathResult<QByteArray> YkOathSession::ask(const CommandApdu &command)
     }
     if (!response->isSuccess()) {
         const OathError error = OathProtocol::errorOf(command, response->statusWord);
-        if (command.isSelect() && error.kind == OathError::Kind::NotSupported) {
-            qCDebug(YubiKeyOathDeviceLog) << "The card has no OATH application";
-        } else {
-            qCWarning(YubiKeyOathDeviceLog) << "Device" << m_selected.deviceId << "refuses" << SecureLogging::safeApduInfo(command.toBytes())
-                                            << "with" << Qt::hex << response->statusWord << "-" << error;
-        }
+        // The caller knows whether it has to be reported
+        qCDebug(YubiKeyOathDeviceLog) << "Device" << m_selected.deviceId << "refuses" << SecureLogging::safeApduInfo(command.toBytes())
+                                      << "with" << Qt::hex << response->statusWord << "-" << error;
         return std::unexpected(error);
     }
     return response->data;

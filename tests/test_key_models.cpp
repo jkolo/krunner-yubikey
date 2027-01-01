@@ -465,6 +465,26 @@ private Q_SLOTS:
         QCOMPARE(m_wallet->password(otherEntry), "password");
     }
 
+    /// It gets connected to through the second reader with its new ID, while the daemon knows it by the old one in the first
+    void testFollowsKeyInTwoReadersAfterReset()
+    {
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        key->setManagementPages({YUBIKEY_5C_NFC});
+        VirtualPcsc::plugIn(READER, key);
+        const QString path = pathOf(KEY_ID, SERIAL_NUMBER);
+        QTRY_COMPARE(state(path), DeviceState::Ready);
+        key->resetOath(OTHER_ID);
+        VirtualPcsc::placeCard(OTHER_READER, key);
+        QTRY_VERIFY(tools().devices->getDevice(OTHER_ID));
+        QTest::qWait(300);
+
+        VirtualPcsc::takeCard(OTHER_READER);
+
+        QTRY_VERIFY(tools().devices->getDevice(OTHER_ID) && tools().devices->getDevice(OTHER_ID)->readerName() == READER);
+        QTRY_COMPARE(state(path), DeviceState::Ready);
+        QCOMPARE(tools().registry->devices().size(), 1);
+    }
+
     /// The daemon could not know that it was the same key while an answer was missing
     void testForgetsOldIdWhenSerialNumberIsKnown()
     {

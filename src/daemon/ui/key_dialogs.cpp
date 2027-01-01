@@ -156,6 +156,7 @@ void KeyDialogs::askToDelete(const QString &keyId, const QString &accountName, c
     }
     auto *const dialog = new KMessageDialog(KMessageDialog::WarningContinueCancel, text);
     dialog->setCaption(i18n("Delete Credential?"));
+    dialog->setIcon({});  // the one for a warning
     dialog->setButtons(KStandardGuiItem::del(), {}, KStandardGuiItem::cancel());
     connect(dialog, &QDialog::finished, this, [this, keyId, accountName](int answer) {
         if (answer != KMessageDialog::PrimaryAction) {

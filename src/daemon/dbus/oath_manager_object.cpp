@@ -97,7 +97,7 @@ void OathManagerObject::onDeviceDisconnected(const QString &deviceId)
 
 void OathManagerObject::removeDevice(const QString &deviceId)
 {
-    OathDeviceObject *const device = m_devices.take(deviceId);
+    const OathDeviceObject *const device = m_devices.take(deviceId);
     if (!device) {
         return;
     }

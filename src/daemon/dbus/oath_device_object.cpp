@@ -380,14 +380,15 @@ QMap<QString, QVariantMap> OathDeviceObject::interfaces() const
     QVariantMap device = details();
     device.insert(QStringLiteral("ID"), m_id);
     device.insert(QStringLiteral("RequiresPassword"), m_requiresPassword);
+    const QVariantMap session{
+        {QStringLiteral("State"), m_state},
+        {QStringLiteral("StateMessage"), m_stateMessage},
+        {QStringLiteral("HasValidPassword"), m_hasValidPassword},
+        {QStringLiteral("LastSeen"), lastSeen()},
+    };
     return {
         {QString::fromLatin1(DEVICE_INTERFACE), device},
-        {QString::fromLatin1(DEVICE_SESSION_INTERFACE), {
-            {QStringLiteral("State"), m_state},
-            {QStringLiteral("StateMessage"), m_stateMessage},
-            {QStringLiteral("HasValidPassword"), m_hasValidPassword},
-            {QStringLiteral("LastSeen"), lastSeen()},
-        }},
+        {QString::fromLatin1(DEVICE_SESSION_INTERFACE), session},
     };
 }
 

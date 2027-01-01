@@ -271,6 +271,18 @@ private Q_SLOTS:
         QVERIFY2(textOf(dialog).contains("&lt;b&gt;Bank"), qPrintable(textOf(dialog)));
     }
 
+    /// Nobody can bring the account back
+    void testWarnsWithIcon()
+    {
+        connectKey({{.name = "GitHub:user"}});
+
+        choose("GitHub:user", "delete");
+
+        const KMessageDialog *const dialog = openDialog<KMessageDialog>();
+        QVERIFY(dialog);
+        QVERIFY(std::ranges::any_of(dialog->findChildren<QLabel *>(), [](const QLabel *label) { return !label->pixmap().isNull(); }));
+    }
+
     void testTellsWhyAccountIsStillThere()
     {
         connectKey({ACCOUNT});

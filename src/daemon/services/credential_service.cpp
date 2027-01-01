@@ -147,7 +147,7 @@ QFuture<OathResult<void>> CredentialService::changeAccounts(const QString &devic
             qCWarning(OathDaemonLog) << "CredentialService: Could not change the accounts of" << deviceId << "-" << changed.error();
         }
         QMetaObject::invokeMethod(this, [this, question, deviceId, isChanged = changed.has_value()] {
-            question->reset();
+            *question = nullptr;
             if (isChanged) {
                 forgetCodes(deviceId);
             }

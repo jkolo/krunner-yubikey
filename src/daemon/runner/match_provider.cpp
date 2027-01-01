@@ -55,8 +55,9 @@ bool isConnected(const RunnerKey &key)
 
 bool asksForNewAccount(const QString &query)
 {
-    const QStringList keywords{i18nc("search keyword", "add"), QStringLiteral("add"), QStringLiteral("oath"), QStringLiteral("totp"),
-                               QStringLiteral("hotp")};
+    const QStringList keywords{
+        i18nc("search keyword", "add"), QStringLiteral("add"), QStringLiteral("oath"), QStringLiteral("totp"), QStringLiteral("hotp"),
+    };
     return std::ranges::any_of(query.split(QLatin1Char(' '), Qt::SkipEmptyParts), [&keywords](const QString &word) {
         return keywords.contains(word, Qt::CaseInsensitive);
     });

@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstring>
 
+#include <span>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -83,7 +84,8 @@ void ScreenshotCapturer::receive(const QVariantMap &description)
 void ScreenshotCapturer::readPipe()
 {
     while (m_received < m_pixels.size()) {
-        const ssize_t count = ::read(m_pipe.fileDescriptor(), m_pixels.data() + m_received, m_pixels.size() - m_received);
+        const std::span<char> rest = std::span(m_pixels).subspan(m_received);
+        const ssize_t count = ::read(m_pipe.fileDescriptor(), rest.data(), rest.size());
         if (count < 0 && (errno == EAGAIN || errno == EINTR)) {
             return;  // the rest comes later
         }

@@ -18,4 +18,3 @@ target_link_libraries(krunner_yubikey PRIVATE
 )
 
 install(TARGETS krunner_yubikey DESTINATION ${KDE_INSTALL_QTPLUGINDIR}/kf6/krunner)
-install(FILES krunner_yubikey.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})

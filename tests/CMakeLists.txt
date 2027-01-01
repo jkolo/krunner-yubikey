@@ -19,6 +19,8 @@ add_library(test_environment OBJECT
     mocks/virtual_yubikey.cpp
 )
 target_link_libraries(test_environment PUBLIC yubikey_oath_core)
+set_source_files_properties(helpers/isolation.cpp PROPERTIES COMPILE_DEFINITIONS TEST_DATA="${CMAKE_CURRENT_BINARY_DIR}/data")
+configure_file(${CMAKE_SOURCE_DIR}/src/daemon/krunner_yubikey.notifyrc data/knotifications6/krunner_yubikey.notifyrc COPYONLY)
 
 add_library(test_mocks STATIC
     mocks/mock_clipboard_manager.cpp
@@ -45,7 +47,6 @@ set_source_files_properties(fakes/fake_kwin.cpp PROPERTIES COMPILE_OPTIONS -fexc
 
 # Base class for tests of the whole daemon
 add_library(daemon_test STATIC helpers/daemon_test.cpp)
-target_compile_definitions(daemon_test PRIVATE NOTIFYRC="${CMAKE_SOURCE_DIR}/src/krunner/krunner_yubikey.notifyrc")
 target_link_libraries(daemon_test PUBLIC yubikey_oath_core test_fakes Qt6::Test)
 
 ecm_add_tests(
@@ -89,6 +90,7 @@ ecm_add_test(test_clipboard_manager.cpp
 ecm_add_tests(
     test_add_credential.cpp
     test_key_models.cpp
+    test_notifier.cpp
     test_oath_dbus_service.cpp
     test_password.cpp
     test_secret_storage.cpp
@@ -110,7 +112,6 @@ add_library(daemon_process STATIC helpers/daemon_process.cpp)
 target_compile_definitions(daemon_process PRIVATE
     DAEMON="$<TARGET_FILE:yubikey-oath-daemon>"
     FAKE_PCSC="$<TARGET_FILE:fake_pcsc>"
-    NOTIFYRC="${CMAKE_SOURCE_DIR}/src/krunner/krunner_yubikey.notifyrc"
 )
 target_link_libraries(daemon_process PUBLIC yubikey_oath_shared Qt6::Test)
 add_dependencies(daemon_process yubikey-oath-daemon fake_pcsc)

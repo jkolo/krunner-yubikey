@@ -17,6 +17,7 @@ qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/pl.jkolo.yubikey.oath.Credential.xml
 add_library(yubikey_oath_core STATIC
     ${ADAPTOR_SOURCES}
     actions/action_executor.cpp
+    actions/notifier.cpp
     actions/oath_action_coordinator.cpp
     cache/credential_cache_searcher.cpp
     clipboard/clipboard_manager.cpp
@@ -93,6 +94,7 @@ add_executable(yubikey-oath-daemon main.cpp)
 target_link_libraries(yubikey-oath-daemon PRIVATE yubikey_oath_core KF6::CoreAddons PkgConfig::PCSCLITE)
 
 install(TARGETS yubikey-oath-daemon ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(FILES krunner_yubikey.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
 install(FILES pl.jkolo.yubikey.oath.daemon.service DESTINATION ${KDE_INSTALL_DBUSSERVICEDIR})
 install(FILES app-pl.jkolo.yubikey.oath.daemon.service DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})
 install(FILES pl.jkolo.yubikey.oath.daemon.desktop DESTINATION ${KDE_INSTALL_APPDIR})

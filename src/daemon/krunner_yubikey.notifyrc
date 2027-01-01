@@ -1,0 +1,52 @@
+[Global]
+IconName=yubikey-oath
+Name=YubiKey OATH
+Comment=YubiKey OATH code notifications
+
+[Event/yubikey-oath]
+Name=Code
+Name[pl]=Kod
+Comment=A code was copied
+Comment[pl]=Kod został skopiowany
+Action=Popup
+Urgency=Critical
+
+[Event/touch]
+Name=Touch needed
+Name[pl]=Potrzebne dotknięcie
+Comment=A key waits until somebody touches it
+Comment[pl]=Klucz czeka, aż ktoś go dotknie
+Action=Popup
+Urgency=Critical
+
+[Event/reconnect]
+Name=Key needed
+Name[pl]=Potrzebny klucz
+Comment=A code is wanted from a key that is not connected
+Comment[pl]=Potrzebny jest kod z klucza, który nie jest podłączony
+Action=Popup
+Urgency=Critical
+
+[Event/modifier]
+Name=Modifier keys held down
+Name[pl]=Wciśnięte klawisze modyfikujące
+Comment=A code cannot be typed until they are released
+Comment[pl]=Kodu nie da się wpisać, dopóki nie zostaną puszczone
+Action=Popup
+Urgency=Normal
+
+[Event/problem]
+Name=Problem
+Name[pl]=Problem
+Comment=Something did not work
+Comment[pl]=Coś się nie udało
+Action=Popup
+Urgency=Critical
+
+[Event/info]
+Name=Information
+Name[pl]=Informacja
+Comment=Something is done, for example a new account was added
+Comment[pl]=Coś zostało zrobione, na przykład dodano konto
+Action=Popup
+Urgency=Normal

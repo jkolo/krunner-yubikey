@@ -26,9 +26,10 @@ struct Isolation {
             QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
             qputenv(variable, QFile::encodeName(path));
         }
-        for (const char *variable : {"DISPLAY", "LIBPCSCLITE_DELEGATE", "WAYLAND_DISPLAY", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS"}) {
+        for (const char *variable : {"DISPLAY", "LIBPCSCLITE_DELEGATE", "WAYLAND_DISPLAY", "XDG_CONFIG_DIRS"}) {
             qunsetenv(variable);
         }
+        qputenv("XDG_DATA_DIRS", TEST_DATA ":/usr/local/share:/usr/share");  // with the files that belong to this source code
         qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
         qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
         qputenv("PCSCLITE_CSOCK_NAME", "/nonexistent");

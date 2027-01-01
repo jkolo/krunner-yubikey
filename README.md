@@ -1,368 +1,199 @@
-# KRunner YubiKey OATH Plugin
+# YubiKey OATH for KRunner
 
-A KDE Plasma 6 plugin that integrates YubiKey OATH (TOTP/HOTP) two-factor authentication codes directly into KRunner.
+One-time codes (TOTP and HOTP) from your YubiKey or Nitrokey, in KRunner. Press `Alt+Space`, type a part of the account's name and
+press `Enter`: the code is in the clipboard, or in the window in which you were typing.
 
-![KDE Plasma](https://img.shields.io/badge/KDE%20Plasma-6.0+-blue)
-![Qt](https://img.shields.io/badge/Qt-6.7+-green)
-![License](https://img.shields.io/badge/license-GPL--3.0-blue)
+![KDE Plasma](https://img.shields.io/badge/KDE%20Plasma-6.8+-blue)
+![Qt](https://img.shields.io/badge/Qt-6.12+-green)
+![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-## Features
+## What it can do
 
-- 🔍 **Quick Search** - Search for OATH accounts directly in KRunner (Alt+Space)
-- 📋 **Copy to Clipboard** - Instantly copy TOTP/HOTP codes with one click
-- ⌨️ **Auto-Type** - Automatically type codes into applications via keyboard simulation
-- 🔄 **D-Bus Daemon** - Persistent YubiKey monitoring and credential caching
-- 🔌 **Multi-Device Support** - Seamlessly work with multiple YubiKeys
-- 🔒 **Secure Storage** - YubiKey passwords stored securely in KWallet
-- 🖥️ **Multi-Platform** - Supports X11, Wayland, and XDG Portal for input
-- 🔔 **Smart Notifications** - Shows remaining time with countdown progress bar
-- ⚡ **Touch Support** - Visual feedback for YubiKey touch requirements
-- 🎨 **Customizable Display** - Multiple formatting options (name only, name+user, full details)
+- **Find accounts** of all keys that are plugged in, and, if you want that, also of keys that are not. If you choose one of those, a
+  notification asks for its key.
+- **Copy** a code or **type** it into the active window. Typing works with every keyboard layout.
+- **Ask for a touch** if the account requires one, with a countdown and a button to cancel.
+- **Add accounts**, from a QR code on your screen or by hand, and **delete** them.
+- **Passwords of keys**: entered once and then kept in KWallet. They can be set, changed and removed in the settings.
+- **Several keys** at the same time, each with a name of your choice.
 
-## Screenshots
-
-**KRunner Integration:**
-```
-Alt+Space → Type account name → See matching TOTP codes
-```
-
-**Notification with Countdown:**
-```
-[YubiKey Icon] Code copied: 123456
-Expires in: 25 seconds [████████░░] 83%
-```
+The secrets of your accounts never leave the key. The program has no access to the network.
 
 ## Requirements
 
-### Runtime Dependencies
-- KDE Plasma 6.0+
-- Qt 6.7+
-- KDE Frameworks 6.18+ (KRunner, KI18n, KConfig, KNotifications, KWallet, KCMUtils)
-- PC/SC Lite (pcscd service)
-- YubiKey with OATH application configured
+- KDE Plasma 6.8 or newer, on Wayland
+- Qt 6.12 and KDE Frameworks 6.33 or newer
+- PC/SC Lite, with the service `pcscd`
+- a key from this list:
 
-### Build Dependencies
-- CMake 3.16+
-- Extra CMake Modules (ECM)
-- C++26 compatible compiler (GCC 13+, Clang 16+)
-- Qt 6 development packages
-- KDE Frameworks 6 development packages
-- libpcsclite development headers
-- xkbcommon development headers
-- libei development headers (Wayland input)
+| Key | |
+|---|---|
+| YubiKey NEO, 4, 5 and their variants | A YubiKey Bio and a Security Key have no OATH application, so they hold no codes |
+| Nitrokey 3 | Has no password for the codes and does not know SHA-512. Accounts that you have protected with the PIN of the key are not supported |
+
+Version 2.6.0 is the last one for older versions of Plasma and for X11.
 
 ## Installation
 
-### From Source
+### Arch Linux
+
+The package [`krunner-yubikey-oath`](https://aur.archlinux.org/packages/krunner-yubikey-oath) is in the AUR:
 
 ```bash
-# Install dependencies (Arch Linux)
-sudo pacman -S base-devel cmake extra-cmake-modules \
-    qt6-base qt6-qml qt6-quick \
-    kf6-krunner kf6-ki18n kf6-kconfig kf6-knotifications \
-    kf6-kcoreaddons kf6-kwallet kf6-kcmutils \
-    pcsclite libei xkbcommon kwayland
-
-# Clone and build
-git clone https://git.kolosowscy.pl/jurek/krunner-yoath.git
-cd krunner-yoath
-mkdir build && cd build
-
-# Configure and build
-cmake .. -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
-cmake --build . -j$(nproc)
-
-# Install system-wide
-sudo cmake --install .
-
-# Restart KRunner
-krunner --replace
+yay -S krunner-yubikey-oath
 ```
 
-### Arch Linux (AUR)
+### From the sources
+
+On Arch Linux, these packages are needed:
 
 ```bash
-# Install from AUR (when available)
-yay -S krunner-yubikey
+sudo pacman -S --needed base-devel cmake extra-cmake-modules \
+    kcmutils kconfig kcoreaddons kguiaddons ki18n knotifications krunner kwallet kwidgetsaddons kwindowsystem \
+    kirigami pcsclite qqc2-desktop-style qt6-base qt6-declarative zxing-cpp
 ```
+
+The compiler has to know C++26. GCC 16 and Clang 23 do.
+
+```bash
+git clone https://github.com/jkolo/yubikey-oath-krunner.git
+cd yubikey-oath-krunner
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+cmake --build build --parallel
+sudo cmake --install build
+```
+
+### Afterwards
+
+```bash
+sudo systemctl enable --now pcscd.socket
+```
+
+Then log out and in again. That starts the new version everywhere, also after an update.
+
+If you have installed version 2.6.0 or older with `cmake --install`, delete its plugin `/usr/lib/qt6/plugins/kf6/krunner/krunner_yubikey.so`
+(the folder depends on your distribution). KRunner would go on using it. A package manager does that itself.
 
 ## Usage
 
-### First-Time Setup
+Open KRunner with `Alt+Space` and type at least two letters.
 
-1. **Enable PC/SC Service:**
-   ```bash
-   sudo systemctl enable --now pcscd
-   ```
+| You type | You get |
+|---|---|
+| a part of an account's name | the accounts that match. `Enter` copies the code. The buttons beside the result type it instead, or delete the account |
+| `add`, `oath`, `totp` or `hotp` | "Add OATH to …" for each key |
+| anything, if a key needs a password that the program does not know | "YubiKey password required: …", which opens a window for it |
 
-2. **Configure YubiKey OATH:**
-   - Insert your YubiKey
-   - Use `ykman oath accounts add` to add accounts
-   - Or use Yubico Authenticator app
+**Typing codes:** when a code is typed for the first time, the desktop asks you whether the program may do that. If you refuse, or
+if typing fails for another reason, the code is copied, and a notification tells why.
 
-3. **Configure Plugin:**
-   - Open System Settings → Search → KRunner
-   - Find "YubiKey OATH" in the list
-   - Configure display format, notifications, touch timeout
+**Adding accounts:** "Scan QR Code from Screen" finds a code on any of your screens. You see what it contains before anything is
+written to the key.
 
-### Daily Use
+**Accounts that count their codes (HOTP):** each time you choose one, the counter in the key moves on by one. So choose it only when
+you need the code.
 
-1. **Open KRunner:** Press `Alt+Space` or `Alt+F2`
+## Settings
 
-2. **Search for Account:** Type part of the account name
-   - Example: "github" → shows GitHub TOTP codes
+System Settings → Plasma Search → "YubiKey OATH" → the button for its settings. At the top is the list of your keys,
+where you can rename them, change their passwords and make the program forget them. Below are the options:
 
-3. **Copy Code:** Click the result or press Enter
-   - Code is copied to clipboard
-   - Notification shows expiration countdown
+| Option | Default | Meaning |
+|---|---|---|
+| Notifications | on | A notification tells that a code was copied, and for how long it is valid |
+| Extra notification time | 15 s | How long it stays after the code has expired |
+| Show username | on | "GitHub (alice)" instead of "GitHub" |
+| Show code | off | Codes in the results, as far as they need no touch |
+| Show device name | off | The name of the key in the results. Or only if there are several |
+| Primary action | copy | What `Enter` does: copy or type |
+| Touch timeout | 10 s | How long the program waits for your touch. With 0, the key decides, usually after 15 seconds |
+| Credentials cache | off | Remember the names of the accounts on the disk, so that you can find them while the key is not plugged in |
+| Reconnect timeout | 30 s | How long the program waits for a key that you have to plug in |
 
-4. **Auto-Type Code:** Press `Ctrl+Enter` (configurable)
-   - Code is automatically typed into focused application
-   - Works on X11, Wayland, and via XDG Portal
+You can switch each kind of notification on and off in System Settings → Notifications → "YubiKey OATH".
 
-### Password-Protected YubiKeys
+Two more settings are only in the file `~/.config/yubikey-oathrc`, in the group `[General]`:
 
-If your YubiKey OATH application has a password:
+- `PcscRateLimitMs=50` makes a pause of 50 ms between two commands. Try it if your card reader reports errors now and then.
+- `PersistPortalSession=false` asks the desktop for the permission to type each time anew.
 
-1. Plugin will prompt for password on first use
-2. Password is stored securely in KWallet
-3. Retrieved automatically on subsequent uses
-4. Manage via System Settings → YubiKey OATH
+## If something does not work
 
-### Touch-Required Credentials
+**There are no results.** Is "YubiKey OATH" switched on in the settings of Plasma Search? Does the daemon run?
 
-For OATH credentials configured with `require-touch`:
+```bash
+systemctl --user status app-pl.jkolo.yubikey.oath.daemon.service
+```
 
-1. Plugin shows notification: "Touch your YubiKey"
-2. Touch the YubiKey sensor
-3. Code is generated and action completes
-4. Timeout configurable in settings (default: 15 seconds)
+It starts together with KRunner. To start both anew:
 
-## Configuration
+```bash
+systemctl --user restart app-pl.jkolo.yubikey.oath.daemon.service plasma-krunner.service
+```
 
-Access settings via **System Settings → Search → KRunner → YubiKey OATH**
+**The key is not found.** Check whether `systemctl status pcscd.socket` says "active", and whether another program finds the key, for example
+`ykman info` for a YubiKey.
 
-### Available Options
+**The key is in use by another application.** GnuPG keeps a key for itself after it has used it. With these two lines in
+`~/.gnupg/scdaemon.conf`, it shares it:
 
-- **Display Format:**
-  - Name Only: `GitHub`
-  - Name + User: `GitHub (user@example.com)`
-  - Full Details: `GitHub - user@example.com (TOTP)`
+```
+disable-ccid
+pcsc-shared
+```
 
-- **Notifications:**
-  - Enable/disable notifications
-  - Show expiration countdown
-  - Custom timeout values
+Then run `gpgconf --kill scdaemon`.
 
-- **Touch Timeout:**
-  - Time to wait for YubiKey touch (5-60 seconds)
-  - Default: 15 seconds
+**The password is asked for each time.** The program keeps it in KWallet, in the folder "YubiKey OATH Application". Is KWallet switched on, and
+have you unlocked it?
 
-- **Keyboard Shortcuts:**
-  - Copy action: `Enter`
-  - Type action: `Ctrl+Enter` (configurable)
+**For a bug report,** switch on all messages with `systemctl --user edit app-pl.jkolo.yubikey.oath.daemon.service`:
 
-## Architecture
+```ini
+[Service]
+Environment=QT_LOGGING_RULES=pl.jkolo.yubikey.oath.*=true
+```
 
-### Core Components
+Restart the daemon as above, repeat what went wrong, and read the messages:
 
-- **YubiKeyRunner** - Main KRunner plugin entry point
-- **YubiKeyOath** - PC/SC communication and APDU commands
-- **NotificationOrchestrator** - Notification management with countdown timers
-- **TouchWorkflowCoordinator** - Touch requirement workflow
-- **ActionExecutor** - Copy and auto-type actions
-- **TextInputFactory** - Multi-platform input abstraction (X11/Wayland/Portal)
-- **PasswordStorage** - Secure password storage via KWallet
+```bash
+journalctl --user-unit app-pl.jkolo.yubikey.oath.daemon.service --since "10 minutes ago"
+```
 
-### Design Patterns
+They contain no codes, secrets, passwords or names of accounts, but the serial numbers of your keys. Please report bugs on
+[GitHub](https://github.com/jkolo/yubikey-oath-krunner/issues).
 
-- **SOLID Principles** - Interface segregation, dependency inversion
-- **Result<T> Pattern** - Type-safe error handling
-- **Strategy Pattern** - Pluggable credential display formats
-- **Factory Pattern** - Platform-specific input provider creation
-- **Smart Pointers** - RAII memory management
+## How it works
 
-### Security
+```
+KRunner ── D-Bus ──► daemon ── PC/SC ──► YubiKey, Nitrokey
+System Settings ──►    │
+                       └──► KWallet, notifications, clipboard, portal for typing
+```
 
-- **No Credential Storage** - Credentials remain on YubiKey
-- **Secure Password Storage** - KWallet integration for OATH passwords
-- **PC/SC Communication** - Direct hardware communication
-- **No Network Access** - Fully offline operation
+A daemon in your session talks to the keys and answers KRunner, so nothing of this program runs inside KRunner. It keeps the names of your keys
+in `~/.local/share/krunner-yubikey/devices.db`, and the names of accounts only if you switch that on.
 
 ## Development
 
-### Build for Development
-
 ```bash
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX=$HOME/.local
-cmake --build . -j$(nproc)
-cmake --install .
+cmake --preset clang-debug
+cmake --build --preset clang-debug --parallel
+ctest --test-dir build-clang-debug --output-on-failure -j4
 ```
 
-### Running Tests
+The tests need no key and no desktop, and they do not touch yours.
 
-```bash
-cd build
-ctest --output-on-failure
+| Read | About |
+|---|---|
+| [CLAUDE.md](CLAUDE.md) | how the program is built up, its rules, and what is easy to get wrong |
+| [TEST_IMPLEMENTATION.md](TEST_IMPLEMENTATION.md) | the tests, and the emulated keys |
+| [docs/KEYS.md](docs/KEYS.md) | what the keys expect and answer, where the brands differ, and how to add one |
+| [docs/TRANSLATIONS.md](docs/TRANSLATIONS.md) | translating the program |
+| [docs/CI_CD.md](docs/CI_CD.md), [docs/CONTAINERS.md](docs/CONTAINERS.md) | the pipeline and the releases, building in a container |
 
-# Individual test suites
-./bin/test_result              # Result<T> template tests
-./bin/test_credential_formatter # Display formatting tests
-./bin/test_match_builder       # KRunner match building tests
-```
-
-### Code Coverage
-
-```bash
-# Build with coverage
-cmake .. -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
-cmake --build .
-ctest
-
-# Generate coverage report
-lcov --capture --directory . --output-file coverage.info
-lcov --remove coverage.info '/usr/*' --output-file coverage.info
-lcov --list coverage.info
-
-# HTML report
-genhtml coverage.info --output-directory coverage_html
-```
-
-### Debugging
-
-Enable detailed logging:
-
-```bash
-QT_LOGGING_RULES="pl.jkolo.yubikey.oath.daemon.*=true" \
-QT_LOGGING_TO_CONSOLE=1 \
-QT_FORCE_STDERR_LOGGING=1 \
-krunner --replace 2>&1 | tee /tmp/krunner_debug.log
-```
-
-Available logging categories:
-- `pl.jkolo.yubikey.oath.daemon.runner` - Main plugin
-- `pl.jkolo.yubikey.oath.daemon.oath` - OATH protocol
-- `pl.jkolo.yubikey.oath.daemon.notification` - Notifications
-- `pl.jkolo.yubikey.oath.daemon.touch` - Touch workflow
-- `pl.jkolo.yubikey.oath.daemon.input` - Input emulation
-- `pl.jkolo.yubikey.oath.daemon.pcsc` - PC/SC communication
-
-See [CLAUDE.md](CLAUDE.md) for complete logging categories list.
-
-## Troubleshooting
-
-### Plugin Not Showing in KRunner
-
-```bash
-# Check if plugin is installed
-ls -la /usr/lib/qt6/plugins/kf6/krunner/krunner_yubikey.so
-
-# Restart KRunner
-krunner --replace
-
-# Check KRunner configuration
-kreadconfig6 --file krunnerrc --group Plugins --key krunner_yubikeyEnabled
-```
-
-### YubiKey Not Detected
-
-```bash
-# Check PC/SC service
-sudo systemctl status pcscd
-
-# Test YubiKey detection
-pcsc_scan
-
-# Check for YubiKey
-ykman list
-```
-
-### Auto-Type Not Working
-
-**X11:**
-```bash
-# Install XTest support
-sudo pacman -S xorg-xhost
-```
-
-**Wayland:**
-```bash
-# Install libei/liboeffis
-sudo pacman -S libei
-
-# Or use XDG Portal (automatic fallback)
-```
-
-### Password Errors
-
-```bash
-# Test OATH password manually
-ykman oath accounts list
-
-# Clear stored password
-# Open KWallet Manager → YubiKey OATH Application → Delete entry
-```
-
-## Contributing
-
-Contributions are welcome! Please:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Follow existing code style (see [CLAUDE.md](CLAUDE.md))
-4. Add tests for new functionality
-5. Ensure all tests pass (`ctest`)
-6. Commit with clear messages (`git commit -m 'Add amazing feature'`)
-7. Push to branch (`git push origin feature/amazing-feature`)
-8. Open a Pull Request
-
-### Code Quality Standards
-
-- **Test Coverage:** Maintain >50% coverage for core logic
-- **No Warnings:** Code must compile without warnings
-- **Documentation:** Update README and API docs for changes
-- **Logging:** Use appropriate logging categories
-
-## Project Status
-
-**Version:** 2.6.0
-**Status:** Production Ready
-**Test Coverage:** 58.0% (8 test suites, 100% pass rate)
-
-Key achievements:
-- ✅ Thread-safe multi-device support
-- ✅ D-Bus daemon for persistent YubiKey monitoring
-- ✅ Namespace organization (KRunner::YubiKey)
-- ✅ Type-safe Result<T> error handling
-- ✅ Comprehensive Qt logging categories
-- ✅ 8 comprehensive test suites (100+ individual tests)
-- ✅ Clean compilation (zero warnings)
-- ✅ Static analysis validated
+Before you open a pull request, please run the tests, and `cmake --preset clang-tidy && cmake --build --preset clang-tidy`.
 
 ## License
 
 GNU General Public License, version 3 or later, see [LICENSE](LICENSE).
-
-## Acknowledgments
-
-- **KDE Community** - For the excellent Plasma desktop and frameworks
-- **Yubico** - For YubiKey hardware and documentation
-- **PC/SC Workgroup** - For smart card communication standards
-
-## Links
-
-- **KDE Plasma:** https://kde.org/plasma-desktop/
-- **Yubico:** https://www.yubico.com/
-- **PC/SC Lite:** https://pcsclite.apdu.fr/
-- **Repository:** https://git.kolosowscy.pl/jurek/krunner-yoath
-- **Bug Reports:** https://git.kolosowscy.pl/jurek/krunner-yoath/-/issues
-
-## Support
-
-- **Documentation:** See [CLAUDE.md](CLAUDE.md) for developer guide
-- **Issues:** https://git.kolosowscy.pl/jurek/krunner-yoath/-/issues
-
----
-
-**Made with ❤️ for the KDE Community**

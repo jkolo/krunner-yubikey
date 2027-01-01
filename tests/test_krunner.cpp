@@ -39,7 +39,7 @@ private Q_SLOTS:
         QVERIFY(data.isEnabledByDefault());
         QCOMPARE(data.name(), "YubiKey OATH");
         QCOMPARE(data.version(), PROJECT_VERSION);
-        QCOMPARE(data.value("X-KDE-ConfigModule"), "kcm_krunner_yubikey");
+        QCOMPARE(data.value("X-KDE-ConfigModule"), "kf6/krunner/kcms/kcm_krunner_yubikey");
         QCOMPARE(runner->minLetterCount(), 2);
     }
 

@@ -8,6 +8,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QDeadlineTimer>
 #include <QRandomGenerator>
@@ -53,6 +54,16 @@ private Q_SLOTS:
     void testStopsBeforeItWasRunning()
     {
         stopDaemon();
+    }
+
+    /// The settings window compares it with what it needs, because an older daemon can still run after an update
+    void testTellsVersionOfItsInterfaces()
+    {
+        const QDBusPendingReply<QVariantMap> manager =
+            call("/pl/jkolo/yubikey/oath", PROPERTIES, "GetAll", {"pl.jkolo.yubikey.oath.Manager"});
+
+        QTRY_VERIFY(manager.isFinished());
+        QCOMPARE(manager.value().value("ApiVersion"), 1U);
     }
 
     void testStopsWithKey()

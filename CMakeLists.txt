@@ -18,6 +18,7 @@ include(KDEInstallDirs)
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMDeprecationSettings)
+include(ECMFindQmlModule)
 include(ECMSetupVersion)
 include(FeatureSummary)
 
@@ -26,6 +27,7 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core
     DBus
     Gui
+    Qml
     Sql
     Widgets
 )
@@ -40,6 +42,9 @@ find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
     WidgetsAddons
     WindowSystem
 )
+ecm_find_qmlmodule(org.kde.kcmutils REQUIRED)
+ecm_find_qmlmodule(org.kde.ki18n REQUIRED)
+ecm_find_qmlmodule(org.kde.kirigami REQUIRED)
 find_package(ZXing REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PCSCLITE REQUIRED IMPORTED_TARGET libpcsclite)

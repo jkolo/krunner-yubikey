@@ -65,6 +65,8 @@ class OathDeviceObject : public QObject, protected QDBusContext
     Q_PROPERTY(QString ID READ id CONSTANT)
     Q_PROPERTY(QString DeviceModel READ deviceModelString)
     Q_PROPERTY(quint32 DeviceModelCode READ deviceModelCode)
+    Q_PROPERTY(QString IconName READ iconName)
+    Q_PROPERTY(bool SupportsPassword READ supportsPassword)
     Q_PROPERTY(QString FormFactor READ formFactorString)
     Q_PROPERTY(QStringList Capabilities READ capabilitiesList)
     Q_PROPERTY(qint64 LastSeen READ lastSeen)
@@ -113,6 +115,8 @@ public:
     QString id() const;
     QString deviceModelString() const;
     quint32 deviceModelCode() const;
+    QString iconName() const;
+    bool supportsPassword() const;
     QString formFactorString() const;
     QStringList capabilitiesList() const;
     qint64 lastSeen() const;

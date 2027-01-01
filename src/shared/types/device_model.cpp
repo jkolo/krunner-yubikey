@@ -215,6 +215,11 @@ bool DeviceModel::needsTouchToAdd() const
     return m_code == NITROKEY_3;
 }
 
+bool DeviceModel::supportsPassword() const
+{
+    return m_code != NITROKEY_3;
+}
+
 bool DeviceModel::supportsSha512(const Version &firmware) const
 {
     const bool isYubiKey4Fips = firmware.major() == 4 && firmware.minor() == 4;

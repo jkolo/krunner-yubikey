@@ -9,6 +9,7 @@
  *
  *   plug in [<password>]  the same YubiKey every time, with the HOTP account "GitHub:user"
  *   unplug
+ *   add other key         another YubiKey in another reader
  *   tell more             what the YubiKey is, which it has kept for itself until now: a 5C NFC with a serial number
  *   use                   another application has a transaction on the key. Answers with a line.
  *   release               the end of that transaction
@@ -70,6 +71,8 @@ void obeyStandardInput()
                 key->setPassword(password);
             }
             VirtualPcsc::plugIn(READER, key);
+        } else if (command == QStringLiteral("add other key")) {
+            VirtualPcsc::plugIn(QStringLiteral("Another reader"), std::make_shared<VirtualYubiKey>(QStringLiteral("fedcba0987654321")));
         } else if (command == QStringLiteral("unplug")) {
             VirtualPcsc::unplug(READER);
         } else if (command == QStringLiteral("tell more")) {

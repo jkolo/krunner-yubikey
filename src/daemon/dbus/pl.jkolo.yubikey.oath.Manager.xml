@@ -16,6 +16,11 @@
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
     </property>
 
+    <property name="ApiVersion" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="const"/>
+      <!-- Grows with every change of these interfaces that the settings window needs. Version 2.6.0 does not have it. -->
+    </property>
+
   </interface>
 
   <!-- Note: Standard D-Bus interfaces (ObjectManager, Properties, Introspectable, Peer)

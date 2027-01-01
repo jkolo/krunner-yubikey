@@ -37,5 +37,3 @@ target_link_libraries(yubikey_oath_shared
 )
 
 install(FILES config/oath_settings.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR} RENAME yubikey_oath.kcfg)
-
-add_subdirectory(dbus)

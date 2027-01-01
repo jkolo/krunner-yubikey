@@ -1,28 +1,17 @@
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-add_library(kcm_krunner_yubikey MODULE
-    ../shared/ui/change_password_dialog.cpp
-    ../shared/ui/change_password_dialog_helper.cpp
-    ../shared/ui/logging_categories.cpp
-    ../shared/ui/password_dialog.cpp
-    ../shared/ui/password_dialog_helper.cpp
-    device_card_layout.cpp
-    device_card_painter.cpp
-    device_delegate.cpp
-    logging_categories.cpp
-    oath_config.cpp
-    oath_device_list_model.cpp
-    relative_time_formatter.cpp
+# All files in ui/ belong to the module, too
+kcmutils_add_qml_kcm(kcm_krunner_yubikey
+    SOURCES
+        devices_model.cpp
+        oath_kcm.cpp
+    INSTALL_NAMESPACE kf6/krunner/kcms
+    DISABLE_DESKTOP_FILE_GENERATION
 )
-ki18n_wrap_ui(kcm_krunner_yubikey oath_config.ui)
 target_link_libraries(kcm_krunner_yubikey PRIVATE
-    yubikey_dbus_client
-    KF6::ConfigCore
+    yubikey_oath_shared
     KF6::CoreAddons
-    KF6::KCMUtils
-    KF6::WidgetsAddons
-    Qt6::Widgets
+    KF6::KCMUtilsQuick
+    Qt6::Qml
 )
-
-install(TARGETS kcm_krunner_yubikey DESTINATION ${KDE_INSTALL_QTPLUGINDIR})

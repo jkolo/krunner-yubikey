@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Network Test)
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Network QuickWidgets Test)
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Runner)
 include(ECMAddTests)
 
@@ -22,6 +22,8 @@ add_library(test_environment OBJECT
 target_link_libraries(test_environment PUBLIC yubikey_oath_core)
 set_source_files_properties(helpers/isolation.cpp PROPERTIES COMPILE_DEFINITIONS TEST_DATA="${CMAKE_CURRENT_BINARY_DIR}/data")
 configure_file(${CMAKE_SOURCE_DIR}/src/daemon/krunner_yubikey.notifyrc data/knotifications6/krunner_yubikey.notifyrc COPYONLY)
+configure_file(${CMAKE_BINARY_DIR}/src/daemon/pl.jkolo.yubikey.oath.runner.desktop
+    data/krunner/dbusplugins/pl.jkolo.yubikey.oath.runner.desktop COPYONLY)
 
 add_library(test_mocks STATIC
     mocks/fake_modifier_keys.h
@@ -39,8 +41,9 @@ add_library(test_fakes STATIC
     fakes/fake_notifications.h
     fakes/fake_portal.cpp
     fakes/fake_wallet.h
+    fakes/old_daemon.h
 )
-target_link_libraries(test_fakes PUBLIC Qt6::DBus Qt6::Gui PRIVATE ZXing::ZXing)
+target_link_libraries(test_fakes PUBLIC yubikey_oath_shared Qt6::DBus Qt6::Gui PRIVATE ZXing::ZXing)
 set_source_files_properties(fakes/fake_kwin.cpp PROPERTIES COMPILE_OPTIONS -fexceptions)
 
 # Base class for tests of the whole daemon
@@ -140,28 +143,14 @@ add_executable(check_kwallet helpers/isolation.cpp manual/check_kwallet.cpp)
 target_link_libraries(check_kwallet PRIVATE daemon_process Qt6::Network)
 
 # Parts of the settings module
-ecm_add_test(test_yubikey_proxy.cpp
-    ../src/shared/ui/change_password_dialog.cpp
-    ../src/shared/ui/change_password_dialog_helper.cpp
-    ../src/shared/ui/logging_categories.cpp
-    ../src/shared/ui/password_dialog.cpp
-    ../src/shared/ui/password_dialog_helper.cpp
-    TEST_NAME test_yubikey_proxy
-    LINK_LIBRARIES test_environment daemon_process yubikey_dbus_client KF6::WidgetsAddons Qt6::Concurrent Qt6::Widgets
-)
-ecm_add_test(test_device_card_layout.cpp
-    ../src/config/device_card_layout.cpp
-    TEST_NAME test_device_card_layout
-    LINK_LIBRARIES test_environment Qt6::Test
-)
-ecm_add_test(test_relative_time_formatter.cpp
-    ../src/config/relative_time_formatter.cpp
-    TEST_NAME test_relative_time_formatter
-    LINK_LIBRARIES test_environment Qt6::Test
+ecm_add_test(test_devices_model.cpp
+    ../src/config/devices_model.cpp
+    TEST_NAME test_devices_model
+    LINK_LIBRARIES test_environment daemon_test KF6::CoreAddons
 )
 
 ecm_add_test(test_translations.cpp
-    LINK_LIBRARIES test_environment KF6::KCMUtils Qt6::Test
+    LINK_LIBRARIES test_environment test_fakes KF6::KCMUtils Qt6::QuickWidgets Qt6::Test
 )
 target_compile_definitions(test_translations PRIVATE
     LOCALE_DIR="${CMAKE_BINARY_DIR}/locale"
@@ -170,10 +159,13 @@ target_compile_definitions(test_translations PRIVATE
 add_dependencies(test_translations kcm_krunner_yubikey)
 
 ecm_add_test(test_kcm.cpp
-    LINK_LIBRARIES test_environment KF6::CoreAddons KF6::KCMUtils Qt6::Test Qt6::Widgets
+    LINK_LIBRARIES test_environment daemon_process test_fakes KF6::CoreAddons KF6::KCMUtils KF6::Runner Qt6::QuickWidgets
 )
-target_compile_definitions(test_kcm PRIVATE KCM_FILE="$<TARGET_FILE:kcm_krunner_yubikey>")
+target_compile_definitions(test_kcm PRIVATE PLUGIN_DIR="${CMAKE_BINARY_DIR}/bin")
 add_dependencies(test_kcm kcm_krunner_yubikey)
+
+file(GLOB qml_files CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/config/ui/*.qml)
+add_test(NAME check_qml COMMAND Qt6::qmllint --max-warnings 0 ${qml_files})
 
 # A test that hangs must not hold up the others for 25 minutes, which is what ctest allows by default
 get_directory_property(tests TESTS)

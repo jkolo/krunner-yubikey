@@ -60,6 +60,8 @@ public:
     [[nodiscard]] bool needsTouchToDelete(const Version &firmware) const;
     /// @return Whether somebody has to touch the key before it stores an account that requires a touch for its codes
     [[nodiscard]] bool needsTouchToAdd() const;
+    /// @return Whether the OATH application can be protected with a password
+    [[nodiscard]] bool supportsPassword() const;
     /// @return Whether the key can calculate codes with SHA-512
     [[nodiscard]] bool supportsSha512(const Version &firmware) const;
     /// @return Whether the key also overwrites accounts whose names only begin like the one of a new account

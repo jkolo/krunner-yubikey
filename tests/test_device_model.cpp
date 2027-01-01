@@ -186,6 +186,14 @@ private Q_SLOTS:
         QTEST(model.overwritesLongerNames(firmware), "mixesUpNames");
     }
 
+    /// The settings window does not offer a password to a key that cannot have one
+    void testSupportsPassword()
+    {
+        QVERIFY(DeviceModel::yubiKey(Version(3, 4, 0), 0, false).supportsPassword());
+        QVERIFY(DeviceModel().supportsPassword());
+        QVERIFY(!DeviceModel::nitrokey3().supportsPassword());
+    }
+
     void testNeedsTouch_data()
     {
         QTest::addColumn<DeviceModel>("model");

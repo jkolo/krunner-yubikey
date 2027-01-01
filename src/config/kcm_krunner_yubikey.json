@@ -1,0 +1,6 @@
+{
+    "KPlugin": {
+        "Icon": "yubikey-oath",
+        "Name": "YubiKey OATH"
+    }
+}

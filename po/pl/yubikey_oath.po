@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 16:39+0100\n"
+"POT-Creation-Date: 2027-01-01 22:04+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -18,85 +18,390 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 "
 "|| n%100>=20) ? 1 : 2);\n"
 
-#: src/config/device_card_painter.cpp
-#, kde-format
-msgid "Last seen: %1"
-msgstr "Ostatnio widziane: %1"
-
-#: src/config/device_delegate.cpp
+#: src/config/devices_model.cpp
 #, kde-format
 msgid "Disconnected"
 msgstr "Rozłączone"
 
-#: src/config/device_delegate.cpp src/daemon/ui/password_dialog.cpp
+#: src/config/devices_model.cpp
 #, kde-format
-msgid "Password required"
-msgstr "Wymagane hasło"
+msgid "Last seen: %1"
+msgstr "Ostatnio widziane: %1"
 
-#: src/config/device_delegate.cpp
+#: src/config/devices_model.cpp
 #, kde-format
-msgid "Authorized"
-msgstr "Autoryzowane"
+msgid "Connecting…"
+msgstr "Łączenie…"
 
-#: src/config/device_delegate.cpp
+#: src/config/devices_model.cpp
 #, kde-format
 msgid "Connected"
 msgstr "Podłączone"
 
-#: src/config/device_delegate.cpp
+#: src/config/devices_model.cpp src/daemon/ui/password_dialog.cpp
 #, kde-format
-msgid "Authorize"
-msgstr "Autoryzuj"
+msgid "Password required"
+msgstr "Wymagane hasło"
 
-#: src/config/relative_time_formatter.cpp
+#: src/config/devices_model.cpp
 #, kde-format
-msgid "just now"
-msgstr "przed chwilą"
+msgid "Authorized"
+msgstr "Autoryzowane"
 
-#: src/config/relative_time_formatter.cpp
+#: src/config/devices_model.cpp
 #, kde-format
-msgid "1 minute ago"
-msgid_plural "%1 minutes ago"
-msgstr[0] "minutę temu"
-msgstr[1] "%1 minuty temu"
-msgstr[2] "%1 minut temu"
+msgid "Could not connect to the device"
+msgstr "Nie udało się połączyć z urządzeniem"
 
-#: src/config/relative_time_formatter.cpp
+#: src/config/devices_model.cpp
 #, kde-format
-msgid "1 hour ago"
-msgid_plural "%1 hours ago"
-msgstr[0] "godzinę temu"
-msgstr[1] "%1 godziny temu"
-msgstr[2] "%1 godzin temu"
+msgid "The name could not be changed"
+msgstr "Nie udało się zmienić nazwy"
 
-#: src/config/relative_time_formatter.cpp
+#: src/config/devices_model.cpp
 #, kde-format
-msgid "yesterday"
-msgstr "wczoraj"
+msgid "The background service reports a problem: %1"
+msgstr "Usługa działająca w tle zgłasza problem: %1"
 
-#: src/config/relative_time_formatter.cpp
+#: src/config/ui/ChangePasswordDialog.qml
 #, kde-format
-msgid "1 day ago"
-msgid_plural "%1 days ago"
-msgstr[0] "dzień temu"
-msgstr[1] "%1 dni temu"
-msgstr[2] "%1 dni temu"
+msgid "Change Password"
+msgstr "Zmień hasło"
 
-#: src/config/relative_time_formatter.cpp
+#: src/config/ui/ChangePasswordDialog.qml
 #, kde-format
-msgid "1 week ago"
-msgid_plural "%1 weeks ago"
-msgstr[0] "tydzień temu"
-msgstr[1] "%1 tygodnie temu"
-msgstr[2] "%1 tygodni temu"
+msgid "Set Password"
+msgstr "Ustaw hasło"
 
-#: src/config/relative_time_formatter.cpp
+#: src/config/ui/ChangePasswordDialog.qml
 #, kde-format
-msgid "1 month ago"
-msgid_plural "%1 months ago"
-msgstr[0] "miesiąc temu"
-msgstr[1] "%1 miesiące temu"
-msgstr[2] "%1 miesięcy temu"
+msgid "Remove Password"
+msgstr "Usuń hasło"
+
+#: src/config/ui/ChangePasswordDialog.qml
+#, kde-format
+msgid ""
+"The password protects the accounts on “%1” in every program. Without it, "
+"nobody can use them any more."
+msgstr ""
+"Hasło chroni konta na kluczu „%1” w każdym programie. Bez niego nikt ich już "
+"nie użyje."
+
+#: src/config/ui/ChangePasswordDialog.qml
+#, kde-format
+msgid "Current password:"
+msgstr "Obecne hasło:"
+
+#: src/config/ui/ChangePasswordDialog.qml
+#, kde-format
+msgid "Remove password protection"
+msgstr "Usuń ochronę hasłem"
+
+#: src/config/ui/ChangePasswordDialog.qml
+#, kde-format
+msgid "New password:"
+msgstr "Nowe hasło:"
+
+#: src/config/ui/ChangePasswordDialog.qml
+#, kde-format
+msgid "Confirm password:"
+msgstr "Potwierdź hasło:"
+
+#: src/config/ui/ChangePasswordDialog.qml
+#, kde-format
+msgid "Passwords do not match"
+msgstr "Hasła nie są zgodne"
+
+#: src/config/ui/ForgetDialog.qml
+#, kde-format
+msgid "Forget Key?"
+msgstr "Zapomnieć klucz?"
+
+#: src/config/ui/ForgetDialog.qml
+#, kde-format
+msgid "Forget"
+msgstr "Zapomnij"
+
+#: src/config/ui/ForgetDialog.qml
+#, kde-format
+msgid ""
+"This computer forgets the name and the password of “%1” and what accounts it "
+"has. The key itself stays as it is."
+msgstr ""
+"Ten komputer zapomni nazwę i hasło klucza „%1” oraz to, jakie ma konta. Sam "
+"klucz się nie zmieni."
+
+#: src/config/ui/KeyDelegate.qml
+#, kde-format
+msgid "Enter Password…"
+msgstr "Podaj hasło…"
+
+#: src/config/ui/KeyDelegate.qml
+#, kde-format
+msgid "Rename…"
+msgstr "Zmień nazwę…"
+
+#: src/config/ui/KeyDelegate.qml
+#, kde-format
+msgid "Change Password…"
+msgstr "Zmień hasło…"
+
+#: src/config/ui/KeyDelegate.qml
+#, kde-format
+msgid "Set Password…"
+msgstr "Ustaw hasło…"
+
+#: src/config/ui/KeyDelegate.qml
+#, kde-format
+msgid "Forget…"
+msgstr "Zapomnij…"
+
+#: src/config/ui/KeyDelegate.qml
+#, kde-format
+msgid "Waiting for the key"
+msgstr "Oczekiwanie na klucz"
+
+#: src/config/ui/KeyDelegate.qml
+#, kde-format
+msgid "Close"
+msgstr "Zamknij"
+
+#: src/config/ui/KeyList.qml
+#, kde-format
+msgid "Security Keys"
+msgstr "Klucze"
+
+#: src/config/ui/KeyList.qml
+#, kde-format
+msgid "No keys yet"
+msgstr "Nie ma jeszcze kluczy"
+
+#: src/config/ui/KeyList.qml
+#, kde-format
+msgid "Plug in a YubiKey or a Nitrokey."
+msgstr "Podłącz YubiKey lub Nitrokey."
+
+#: src/config/ui/main.qml
+#, kde-format
+msgid "Options"
+msgstr "Opcje"
+
+#: src/config/ui/NameDialog.qml
+#, kde-format
+msgid "Rename Key"
+msgstr "Zmiana nazwy klucza"
+
+#: src/config/ui/NameDialog.qml
+#, kde-format
+msgid "Rename"
+msgstr "Zmień nazwę"
+
+#: src/config/ui/NameDialog.qml
+#, kde-format
+msgid "Name:"
+msgstr "Nazwa:"
+
+#: src/config/ui/OptionSeconds.qml
+#, kde-format
+msgctxt "unit: seconds"
+msgid "s"
+msgstr "s"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Notifications:"
+msgstr "Powiadomienia:"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Show system notifications"
+msgstr "Pokazuj powiadomienia systemowe"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Display notifications for touch requests and copied codes"
+msgstr ""
+"Wyświetla powiadomienia o potrzebie dotknięcia klucza i o skopiowanych kodach"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Extra notification time:"
+msgstr "Dodatkowy czas powiadomienia:"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid ""
+"Additional time to keep code notification visible after TOTP code expires"
+msgstr ""
+"Jak długo powiadomienie z kodem ma być widoczne po wygaśnięciu kodu TOTP"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Show username:"
+msgstr "Pokazuj nazwę użytkownika:"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Display username in credential names"
+msgstr "Wyświetlaj nazwę użytkownika w nazwach danych"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Show username in parentheses after issuer name"
+msgstr "Pokazuje nazwę użytkownika w nawiasie po nazwie wystawcy"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Show code:"
+msgstr "Pokazuj kod:"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Display code if no touch required"
+msgstr "Wyświetlaj kod, jeśli nie wymaga dotknięcia"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid ""
+"Show TOTP code in search results for credentials that don't require touch"
+msgstr ""
+"Pokazuje kod TOTP w wynikach wyszukiwania, jeśli jego wygenerowanie nie "
+"wymaga dotknięcia"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Show device name:"
+msgstr "Pokazuj nazwę urządzenia:"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Display device name"
+msgstr "Wyświetlaj nazwę urządzenia"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Show the name of the device in credential display"
+msgstr "Pokazuje przy danych nazwę urządzenia"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Only when multiple devices connected"
+msgstr "Tylko gdy podłączono kilka urządzeń"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Only show device name when more than one device is connected"
+msgstr "Pokazuje nazwę urządzenia tylko wtedy, gdy podłączono więcej niż jedno"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Primary action:"
+msgstr "Główna akcja:"
+
+#: src/config/ui/Options.qml src/daemon/runner/runner_service.cpp
+#, kde-format
+msgid "Copy to clipboard"
+msgstr "Kopiuj do schowka"
+
+#: src/config/ui/Options.qml src/daemon/runner/runner_service.cpp
+#, kde-format
+msgid "Type code"
+msgstr "Wpisz kod"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Default action when pressing Enter on a match"
+msgstr "Domyślna akcja po naciśnięciu Enter na wyniku"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "As long as the key waits"
+msgstr "Tak długo jak klucz"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Touch timeout:"
+msgstr "Limit czasu na dotknięcie:"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid ""
+"Maximum time to wait until you touch the key. With 0, the key decides, "
+"usually after 15 seconds."
+msgstr ""
+"Ile najdłużej czekać na dotknięcie klucza. Przy 0 decyduje klucz, zwykle po "
+"15 sekundach."
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Credentials cache:"
+msgstr "Pamięć podręczna danych:"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Keep data about available codes for searching"
+msgstr "Pamiętaj konta odłączonych kluczy"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid ""
+"Remember the accounts of a key, so that they can be found while it is not "
+"plugged in"
+msgstr ""
+"Zapamiętuje konta klucza, dzięki czemu wyszukiwanie działa także wtedy, gdy "
+"nie jest podłączony"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Reconnect timeout:"
+msgstr "Limit czasu na podłączenie:"
+
+#: src/config/ui/Options.qml
+#, kde-format
+msgid "Maximum time to wait until you plug in the key of the chosen account"
+msgstr "Ile najdłużej czekać na podłączenie klucza z wybranym kontem"
+
+#: src/config/ui/PasswordDialog.qml
+#, kde-format
+msgid "Enter Password"
+msgstr "Podaj hasło"
+
+#: src/config/ui/PasswordDialog.qml
+#, kde-format
+msgid "OK"
+msgstr "OK"
+
+#: src/config/ui/PasswordDialog.qml
+#, kde-format
+msgid ""
+"The accounts on “%1” are protected with a password. It will be saved in "
+"KWallet."
+msgstr ""
+"Konta na kluczu „%1” są chronione hasłem. Zostanie ono zapisane w KWallet."
+
+#: src/config/ui/PasswordDialog.qml
+#, kde-format
+msgid "Password:"
+msgstr "Hasło:"
+
+#: src/config/ui/ServiceMessage.qml
+#, kde-format
+msgid "The background service does not answer, so your keys are missing here."
+msgstr "Usługa w tle nie odpowiada, dlatego nie ma tu Twoich kluczy."
+
+#: src/config/ui/ServiceMessage.qml
+#, kde-format
+msgid ""
+"The background service is still the one from before the update. Log in again "
+"to change your keys here."
+msgstr ""
+"W tle działa jeszcze usługa sprzed aktualizacji. Zaloguj się ponownie, aby "
+"zmieniać tu swoje klucze."
+
+#: src/config/ui/ServiceMessage.qml
+#, kde-format
+msgid "Try Again"
+msgstr "Spróbuj ponownie"
 
 #: src/daemon/actions/code_request.cpp
 #, kde-format
@@ -227,27 +532,12 @@ msgstr "Urządzenie: %1 - Kliknij, aby wprowadzić hasło"
 msgid "YubiKey OATH TOTP/HOTP"
 msgstr "YubiKey OATH TOTP/HOTP"
 
-#. i18n: file: src/config/oath_config.ui:214
-#. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
-#: src/daemon/runner/runner_service.cpp rc.cpp
-#, kde-format
-msgid "Copy to clipboard"
-msgstr "Kopiuj do schowka"
-
-#. i18n: file: src/config/oath_config.ui:219
-#. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
-#: src/daemon/runner/runner_service.cpp rc.cpp
-#, kde-format
-msgid "Type code"
-msgstr "Wpisz kod"
-
 #: src/daemon/runner/runner_service.cpp
 #, kde-format
 msgid "Delete credential"
 msgstr "Usuń dane"
 
 #: src/daemon/runner/runner_service.cpp
-#: src/shared/ui/password_dialog_helper.cpp
 #, kde-format
 msgid "YubiKey OATH"
 msgstr "YubiKey OATH"
@@ -322,13 +612,7 @@ msgstr "Algorytm:"
 msgid "Digits:"
 msgstr "Cyfry:"
 
-#. i18n: file: src/config/oath_config.ui:187
-#. i18n: ectx: property (suffix), widget (QSpinBox, kcfg_notificationExtraTime)
-#. i18n: file: src/config/oath_config.ui:237
-#. i18n: ectx: property (suffix), widget (QSpinBox, kcfg_touchTimeout)
-#. i18n: file: src/config/oath_config.ui:286
-#. i18n: ectx: property (suffix), widget (QSpinBox, kcfg_deviceReconnectTimeout)
-#: src/daemon/ui/add_credential_dialog.cpp rc.cpp
+#: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
 msgid " seconds"
 msgstr " sekund"
@@ -428,8 +712,7 @@ msgstr "Nie znaleziono kodu QR w zrzucie ekranu. Spróbuj ponownie."
 msgid "QR code scanned successfully. Please review the information below."
 msgstr "Kod QR zeskanowany pomyślnie. Sprawdź poniższe informacje."
 
-#: src/daemon/ui/error_text.cpp src/shared/ui/change_password_dialog_helper.cpp
-#: src/shared/ui/password_dialog_helper.cpp
+#: src/daemon/ui/error_text.cpp
 #, kde-format
 msgid "Device not found"
 msgstr "Nie znaleziono urządzenia"
@@ -605,15 +888,6 @@ msgstr "Parametr licznika jest wymagany dla HOTP"
 msgid "Invalid counter value"
 msgstr "Nieprawidłowa wartość licznika"
 
-#: src/shared/dbus/oath_device_proxy.cpp
-#, kde-format
-msgid ""
-"Password change failed. The current password may be incorrect, or the "
-"YubiKey may not be accessible."
-msgstr ""
-"Zmiana hasła nie powiodła się. Obecne hasło może być niepoprawne lub YubiKey "
-"może być niedostępny."
-
 #: src/shared/types/oath_credential_data.h
 #, kde-format
 msgid "Credential name is required"
@@ -633,381 +907,3 @@ msgstr "Liczba cyfr musi wynosić 6, 7 lub 8"
 #, kde-format
 msgid "Period must be positive"
 msgstr "Okres musi być dodatni"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Change YubiKey Password"
-msgstr "Zmień hasło YubiKey"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Change password for YubiKey device:"
-msgstr "Zmiana hasła dla urządzenia YubiKey:"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Current YubiKey password"
-msgstr "Obecne hasło YubiKey"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Current password:"
-msgstr "Obecne hasło:"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "No password currently set"
-msgstr "Brak ustawionego hasła"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "New password"
-msgstr "Nowe hasło"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "New password:"
-msgstr "Nowe hasło:"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Confirm new password"
-msgstr "Potwierdź nowe hasło"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Confirm password:"
-msgstr "Potwierdź hasło:"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Remove password protection"
-msgstr "Usuń ochronę hasłem"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid ""
-"Check this to remove password protection from the YubiKey.\n"
-"When checked, the new password fields will be disabled."
-msgstr ""
-"Zaznacz, aby usunąć ochronę hasłem z YubiKey.\n"
-"Po zaznaczeniu pola nowego hasła zostaną wyłączone."
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Change Password"
-msgstr "Zmień hasło"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "(password will be removed)"
-msgstr "(hasło zostanie usunięte)"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Remove Password"
-msgstr "Usuń hasło"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Current password is required"
-msgstr "Obecne hasło jest wymagane"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "New password cannot be empty"
-msgstr "Nowe hasło nie może być puste"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "Passwords do not match"
-msgstr "Hasła nie są zgodne"
-
-#: src/shared/ui/change_password_dialog.cpp
-#, kde-format
-msgid "New password must be different from current password"
-msgstr "Nowe hasło musi różnić się od obecnego hasła"
-
-#: src/shared/ui/change_password_dialog_helper.cpp
-#, kde-format
-msgid ""
-"Failed to change password.\n"
-"The current password may be incorrect, or the YubiKey may not be accessible."
-msgstr ""
-"Nie udało się zmienić hasła.\n"
-"Obecne hasło może być niepoprawne lub YubiKey może być niedostępny."
-
-#: src/shared/ui/password_dialog.cpp
-#, kde-format
-msgid "Authorize YubiKey"
-msgstr "Autoryzuj YubiKey"
-
-#: src/shared/ui/password_dialog.cpp
-#, kde-format
-msgid "Enter YubiKey OATH password for device:"
-msgstr "Wprowadź hasło dla YubiKey OATH dla urządzenia:"
-
-#: src/shared/ui/password_dialog.cpp
-#, kde-format
-msgid "Edit device name"
-msgstr "Edytuj nazwę urządzenia"
-
-#: src/shared/ui/password_dialog.cpp
-#, kde-format
-msgid "Enter device name"
-msgstr "Wprowadź nazwę urządzenia"
-
-#: src/shared/ui/password_dialog.cpp
-#, kde-format
-msgid "Password:"
-msgstr "Hasło:"
-
-#: src/shared/ui/password_dialog.cpp
-#, kde-format
-msgid "YubiKey OATH password"
-msgstr "Hasło YubiKey OATH"
-
-#: src/shared/ui/password_dialog.cpp
-#, kde-format
-msgid "OK"
-msgstr "OK"
-
-#: src/shared/ui/password_dialog.cpp
-#, kde-format
-msgid "Verifying password..."
-msgstr "Weryfikacja hasła..."
-
-#: src/shared/ui/password_dialog_helper.cpp
-#, kde-format
-msgid "Device session not found"
-msgstr "Nie znaleziono sesji urządzenia"
-
-#: src/shared/ui/password_dialog_helper.cpp
-#, kde-format
-msgid "Invalid password. Please try again."
-msgstr "Nieprawidłowe hasło. Spróbuj ponownie."
-
-#. i18n: file: src/config/oath_config.ui:14
-#. i18n: ectx: property (windowTitle), widget (QWidget, OathConfigForm)
-#: rc.cpp
-#, kde-format
-msgid "YubiKey OATH Configuration"
-msgstr "Konfiguracja YubiKey OATH"
-
-#. i18n: file: src/config/oath_config.ui:20
-#. i18n: ectx: property (title), widget (QGroupBox, devicesGroupBox)
-#: rc.cpp
-#, kde-format
-msgid "YubiKey Devices"
-msgstr "Urządzenia YubiKey"
-
-#. i18n: file: src/config/oath_config.ui:57
-#. i18n: ectx: property (title), widget (QGroupBox, displayGroupBox)
-#: rc.cpp
-#, kde-format
-msgid "Display Options"
-msgstr "Opcje wyświetlania"
-
-#. i18n: file: src/config/oath_config.ui:63
-#. i18n: ectx: property (text), widget (QLabel, notificationsLabel)
-#: rc.cpp
-#, kde-format
-msgid "Notifications:"
-msgstr "Powiadomienia:"
-
-#. i18n: file: src/config/oath_config.ui:70
-#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showNotifications)
-#: rc.cpp
-#, kde-format
-msgid "Show system notifications"
-msgstr "Pokazuj powiadomienia systemowe"
-
-#. i18n: file: src/config/oath_config.ui:73
-#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showNotifications)
-#: rc.cpp
-#, kde-format
-msgid "Display notifications for YubiKey touch requirements and copied codes"
-msgstr ""
-"Wyświetla powiadomienia o potrzebie dotknięcia YubiKey i o skopiowanych "
-"kodach"
-
-#. i18n: file: src/config/oath_config.ui:83
-#. i18n: ectx: property (text), widget (QLabel, usernameLabel)
-#: rc.cpp
-#, kde-format
-msgid "Show username:"
-msgstr "Pokazuj nazwę użytkownika:"
-
-#. i18n: file: src/config/oath_config.ui:90
-#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showUsername)
-#: rc.cpp
-#, kde-format
-msgid "Display username in credential names"
-msgstr "Wyświetlaj nazwę użytkownika w nazwach danych"
-
-#. i18n: file: src/config/oath_config.ui:93
-#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showUsername)
-#: rc.cpp
-#, kde-format
-msgid "Show username in parentheses after issuer name"
-msgstr "Pokazuje nazwę użytkownika w nawiasie po nazwie wystawcy"
-
-#. i18n: file: src/config/oath_config.ui:103
-#. i18n: ectx: property (text), widget (QLabel, codeLabel)
-#: rc.cpp
-#, kde-format
-msgid "Show code:"
-msgstr "Pokazuj kod:"
-
-#. i18n: file: src/config/oath_config.ui:110
-#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showCode)
-#: rc.cpp
-#, kde-format
-msgid "Display code if no touch required"
-msgstr "Wyświetlaj kod, jeśli nie wymaga dotknięcia"
-
-#. i18n: file: src/config/oath_config.ui:113
-#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showCode)
-#: rc.cpp
-#, kde-format
-msgid ""
-"Show TOTP/HOTP code in search results for credentials that don't require "
-"touch"
-msgstr ""
-"Pokazuje kod TOTP/HOTP w wynikach wyszukiwania, jeśli jego wygenerowanie nie "
-"wymaga dotknięcia"
-
-#. i18n: file: src/config/oath_config.ui:123
-#. i18n: ectx: property (text), widget (QLabel, deviceNameLabel)
-#: rc.cpp
-#, kde-format
-msgid "Show device name:"
-msgstr "Pokazuj nazwę urządzenia:"
-
-#. i18n: file: src/config/oath_config.ui:130
-#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showDeviceName)
-#: rc.cpp
-#, kde-format
-msgid "Display YubiKey device name"
-msgstr "Wyświetlaj nazwę urządzenia YubiKey"
-
-#. i18n: file: src/config/oath_config.ui:133
-#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showDeviceName)
-#: rc.cpp
-#, kde-format
-msgid "Show the name of the YubiKey device in credential display"
-msgstr "Pokazuje przy danych nazwę urządzenia YubiKey"
-
-#. i18n: file: src/config/oath_config.ui:158
-#. i18n: ectx: property (text), widget (QCheckBox, kcfg_showDeviceNameOnlyWhenMultiple)
-#: rc.cpp
-#, kde-format
-msgid "Only when multiple devices connected"
-msgstr "Tylko gdy podłączono kilka urządzeń"
-
-#. i18n: file: src/config/oath_config.ui:161
-#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_showDeviceNameOnlyWhenMultiple)
-#: rc.cpp
-#, kde-format
-msgid "Only show device name when more than one YubiKey is connected"
-msgstr ""
-"Pokazuje nazwę urządzenia tylko wtedy, gdy podłączono więcej niż jeden "
-"YubiKey"
-
-#. i18n: file: src/config/oath_config.ui:177
-#. i18n: ectx: property (text), widget (QLabel, notificationExtraTimeLabel)
-#: rc.cpp
-#, kde-format
-msgid "Extra notification time:"
-msgstr "Dodatkowy czas powiadomienia:"
-
-#. i18n: file: src/config/oath_config.ui:184
-#. i18n: ectx: property (toolTip), widget (QSpinBox, kcfg_notificationExtraTime)
-#: rc.cpp
-#, kde-format
-msgid ""
-"Additional time to keep code notification visible after TOTP code expires"
-msgstr ""
-"Jak długo powiadomienie z kodem ma być widoczne po wygaśnięciu kodu TOTP"
-
-#. i18n: file: src/config/oath_config.ui:203
-#. i18n: ectx: property (text), widget (QLabel, primaryActionLabel)
-#: rc.cpp
-#, kde-format
-msgid "Primary action:"
-msgstr "Główna akcja:"
-
-#. i18n: file: src/config/oath_config.ui:210
-#. i18n: ectx: property (toolTip), widget (QComboBox, kcfg_primaryAction)
-#: rc.cpp
-#, kde-format
-msgid "Default action when pressing Enter on a match"
-msgstr "Domyślna akcja po naciśnięciu Enter na wyniku"
-
-#. i18n: file: src/config/oath_config.ui:227
-#. i18n: ectx: property (text), widget (QLabel, timeoutLabel)
-#: rc.cpp
-#, kde-format
-msgid "Touch timeout:"
-msgstr "Limit czasu na dotknięcie:"
-
-#. i18n: file: src/config/oath_config.ui:234
-#. i18n: ectx: property (toolTip), widget (QSpinBox, kcfg_touchTimeout)
-#: rc.cpp
-#, kde-format
-msgid ""
-"Maximum time to wait until you touch the key. With 0, the key decides, "
-"usually after 15 seconds."
-msgstr ""
-"Ile najdłużej czekać na dotknięcie klucza. Przy 0 decyduje klucz, zwykle po "
-"15 sekundach."
-
-#. i18n: file: src/config/oath_config.ui:240
-#. i18n: ectx: property (specialValueText), widget (QSpinBox, kcfg_touchTimeout)
-#: rc.cpp
-#, kde-format
-msgid "As long as the key waits"
-msgstr "Tak długo jak klucz"
-
-#. i18n: file: src/config/oath_config.ui:256
-#. i18n: ectx: property (text), widget (QLabel, credentialsCacheLabel)
-#: rc.cpp
-#, kde-format
-msgid "Credentials cache:"
-msgstr "Pamięć podręczna danych:"
-
-#. i18n: file: src/config/oath_config.ui:263
-#. i18n: ectx: property (text), widget (QCheckBox, kcfg_enableCredentialsCache)
-#: rc.cpp
-#, kde-format
-msgid "Keep data about available codes for searching"
-msgstr "Zapamiętuj informacje o dostępnych kodach na potrzeby wyszukiwania"
-
-#. i18n: file: src/config/oath_config.ui:266
-#. i18n: ectx: property (toolTip), widget (QCheckBox, kcfg_enableCredentialsCache)
-#: rc.cpp
-#, kde-format
-msgid ""
-"Cache credential list when YubiKey is connected, enabling search even when "
-"device is offline"
-msgstr ""
-"Zapamiętuje listę danych, gdy YubiKey jest podłączony, dzięki czemu "
-"wyszukiwanie działa także bez urządzenia"
-
-#. i18n: file: src/config/oath_config.ui:276
-#. i18n: ectx: property (text), widget (QLabel, reconnectTimeoutLabel)
-#: rc.cpp
-#, kde-format
-msgid "Reconnect timeout:"
-msgstr "Limit czasu na podłączenie:"
-
-#. i18n: file: src/config/oath_config.ui:283
-#. i18n: ectx: property (toolTip), widget (QSpinBox, kcfg_deviceReconnectTimeout)
-#: rc.cpp
-#, kde-format
-msgid ""
-"Maximum time to wait for YubiKey reconnection when generating code for "
-"cached credential"
-msgstr ""
-"Najdłuższy czas oczekiwania na podłączenie YubiKey podczas generowania kodu "
-"dla zapamiętanych danych"

@@ -16,7 +16,7 @@ X-KDE-PluginInfo-Website=https://github.com/jkolo/yubikey-oath-krunner
 X-KDE-PluginInfo-Version=@PROJECT_VERSION@
 X-KDE-PluginInfo-License=GPL-3.0-or-later
 X-KDE-PluginInfo-EnabledByDefault=true
-X-KDE-ConfigModule=kcm_krunner_yubikey
+X-KDE-ConfigModule=kf6/krunner/kcms/kcm_krunner_yubikey
 
 # With DBus2, KRunner calls the daemon when it starts itself. So the keys are read long before the first search.
 X-Plasma-API=DBus2

@@ -156,6 +156,16 @@ quint32 OathDeviceObject::deviceModelCode() const
     return m_model.code();
 }
 
+QString OathDeviceObject::iconName() const
+{
+    return m_model.iconName();
+}
+
+bool OathDeviceObject::supportsPassword() const
+{
+    return m_model.supportsPassword();
+}
+
 QString OathDeviceObject::formFactorString() const
 {
     return m_formFactor;
@@ -371,6 +381,8 @@ QVariantMap OathDeviceObject::details() const
         {QStringLiteral("SerialNumber"), m_serialNumber},
         {QStringLiteral("DeviceModel"), deviceModelString()},
         {QStringLiteral("DeviceModelCode"), deviceModelCode()},
+        {QStringLiteral("IconName"), iconName()},
+        {QStringLiteral("SupportsPassword"), supportsPassword()},
         {QStringLiteral("FormFactor"), formFactorString()},
         {QStringLiteral("Capabilities"), capabilitiesList()},
     };

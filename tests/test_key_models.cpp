@@ -115,6 +115,7 @@ private Q_SLOTS:
         QTEST(propertyOf(path, "DeviceModel").toString(), "model");
         QTEST(propertyOf(path, "DeviceModelCode").toUInt(), "code");
         QCOMPARE(propertyOf(path, "SerialNumber").toUInt(), serialNumber);
+        QCOMPARE(propertyOf(path, "SupportsPassword"), propertyOf(path, "DeviceModel") != "Nitrokey 3");
         QTRY_COMPARE(state(path), DeviceState::Ready);
     }
 
@@ -403,7 +404,8 @@ private Q_SLOTS:
 
         const QVariantMap expected{{"Name", "YubiKey 5C NFC - 12345678"}, {"DeviceModel", "YubiKey 5C NFC"},
                                    {"DeviceModelCode", 0x01000AFFU}, {"SerialNumber", SERIAL_NUMBER},
-                                   {"FirmwareVersion", "5.4.3"}, {"FormFactor", "USB-C Keychain"}};
+                                   {"FirmwareVersion", "5.4.3"}, {"FormFactor", "USB-C Keychain"},
+                                   {"IconName", "yubikey-5c-nfc"}};
         const auto news = [&changes] {
             QVariantMap all;
             for (const QList<QVariant> &change : std::as_const(changes)) {

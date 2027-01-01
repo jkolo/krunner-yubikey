@@ -4,16 +4,22 @@
  */
 
 #include <KCModule>
+#include <KCModuleLoader>
 #include <KLocalizedString>
-#include <KPluginFactory>
+#include <KPluginMetaData>
 
-#include <QCheckBox>
 #include <QFile>
+#include <QQuickItem>
+#include <QQuickWidget>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include <algorithm>
 #include <clocale>
+
+#include "fakes/old_daemon.h"
+#include "helpers/private_session.h"
 
 /**
  * @brief Tests the texts of our settings module, which System Settings and KRunner load into their own processes
@@ -33,6 +39,8 @@ public:
         QFile::link(QStringLiteral("/usr/lib/locale/C.utf8"), locales.filePath(QStringLiteral("en_US.UTF-8")));
         qputenv("LOCPATH", QFile::encodeName(locales.path()));
         qputenv("LC_ALL", "en_US.UTF-8");
+        qputenv("QT_QUICK_BACKEND", "software");
+        qputenv("QT_QUICK_CONTROLS_STYLE", "org.kde.desktop");
     }
 
 private Q_SLOTS:
@@ -41,6 +49,7 @@ private Q_SLOTS:
         KLocalizedString::setApplicationDomain("host");
         KLocalizedString::addDomainLocaleDir("yubikey_oath", QStringLiteral(LOCALE_DIR));
         KLocalizedString::setLanguages({QStringLiteral("pl")});
+        QVERIFY(m_session.start());
     }
 
     /// Or else the program that loads them finds its own texts no longer
@@ -48,15 +57,29 @@ private Q_SLOTS:
 
     void testSettings()
     {
+        QVERIFY(m_session.offer<OldDaemon>());
+        const auto end = qScopeGuard(&OldDaemon::stop);
         QWidget window;
 
-        const auto module = KPluginFactory::instantiatePlugin<KCModule>(KPluginMetaData(QStringLiteral(SETTINGS)), &window);
+        KCModule *const module = KCModuleLoader::loadModule(KPluginMetaData(QStringLiteral(SETTINGS)), &window);
 
-        QVERIFY2(module, qPrintable(module.errorString));
         QCOMPARE(setlocale(LC_MESSAGES, nullptr), "en_US.UTF-8");
-        const QList<QCheckBox *> options = module.plugin->widget()->findChildren<QCheckBox *>();
-        QVERIFY(std::ranges::contains(options, QStringLiteral("Pokazuj powiadomienia systemowe"), &QCheckBox::text));
+        const auto *const view = module->widget()->findChild<QQuickWidget *>();
+        QVERIFY(view);
+        QTRY_VERIFY(contains(view->rootObject(), "Pokazuj powiadomienia systemowe"));
+        QVERIFY(contains(view->rootObject(), "Klucze"));
+        QTRY_VERIFY(contains(view->rootObject(), "Podłączone"));  // from the C++ part of the module
     }
+
+private:
+    [[nodiscard]] static bool contains(const QQuickItem *parent, const QString &text)
+    {
+        return std::ranges::any_of(parent->childItems(), [&text](const QQuickItem *child) {
+            return child->property("text") == text || contains(child, text);
+        });
+    }
+
+    PrivateSession m_session;
 };
 
 QTEST_MAIN(TestTranslations)

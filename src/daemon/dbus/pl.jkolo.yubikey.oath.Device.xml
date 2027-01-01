@@ -75,6 +75,16 @@
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
     </property>
 
+    <property name="IconName" type="s" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
+      <!-- An icon of the theme, for example "yubikey-5c-nfc" -->
+    </property>
+
+    <property name="SupportsPassword" type="b" access="read">
+      <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
+      <!-- Whether devices of this model can have a password at all -->
+    </property>
+
     <property name="FormFactor" type="s" access="read">
       <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
     </property>

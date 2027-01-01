@@ -6,7 +6,7 @@ FROM docker.io/library/archlinux:latest AS builder
 RUN pacman -Syu --noconfirm --needed \
         base-devel ccache clang cmake extra-cmake-modules gcovr git \
         kcmutils kconfig kcoreaddons kguiaddons ki18n knotifications krunner kwallet kwidgetsaddons kwindowsystem \
-        pcsclite qt6-base zxing-cpp \
+        kirigami pcsclite qqc2-desktop-style qt6-base qt6-declarative zxing-cpp \
     && rm -rf /var/cache/pacman/pkg/*
 ENV PATH="/usr/lib/ccache/bin:$PATH" CCACHE_MAXSIZE=2G
 WORKDIR /workspace

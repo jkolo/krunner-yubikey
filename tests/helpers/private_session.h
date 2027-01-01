@@ -14,8 +14,6 @@
 #include <QTemporaryDir>
 #include <QThread>
 
-#include <memory>
-#include <vector>
 
 #include "child_process.h"
 
@@ -74,17 +72,16 @@ public:
     [[nodiscard]] Service *offer()
     {
         auto *const service = new Service;
-        m_services.emplace_back(service);
         service->moveToThread(&m_serviceThread);
+        QObject::connect(&m_serviceThread, &QThread::finished, service, &QObject::deleteLater);  // QtDBus wants it to end in its thread
         m_serviceThread.start();
         QDBusConnection bus = QDBusConnection::connectToBus(m_busAddress, Service::SERVICE);
-        return bus.registerObject(Service::PATH, service, QDBusConnection::ExportAllSlots) && bus.registerService(Service::SERVICE)
+        return bus.registerObject(Service::PATH, service, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAdaptors) && bus.registerService(Service::SERVICE)
             ? service
             : nullptr;
     }
 
 private:
-    std::vector<std::unique_ptr<QObject>> m_services;
     QThread m_serviceThread;
     QTemporaryDir m_directory;
     QProcess m_bus;

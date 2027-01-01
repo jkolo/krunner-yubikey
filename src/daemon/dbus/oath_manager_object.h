@@ -5,17 +5,13 @@
 
 #pragma once
 
+#include "shared/types/managed_objects.h"
+
 #include <QDBusConnection>
-#include <QDBusObjectPath>
 #include <QMap>
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QVariantMap>
-
-// Outside of the namespace for the D-Bus type system
-using InterfacePropertiesMap = QMap<QString, QVariantMap>;                 // a{sa{sv}}
-using ManagedObjectMap = QMap<QDBusObjectPath, InterfacePropertiesMap>;  // a{oa{sa{sv}}}
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -37,6 +33,7 @@ class OathManagerObject : public QObject
     // For the slots and signals of this class. ManagerAdaptor has the other interface.
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.DBus.ObjectManager")
     Q_PROPERTY(QString Version READ version CONSTANT)
+    Q_PROPERTY(quint32 ApiVersion READ apiVersion CONSTANT)
 
 public:
     /// @param service has to outlive this object
@@ -47,6 +44,8 @@ public:
     bool registerObject();
 
     QString version() const;
+    /// See the XML file
+    quint32 apiVersion() const { return 1; }
 
     /// @return What D-Bus clients know a device by: its serial number, or "dev_" and its ID if it does not tell any
     static QString publicId(const QString &deviceId, quint32 serialNumber);

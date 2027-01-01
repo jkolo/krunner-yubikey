@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusContext>
 #include <QDBusMessage>
@@ -58,6 +59,16 @@ public:
     {
         const std::scoped_lock lock(m_mutex);
         return m_texts;
+    }
+
+    /// Waits until this program knows the numbers of its notifications. A notification is open a little earlier, but without
+    /// its number, KNotification cannot close it. Another program knows them, too, when it has answered a later call.
+    static void tellNumbers()
+    {
+        QDBusConnection::sessionBus().call(QDBusMessage::createMethodCall(SERVICE, PATH, SERVICE, QStringLiteral("GetCapabilities")));
+        for (int round = 0; round < 5; ++round) {  // The answers are here, but Qt needs up to two rounds to pass them on
+            QCoreApplication::processEvents();
+        }
     }
 
     /// The user clicks a button of the last notification

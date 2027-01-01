@@ -169,6 +169,8 @@ private Q_SLOTS:
             DaemonProcess::copyCode();
             QVERIFY(m_daemon->waitsForKey());
         }
+        FakeNotifications::tellNumbers();
+        QCOMPARE(DaemonProcess::state(), DeviceState::Ready);
 
         m_daemon->requestStop();
 

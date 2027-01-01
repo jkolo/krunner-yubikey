@@ -56,8 +56,9 @@ private Q_SLOTS:
 
     void cleanup()
     {
-        m_notifier.reset();
         m_desktop->msToAnswer = 0;
+        FakeNotifications::tellNumbers();
+        m_notifier.reset();
         QTRY_COMPARE(m_desktop->open().size(), 0);
         QTest::qWait(150);  // until the last updates are through
         m_desktop->clear();

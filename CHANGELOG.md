@@ -57,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   expire, so the notification no longer counts down for them.
 - **Wrong codes for accounts with a period other than 30 seconds** on a YubiKey, after an account had been
   deleted, or added in the dialog.
+- **Wrong codes for an account from a QR code** with a period above 300 seconds or a counter above 999999. The dialog
+  changed both to its own limit without a word.
+- **Wrong codes for an account whose name begins with a number and a slash**, such as "24/7 Support", which was taken for
+  a period of 24 seconds. An account that is on a key already has to be added again.
+- **Wrong codes after `AddCredential` with an unknown algorithm**, which the daemon took for SHA1. It is an error now.
 - **Expired code shown as a fresh one** if the key had waited long for a touch. The validity now starts when the
   key is asked, and the notification tells when the code has expired. It used to count the extra time for which
   it stays on the screen, too.

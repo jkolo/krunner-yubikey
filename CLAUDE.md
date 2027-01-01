@@ -38,7 +38,7 @@ Shows whether the dependencies are complete. For everything else the tests are j
 - **Public mirror:** GitHub `github.com/jkolo/yubikey-oath-krunner` (auto-mirrored from GitLab; releases feed the AUR package `krunner-yubikey-oath`)
 - **Tags:** `v{MAJOR}.{MINOR}.{PATCH}`
 
-**Release steps:** bump version in `CMakeLists.txt`, `README.md` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
+**Release steps:** bump version in `CMakeLists.txt` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
 
 ## Architecture
 
@@ -76,7 +76,7 @@ Accounts have no objects: KRunner gets them as results, and `AddCredential` retu
 
 | Feature | YubiKey | Nitrokey 3 |
 |---------|---------|------------|
-| Credentials with codes | CALCULATE ALL (0xA4) | LIST (0xA1) and CALCULATE (0xA2) for each |
+| List of the credentials | CALCULATE ALL (0xA4), which also tells who requires a touch | LIST (0xA1) |
 | LIST entries | type/algorithm, name | the same; from secrets app 4.11.0 (firmware 1.5) on also a properties byte at the end, if asked for with `01` |
 | Rest of a long answer | SEND REMAINING (0xA5) | GET RESPONSE (0xC0) |
 | OATH password | yes | none in released firmware (SET CODE and VALIDATE → 0x6D00) |
@@ -93,7 +93,8 @@ Accounts have no objects: KRunner gets them as results, and `AddCredential` retu
 - **The card in a reader can be another one** than before without the daemon noticing. `OathDevice::withCard()` compares the ID from SELECT before it sends the password, and emits `cardReplaced()` if it is wrong or if the card has no OATH application.
 - **An old Nitrokey on an NFC reader** answers SELECT like a YubiKey 4: version 4.x, no serial number. Only a second SELECT tells them apart (`isNitrokey()` in `oath_device.cpp`), and if that one gets lost, `OathDevice::open()` fails instead of guessing.
 - **PUT on a YubiKey with firmware 4.0.1 to 4.3.4** also replaces an account whose name only begins like the new one (`DeviceModel::overwritesLongerNames()`), so `OathDevice::addCredential()` refuses such names (`NameConflict`).
-- **CALCULATE ALL** calculates every code with the time step of 30 seconds. The codes of credentials with another period are therefore left out of the listing and calculated on request.
+- **CALCULATE ALL** is only used for the list of the credentials. Its codes are thrown away: it calculates all of them with the time step of 30 seconds, and they would be too old later. A code always comes from CALCULATE (0xA2), on request.
+- **The period** of a credential is part of its name on the key (`60/GitHub:user`), and nothing else tells it. `OathProtocol::nameWithPeriod()` also puts the usual one in front of a name that looks like that itself (`30/24/7 Support`).
 - **Validity of a code** comes from the `OathProtocol::TimeStep` that was sent to the key, never from the time of the answer: the user may have needed long to touch the key.
 - **A YubiKey NEO** has a firmware of its own (3.x), while its OATH application tells another version (below 3.0.0).
 
@@ -182,7 +183,7 @@ Easy to get wrong:
 
 ### Security Features
 
-- **`SecureMemory::SecureString`** (`src/daemon/utils/secure_memory.h`): `OathDevice::m_password` (declared in `oath_device.h`) wipes memory on destruction. Read it with `password()`, which returns a copy, because another thread can set a new one at any time.
+- **`SecureMemory::SecureString`** (`src/daemon/utils/secure_memory.h`): `OathDevice::m_password` (declared in `oath_device.h`) wipes memory on destruction, as far as that is possible: Qt, D-Bus and KWallet make copies of their own. Read it with `password()`, which returns a copy, because another thread can set a new one at any time.
 - **Configurable rate limiting** (`CardConnection`): optional delay between APDUs (default 0). Set `PcscRateLimitMs=50` for flaky readers.
 - **Automatic PC/SC service recovery**: when `pcscd` stops, `CardReaderMonitor` emits `pcscServiceLost()` once, and `OathDeviceManager` disconnects all devices. The monitor then tries to get a new context every second and emits `cardInserted()` for every card it finds, so keys that stayed plugged in are connected to again. It waits in the same way if `pcscd` does not run yet when the daemon starts.
 

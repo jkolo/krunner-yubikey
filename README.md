@@ -114,7 +114,7 @@ You can switch each kind of notification on and off in System Settings → Notif
 
 Two more settings are only in the file `~/.config/yubikey-oathrc`, in the group `[General]`:
 
-- `PcscRateLimitMs=50` makes a pause of 50 ms between two commands. Try it if your card reader reports errors now and then.
+- `PcscRateLimitMs=50` makes a pause of 50 ms between two commands (at most 1000). Try it if your card reader reports errors now and then.
 - `PersistPortalSession=false` asks the desktop for the permission to type each time anew.
 
 ## If something does not work

@@ -12,7 +12,7 @@ ctest --test-dir build-clang-debug --output-on-failure -j4
 
 One test: `ctest --test-dir build-clang-debug -R test_oath_device$ --output-on-failure`. For something that only fails
 sometimes, add `--repeat until-fail:50`. One test function:
-`build-clang-debug/bin/test_oath_device testCalculatesHotpCode`.
+`build-clang-debug/bin/test_oath_device testCalculatesHotpCodes`.
 
 ## Which test for what
 

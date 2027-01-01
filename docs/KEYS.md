@@ -68,7 +68,7 @@ SELECT locks the key again. So each operation is one PC/SC transaction: SELECT, 
 **Touch:** CALCULATE ALL tells which accounts require one, and CALCULATE then waits for about 15 seconds. For HOTP accounts, the key does not tell, so
 the program asks for a touch if there is no answer after half a second.
 
-**CALCULATE ALL** uses the same challenge for all accounts. The codes of accounts with another period are therefore wrong, and the program leaves them out.
+**CALCULATE ALL** uses the same challenge for all accounts. The codes of accounts with another period are therefore wrong. The program uses none of these codes, only the list.
 
 **What the key is:** the Management application (`A000000527471117`, command `1D` with the number of the page in P1) tells the serial number (`02`), the form
 factor (`04`), the firmware (`05`) and whether the key has NFC (`0D`). From firmware 4.1 on. Older keys, and those that do not tell their serial number there, have
@@ -79,7 +79,7 @@ whose name only begins like the new one, so the program refuses such names.
 
 ## Nitrokey 3
 
-**Commands:** CALCULATE ALL, SET CODE and VALIDATE are not in the released firmware (`6D00`). So the program gets the list and then calculates each code.
+**Commands:** CALCULATE ALL, SET CODE and VALIDATE are not in the released firmware (`6D00`). So the program only gets the list, and a code when somebody wants it.
 LIST also returns saved passwords (type `F0`), HMAC secrets (`40`) and reverse HOTP (`30`), which are no accounts.
 
 **Versions:** SELECT tells the version of the secrets application with a 4 in front: 4.14.0 is 0.14.0. That is not the version of the firmware.

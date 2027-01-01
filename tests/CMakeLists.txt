@@ -45,6 +45,7 @@ set_source_files_properties(fakes/fake_kwin.cpp PROPERTIES COMPILE_OPTIONS -fexc
 
 # Base class for tests of the whole daemon
 add_library(daemon_test STATIC helpers/daemon_test.cpp)
+target_compile_definitions(daemon_test PRIVATE NOTIFYRC="${CMAKE_SOURCE_DIR}/src/krunner/krunner_yubikey.notifyrc")
 target_link_libraries(daemon_test PUBLIC yubikey_oath_core test_fakes Qt6::Test)
 
 ecm_add_tests(
@@ -109,6 +110,7 @@ add_library(daemon_process STATIC helpers/daemon_process.cpp)
 target_compile_definitions(daemon_process PRIVATE
     DAEMON="$<TARGET_FILE:yubikey-oath-daemon>"
     FAKE_PCSC="$<TARGET_FILE:fake_pcsc>"
+    NOTIFYRC="${CMAKE_SOURCE_DIR}/src/krunner/krunner_yubikey.notifyrc"
 )
 target_link_libraries(daemon_process PUBLIC yubikey_oath_shared Qt6::Test)
 add_dependencies(daemon_process yubikey-oath-daemon fake_pcsc)

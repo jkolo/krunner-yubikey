@@ -10,6 +10,7 @@
 #include <QDBusConnection>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QDir>
 #include <QFile>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -35,12 +36,15 @@ void DaemonTest::initTestCase()
 {
     QVERIFY(m_session.start());
     QVERIFY(QDBusConnection::connectToBus(m_session.busAddress(), "client").isConnected());
-    m_notifications = std::make_unique<FakeNotifications>(QDBusConnection::sessionBus());
-    QVERIFY(m_notifications->isRegistered());
+    m_notifications = m_session.offer<FakeNotifications>();
+    QVERIFY(m_notifications);
     m_wallet = m_session.offer<FakeWallet>();
     QVERIFY(m_wallet);
     m_kwin = m_session.offer<FakeKWin>();
     QVERIFY(m_kwin);
+    const QString notifications = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/knotifications6";
+    QVERIFY(QDir().mkpath(notifications));
+    QVERIFY(QFile::copy(NOTIFYRC, notifications + "/krunner_yubikey.notifyrc"));
 }
 
 void DaemonTest::init()

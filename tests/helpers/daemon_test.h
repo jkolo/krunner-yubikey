@@ -91,7 +91,7 @@ protected:
     static YubiKeyOath::Shared::DeviceState state(const QString &path = DEVICE_PATH);
 
     std::shared_ptr<VirtualYubiKey> m_key;
-    std::unique_ptr<FakeNotifications> m_notifications;
+    FakeNotifications *m_notifications = nullptr;
     FakeWallet *m_wallet = nullptr;
     FakeKWin *m_kwin = nullptr;
 

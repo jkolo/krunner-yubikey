@@ -125,7 +125,7 @@ public:
      * @brief Gets list of all connected device IDs
      * @return List of device IDs for all currently connected YubiKeys
      */
-    virtual QStringList getConnectedDeviceIds() const;
+    QStringList getConnectedDeviceIds() const;
 
     /**
      * @brief Gets YubiKeyOathDevice instance for specific device
@@ -133,9 +133,8 @@ public:
      * @return Pointer to device instance or nullptr if not found/connected
      *
      * Use this method to access device-specific operations.
-     * Virtual to allow mocking in tests.
      */
-    virtual OathDevice* getDevice(const QString &deviceId);
+    OathDevice* getDevice(const QString &deviceId);
 
     /// @return Whether there may be a key that is not in getConnectedDeviceIds() yet
     [[nodiscard]] bool isLookingForKeys() const { return m_isStarting || !m_connecting.isEmpty(); }
@@ -148,9 +147,8 @@ public:
      * The device will not be destroyed until the returned lease (and any others) is released.
      * Capture the lease into a worker lambda for the WHOLE operation — not just the lookup — so the
      * device cannot be destroyed while a worker still uses it.
-     * Virtual to allow mocking in tests.
      */
-    virtual DeviceLease acquireDevice(const QString &deviceId);
+    DeviceLease acquireDevice(const QString &deviceId);
 
     /**
      * @brief Releases a device lease (called by ~DeviceLease) — internal use
@@ -166,7 +164,7 @@ public:
      * is removed from configuration/database via ForgetDevice().
      * If the key stays plugged in, it is connected to again after it was removed and came back.
      */
-    virtual void removeDeviceFromMemory(const QString &deviceId);
+    void removeDeviceFromMemory(const QString &deviceId);
 
 Q_SIGNALS:
     /// The first look at the readers is over, or an attempt to connect to a card. isLookingForKeys() can have changed.

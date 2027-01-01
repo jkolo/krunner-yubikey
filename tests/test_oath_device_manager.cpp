@@ -13,30 +13,22 @@
 
 #include <algorithm>
 #include <atomic>
-#include <functional>
 #include <limits>
 #include <memory>
 #include <thread>
-#include <tuple>
 
 #include <winscard.h>
 
-#include "daemon/actions/notifier.h"
 #include "daemon/infrastructure/pcsc_worker_pool.h"
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath/oath_device_manager.h"
-#include "daemon/services/code_calculation.h"
-#include "daemon/services/credential_service.h"
-#include "daemon/services/password_service.h"
-#include "shared/config/live_settings.h"
 #include "helpers/log_capture.h"
 #include "helpers/outcome.h"
-#include "mocks/mock_oath_database.h"
-#include "mocks/mock_secret_storage.h"
 #include "mocks/other_card.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 #include "mocks/virtual_yubikey.h"
+#include "oath_settings.h"
 
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
@@ -51,9 +43,6 @@ const QString NFC_READER = QStringLiteral("Some NFC reader 00 00");
 /// Of all Nitrokeys with firmware before 1.5, which do not tell which one they are
 const QString OLD_NITROKEY_ID = QStringLiteral("4e6974726f6b6579");
 const QString NAME = QStringLiteral("GitHub:user");
-const QString SECRET = QStringLiteral("JBSWY3DPEHPK3PXP");
-
-using Request = std::function<void(CredentialService &, PasswordService &)>;
 
 /// Tells nothing but the version of its OATH application, 5.4.3
 class NamelessKey : public VirtualOathDevice
@@ -554,54 +543,6 @@ private Q_SLOTS:
         lease = DeviceLease();
         QTRY_VERIFY(!oldDevice);
         QCOMPARE(m_manager->getDevice(KEY_ID), newDevice);
-    }
-
-    void testKeepsDeviceDuringRequest_data()
-    {
-        QTest::addColumn<Request>("request");
-        const auto addRequest = [](const char *name, const Request &request) { QTest::newRow(name) << request; };
-        addRequest("generate code", [](CredentialService &credentials, PasswordService &) {
-            std::ignore = credentials.calculateCode(KEY_ID, NAME);
-        });
-        addRequest("add credential", [](CredentialService &credentials, PasswordService &) {
-            std::ignore = credentials.addCredential(KEY_ID, {.name = NAME, .secret = SECRET}, OathDevice::IfExists::Refuse);
-        });
-        addRequest("delete credential", [](CredentialService &credentials, PasswordService &) {
-            std::ignore = credentials.deleteCredential(KEY_ID, NAME);
-        });
-        addRequest("save password", [](CredentialService &, PasswordService &passwords) {
-            PcscWorkerPool::instance().submit(PasswordService::queueOf(KEY_ID), [&passwords] { std::ignore = passwords.savePassword(KEY_ID, "password"); });
-        });
-        addRequest("change password", [](CredentialService &, PasswordService &passwords) {
-            PcscWorkerPool::instance().submit(PasswordService::queueOf(KEY_ID), [&passwords] { std::ignore = passwords.changePassword(KEY_ID, {}, "password"); });
-        });
-    }
-
-    /// The key is removed while a worker waits for its answer
-    void testKeepsDeviceDuringRequest()
-    {
-        QFETCH(const Request, request);
-        connectKey();
-        QCOMPARE(fetchedCredentials(), QStringList(NAME));
-        MockOathDatabase database;
-        LiveSettings config;
-        MockSecretStorage storage;
-        Notifier notifier(config);
-        CredentialService credentials(m_manager.get(), &database, &config, &notifier);
-        PasswordService passwords(m_manager.get(), &database, &storage);
-        const QPointer<OathDevice> device = m_manager->getDevice(KEY_ID);
-        HeldCommand answer;
-        request(credentials, passwords);
-        QTRY_VERIFY(answer.isHeld());
-
-        VirtualPcsc::unplug(READER);
-        QTRY_COMPARE(m_disconnected->count(), 1);
-
-        QTest::qWait(50);
-        QVERIFY(device);
-        answer.letGo();
-        finishWork();
-        QVERIFY(!device);
     }
 
     void testForgetsDeviceInUse()

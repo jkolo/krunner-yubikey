@@ -97,8 +97,7 @@ void OathDeviceManager::onPcscServiceLost()
     for (Connecting &connecting : m_connecting) {
         connecting = {.cardGone = true};
     }
-    // The destructor calls this, too, when the functions of a subclass are gone already
-    const QStringList deviceIds = OathDeviceManager::getConnectedDeviceIds();
+    const QStringList deviceIds = getConnectedDeviceIds();
     for (const QString &deviceId : deviceIds) {
         disconnectDevice(deviceId);
     }

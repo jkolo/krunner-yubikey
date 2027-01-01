@@ -53,16 +53,16 @@ public:
     /// Closes the connection to the card
     ~OathDevice() override;
 
-    virtual QString deviceId() const { return m_deviceId; }
-    virtual QString readerName() const;
-    virtual Version firmwareVersion() const { return m_details.firmwareVersion; }
-    virtual DeviceModel deviceModel() const { return m_details.model; }
-    virtual quint32 serialNumber() const { return m_details.serialNumber; }
-    virtual quint8 formFactor() const { return m_details.formFactor; }
+    QString deviceId() const { return m_deviceId; }
+    QString readerName() const;
+    Version firmwareVersion() const { return m_details.firmwareVersion; }
+    DeviceModel deviceModel() const { return m_details.model; }
+    quint32 serialNumber() const { return m_details.serialNumber; }
+    quint8 formFactor() const { return m_details.formFactor; }
     /// @return Whether the key has answered all questions about these details. Otherwise, some are only a guess.
     [[nodiscard]] bool hasCompleteDetails() const { return m_details.isComplete; }
     /// @return What was read from the key last
-    virtual QList<OathCredential> credentials() const;
+    QList<OathCredential> credentials() const;
 
     /// @return Whether credentials() come from the key. Before they are read for the first time, there are none.
     [[nodiscard]] bool hasReadCredentials() const { return m_hasReadCredentials; }
@@ -108,9 +108,9 @@ public:
      *
      * Works as soon as the credentials were read, because only they tell what this one needs.
      */
-    [[nodiscard]] virtual OathResult<GenerateCodeResult> generateCode(const QString &name, const OnCalculation &onCalculation = {});
+    [[nodiscard]] OathResult<GenerateCodeResult> generateCode(const QString &name, const OnCalculation &onCalculation = {});
     /// Tries a password, and uses it from now on if the key accepts it. A key without a password accepts everything.
-    [[nodiscard]] virtual OathResult<void> authenticateWithPassword(const QString &password);
+    [[nodiscard]] OathResult<void> authenticateWithPassword(const QString &password);
     /**
      * @brief Writes a credential to the device
      * @param data Credential data
@@ -121,13 +121,13 @@ public:
      * @return If the device did not answer, it may have the credential nevertheless. An error if the device would
      *         overwrite a credential with another name than the given one, whatever ifExists says.
      */
-    [[nodiscard]] virtual OathResult<void> addCredential(const OathCredentialData &data,
-                                                         IfExists ifExists = IfExists::Overwrite,
-                                                         const std::stop_token &cancelled = {},
-                                                         const OnTouchRequired &onTouchRequired = {});
-    [[nodiscard]] virtual OathResult<void> deleteCredential(const QString &name, const OnTouchRequired &onTouchRequired = {});
+    [[nodiscard]] OathResult<void> addCredential(const OathCredentialData &data,
+                                                 IfExists ifExists = IfExists::Overwrite,
+                                                 const std::stop_token &cancelled = {},
+                                                 const OnTouchRequired &onTouchRequired = {});
+    [[nodiscard]] OathResult<void> deleteCredential(const QString &name, const OnTouchRequired &onTouchRequired = {});
     /// @param newPassword is empty to remove the password
-    [[nodiscard]] virtual OathResult<void> changePassword(const QString &oldPassword, const QString &newPassword);
+    [[nodiscard]] OathResult<void> changePassword(const QString &oldPassword, const QString &newPassword);
     /**
      * @brief Suggests a password that was saved earlier. The next operation tries it.
      *
@@ -135,8 +135,8 @@ public:
      */
     void suggestPassword(const QString &password);
     /// Reads the credentials in the background, then emits credentialCacheFetched()
-    virtual void updateCredentialCacheAsync();
-    [[nodiscard]] virtual OathResult<QList<OathCredential>> fetchCredentials();
+    void updateCredentialCacheAsync();
+    [[nodiscard]] OathResult<QList<OathCredential>> fetchCredentials();
 
     /// Sets the pause between two commands, which some readers need. 0 is full speed.
     void setRateLimitMs(int intervalMs);
@@ -170,26 +170,20 @@ Q_SIGNALS:
      */
     void stateChanged(Shared::DeviceState newState);
 
-protected:
-    /// For tests without a card, which replace everything that uses it
-    explicit OathDevice(QObject *parent = nullptr);
-
+private:
     enum class PasswordState : quint8 {
         NotNeeded,  ///< The key has no password.
         Known,      ///< The key accepts our password, or has not been asked yet.
         Unknown,    ///< The user has to enter the password.
     };
-    void setPasswordState(PasswordState state);
 
-    std::atomic<bool> m_hasReadCredentials = false;
-
-private:
     OathDevice(QString deviceId, DeviceDetails details, PasswordState passwordState,
                std::unique_ptr<CardConnection> card, std::unique_ptr<YkOathSession> session);
 
     /// Returns a copy, because another thread can set a new password at any time
     [[nodiscard]] SecureMemory::SecureString password() const;
     void setPassword(const QString &password);
+    void setPasswordState(PasswordState state);
 
     /**
      * @brief Unlocks the key and keeps other applications off it during an operation
@@ -216,6 +210,7 @@ private:
     // The credentials have a mutex of their own, because m_cardMutex can be locked for long
     QList<OathCredential> m_credentials;
     mutable QMutex m_credentialsMutex;
+    std::atomic<bool> m_hasReadCredentials = false;
     std::atomic<bool> m_updateInProgress = false;
     KeepAlive m_keepAlive;
 

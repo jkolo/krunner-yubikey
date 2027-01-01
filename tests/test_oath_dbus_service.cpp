@@ -11,6 +11,7 @@
 #include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QDeadlineTimer>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSemaphore>
@@ -42,6 +43,10 @@ namespace {
 
 /// This time step began in 2017 and ends in 2065, so a code stays the same during a test: the one for count 1
 constexpr int LONG_PERIOD = 1500000000;
+
+const QString ACCOUNT = QStringLiteral("GitHub:user");
+
+using Request = std::function<void(CredentialService &)>;
 
 } // namespace
 
@@ -195,6 +200,46 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(calculateCode("GitLab:user").has_value(), 10000);
     }
 
+    void testKeepsDeviceDuringRequest_data()
+    {
+        QTest::addColumn<Request>("request");
+        QTest::newRow("calculate a code") << Request([](CredentialService &service) { std::ignore = service.calculateCode(KEY_ID, ACCOUNT); });
+        QTest::newRow("delete an account") << Request([](CredentialService &service) { std::ignore = service.deleteCredential(KEY_ID, ACCOUNT); });
+        QTest::newRow("add an account")
+            << Request([](auto &) { call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false}); });
+        QTest::newRow("save password") << Request([](auto &) { call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {"password"}); });
+        QTest::newRow("change password") << Request([](auto &) { call(DEVICE_PATH, DEVICE, "ChangePassword", {"", "password"}); });
+    }
+
+    /// The key is removed while a worker waits for its answer
+    void testKeepsDeviceDuringRequest()
+    {
+        QFETCH(const Request, request);
+        connectKey();
+        const QPointer<OathDevice> key = device();
+        HeldAnswers answers;
+        request(*service()->getCredentialService());
+        QTRY_COMPARE(answers.count(), 1);
+
+        unplugKey();
+
+        QTest::qWait(50);
+        QVERIFY(key);
+        answers.release();
+        QTRY_VERIFY(!key);
+    }
+
+    void testNeedsKey()
+    {
+        connectKey();
+        unplugKey();
+
+        QCOMPARE(outcome(calculateCode("GitHub:user")), "CardGone");
+        const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT);
+        QTRY_VERIFY(deleted.isFinished());
+        QCOMPARE(outcome(deleted.result()), "CardGone");
+    }
+
     void testKeyCanBeForgottenWhileItWorks_data()
     {
         QTest::addColumn<QDBusMessage>("request");
@@ -330,6 +375,23 @@ private Q_SLOTS:
 
         QTRY_COMPARE(remembered(), QStringList("new"));
         QTRY_VERIFY(hasAccount("new"));
+    }
+
+    /// Another program can have changed the accounts while the key was away
+    void testRemembersAccountsUntilKeyIsRead()
+    {
+        changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
+        connectKey();
+        unplugKey();
+        m_key = std::make_shared<VirtualYubiKey>(KEY_ID);  // no accounts any more
+        HeldAnswers accounts(QByteArray::fromHex("00a40001"));  // CALCULATE ALL
+
+        plugInKey();
+
+        QTRY_COMPARE(accounts.count(), 1);
+        QVERIFY(hasAccount("GitHub:user"));
+        accounts.release();
+        QTRY_VERIFY(!hasAccount("GitHub:user"));
     }
 
     void testKeyKeepsItsName_data()

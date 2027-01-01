@@ -4,8 +4,10 @@
  */
 
 #include <QDBusConnection>
+#include <QDBusPendingCall>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QDateTime>
 #include <QSignalSpy>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -23,6 +25,7 @@
 #include "helpers/daemon_test.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
+#include "shared/types/device_model.h"
 #include "shared/types/device_state.h"
 #include "shared/utils/version.h"
 
@@ -137,6 +140,98 @@ private Q_SLOTS:
         const QString path = pathOf(NITROKEY_ID, NITROKEY_SERIAL_NUMBER);
         QCOMPARE(propertyOf(path, "DeviceModel").toString(), "Nitrokey 3");
         QCOMPARE(propertyOf(path, "DeviceModelCode").toUInt(), NITROKEY_3);
+    }
+
+    void testNamesKey_data()
+    {
+        QTest::addColumn<QString>("storedName");
+        QTest::addColumn<quint32>("storedCode");
+        QTest::addColumn<quint32>("storedSerialNumber");
+        QTest::addColumn<QString>("name");
+        const quint32 guessed = DeviceModel::yubiKey(Version(5, 4, 3), 0, false).code();
+        const quint32 yubiKey4 = DeviceModel::yubiKey(Version(4, 3, 5), 0, false).code();
+        const QString complete = QStringLiteral("YubiKey 5C NFC - 12345678");
+
+        // Names that the daemon has chosen when it knew less about the key
+        QTest::newRow("only the ID") << "YubiKey (...90abcdef)" << 0U << 0U << complete;
+        QTest::newRow("whole ID (version 1.0)") << "YubiKey 1234567890abcdef" << 0U << 0U << complete;
+        QTest::newRow("guessed model") << "YubiKey 5 NFC" << guessed << 0U << complete;
+        QTest::newRow("second of the guessed model") << "YubiKey 5 NFC 2" << guessed << 0U << complete;
+        QTest::newRow("no serial number") << "YubiKey 5C NFC" << 0x01000AFFU << 0U << complete;
+        QTest::newRow("wrong model") << "YubiKey 4 - 12345678" << yubiKey4 << SERIAL_NUMBER << complete;
+        QTest::newRow("guessed Nitrokey") << "Nitrokey 3A NFC - 12345678" << 0x0100090FU << SERIAL_NUMBER << complete;
+        QTest::newRow("5Ci (version 2.6.0)") << "YubiKey 5C - 12345678" << 0x010006FFU << SERIAL_NUMBER << complete;
+        QTest::newRow("NEO (version 2.6.0)") << "Unknown YubiKey" << 0U << 0U << complete;
+
+        for (const char *own : {"Work", "YubiKey 5 NFC spare", "YubiKey 5 NFC"}) {
+            QTest::addRow("own name: %s", own) << own << guessed << SERIAL_NUMBER << own;
+        }
+    }
+
+    void testNamesKey()
+    {
+        QFETCH(const QString, storedName);
+        QFETCH(const quint32, storedCode);
+        QFETCH(const quint32, storedSerialNumber);
+        storeKey(KEY_ID, storedName, storedCode, storedSerialNumber);
+        const QString path = pathOf(KEY_ID, storedSerialNumber);
+        QCOMPARE(propertyOf(path, "Name").toString(), storedName);
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        key->setManagementPages({YUBIKEY_5C_NFC});
+
+        VirtualPcsc::plugIn(READER, key);
+
+        QTRY_COMPARE(state(path), DeviceState::Ready);
+        QTEST(propertyOf(path, "Name").toString(), "name");
+    }
+
+    /// Only these need a number to tell them apart
+    void testNamesKeysWithoutSerialNumber()
+    {
+        storeKey("0000000000000001", "YubiKey 5 NFC - 1", 0x010009FF, 0);
+        const auto nameAfterConnecting = [this](const QString &id) {
+            VirtualPcsc::plugIn(READER, std::make_shared<VirtualYubiKey>(id));
+            const bool isReady = QTest::qWaitFor([&] { return state(pathOf(id, 0)) == DeviceState::Ready; });
+            const QString name = propertyOf(pathOf(id, 0), "Name").toString();
+            VirtualPcsc::unplug(READER);
+            return isReady && QTest::qWaitFor([&] { return !service()->getDevice(id); }) ? name : QString();
+        };
+
+        for (int i = 0; i < 2; ++i) {
+            QCOMPARE(nameAfterConnecting(KEY_ID), "YubiKey 5 NFC");
+            QCOMPARE(nameAfterConnecting(OTHER_ID), "YubiKey 5 NFC 2");
+        }
+    }
+
+    void testChangesName_data()
+    {
+        QTest::addColumn<QString>("entered");
+        QTest::addColumn<QString>("name");
+        const QString longest(64, QLatin1Char('a'));
+        QTest::newRow("own name") << "Work" << "Work";
+        QTest::newRow("spaces around it") << " Work  " << "Work";
+        QTest::newRow("longest") << longest << longest;
+        QTest::newRow("too long") << longest + QLatin1Char('a') << "Old";
+        QTest::newRow("empty") << "" << "Old";
+        QTest::newRow("only spaces") << "   " << "Old";
+    }
+
+    void testChangesName()
+    {
+        QFETCH(const QString, entered);
+        QFETCH(const QString, name);
+        storeKey(KEY_ID, "Old", 0x010009FF, 0);
+        const QString path = pathOf(KEY_ID, 0);
+
+        const QDBusPendingCall change =
+            call(path, PROPERTIES, "Set", {DEVICE, "Name", QVariant::fromValue(QDBusVariant(entered))});
+
+        QTRY_VERIFY(change.isFinished());
+        QCOMPARE(propertyOf(path, "Name").toString(), name);
+        stopDaemon();
+        startDaemon();
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
+        QCOMPARE(propertyOf(path, "Name").toString(), name);
     }
 
     void testNamesNitrokeyWithoutGuessing_data()
@@ -424,6 +519,14 @@ private Q_SLOTS:
     {
         const QString path = pathOf(KEY_ID, 0);
         storeKey(KEY_ID, "YubiKey 5 NFC", 0x010009FF, 0);
+        stopDaemon();
+        setLastSeen(KEY_ID, "2020-01-01T12:00:00");
+        startDaemon();
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
+        const auto lastSeen = [&path] {
+            return QDateTime::fromMSecsSinceEpoch(property(DEVICE_SESSION, "LastSeen", path).toLongLong());
+        };
+        QCOMPARE(lastSeen().date(), QDate(2020, 1, 1));
         const QSignalSpy changes = watchProperties(path);
         const auto timesTold = [&changes] {
             return std::ranges::count_if(changes, [](const QVariantList &change) { return change.at(1).toMap().contains("LastSeen"); });
@@ -436,6 +539,7 @@ private Q_SLOTS:
         QTRY_COMPARE(state(path), DeviceState::Disconnected);
 
         QCOMPARE(timesTold(), 2);
+        QCOMPARE_LT(qAbs(lastSeen().secsTo(QDateTime::currentDateTime())), 60);
     }
 
 Q_SIGNALS:

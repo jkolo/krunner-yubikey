@@ -199,6 +199,95 @@ private Q_SLOTS:
         QTRY_COMPARE(QApplication::clipboard()->text(), FIRST_CODE);
     }
 
+    /// The settings also show this for a key that is not there
+    void testRemembersWhetherKeyHasPassword_data()
+    {
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("after");
+        QTest::newRow("set") << QString() << PASSWORD;
+        QTest::newRow("removed") << PASSWORD << QString();
+    }
+
+    void testRemembersWhetherKeyHasPassword()
+    {
+        QFETCH(const QString, before);
+        QFETCH(const QString, after);
+        connectKey({ACCOUNT}, before);
+        const QDBusPendingCall reply = call(DEVICE_PATH, DEVICE, "ChangePassword", {before, after});
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(errorOf(reply), QString());
+
+        stopDaemon();
+        VirtualPcsc::unplug(READER);
+        startDaemon();
+
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
+        QCOMPARE(requiresPassword(), !after.isEmpty());
+    }
+
+    void testNeedsKey_data()
+    {
+        QTest::addColumn<QDBusMessage>("request");
+        QTest::newRow("save") << message(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {"other"});
+        QTest::newRow("change") << message(DEVICE_PATH, DEVICE, "ChangePassword", {PASSWORD, "other"});
+    }
+
+    void testNeedsKey()
+    {
+        QFETCH(const QDBusMessage, request);
+        connectKey({ACCOUNT}, PASSWORD);
+        unplugKey();
+
+        const QDBusPendingCall reply = QDBusConnection("client").asyncCall(request);
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(errorOf(reply), QStringLiteral("CardGone"));
+        QCOMPARE(m_wallet->password(WALLET_ENTRY), PASSWORD);
+    }
+
+    void testStoresNoPasswordOfForgottenKey_data()
+    {
+        QTest::addColumn<QDBusMessage>("request");
+        QTest::addColumn<QByteArray>("lastCommand");
+        QTest::newRow("save") << message(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {PASSWORD}) << QByteArray::fromHex("00a3");
+        QTest::newRow("change") << message(DEVICE_PATH, DEVICE, "ChangePassword", {PASSWORD, "other"}) << QByteArray::fromHex("0003");
+    }
+
+    /// The user can click "Forget" while the key has not answered yet
+    void testStoresNoPasswordOfForgottenKey()
+    {
+        QFETCH(const QDBusMessage, request);
+        QFETCH(const QByteArray, lastCommand);
+        connectKey({ACCOUNT}, PASSWORD);
+        HeldAnswers answers(lastCommand);
+        const QDBusPendingCall reply = QDBusConnection("client").asyncCall(request);
+        QTRY_COMPARE(answers.count(), 1);
+        call(DEVICE_PATH, DEVICE, "Forget", {});
+        QTRY_COMPARE(m_wallet->password(WALLET_ENTRY), QString());
+
+        answers.release();
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(errorOf(reply), QString());
+        QTRY_COMPARE(m_wallet->password(WALLET_ENTRY), QString());
+        QTest::qWait(50);  // in which nothing must be stored
+        QCOMPARE(m_wallet->password(WALLET_ENTRY), QString());
+    }
+
+    /// Then it cannot tell whether the key was forgotten meanwhile
+    void testSavesPasswordWithoutDatabase()
+    {
+        restartWithoutDatabase();
+        connectUnknownKey(PASSWORD);
+
+        const QDBusPendingCall reply = call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {PASSWORD});
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(errorOf(reply), QString());
+        QTest::qWait(50);  // in which it must not be deleted again
+        QCOMPARE(m_wallet->password(WALLET_ENTRY), PASSWORD);
+    }
+
     void testWorksWithoutWallet_data()
     {
         QTest::addColumn<QString>("interface");

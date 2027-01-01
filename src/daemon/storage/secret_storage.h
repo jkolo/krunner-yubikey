@@ -44,26 +44,23 @@ public:
      *
      * Returns SecureString that will automatically wipe password from memory
      * when it goes out of scope. Empty SecureString if password not found.
-     * Virtual to allow mocking in tests.
      */
-    virtual SecureMemory::SecureString loadPasswordSync(const QString &deviceId);
+    SecureMemory::SecureString loadPasswordSync(const QString &deviceId);
 
     /**
      * @brief Saves password to KWallet
      * @param password Password to save
      * @param deviceId Unique device identifier (YubiKey device ID)
      * @return true if successful
-     * Virtual to allow mocking in tests.
      */
-    virtual bool savePassword(const QString &password, const QString &deviceId);
+    bool savePassword(const QString &password, const QString &deviceId);
 
     /**
      * @brief Removes password for device from KWallet
      * @param deviceId Device ID to remove password for
      * @return true if successful
-     * Virtual to allow mocking in tests.
      */
-    virtual bool removePassword(const QString &deviceId);
+    bool removePassword(const QString &deviceId);
 
     /**
      * @brief Loads the token with which the portal does not ask the user for permission again

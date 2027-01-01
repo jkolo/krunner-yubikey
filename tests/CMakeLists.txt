@@ -28,10 +28,6 @@ configure_file(${CMAKE_BINARY_DIR}/src/daemon/pl.jkolo.yubikey.oath.runner.deskt
 add_library(test_mocks STATIC
     mocks/fake_modifier_keys.h
     mocks/fake_window_system.cpp
-    mocks/mock_oath_database.cpp
-    mocks/mock_oath_device.cpp
-    mocks/mock_oath_device_manager.cpp
-    mocks/mock_secret_storage.cpp
 )
 target_link_libraries(test_mocks PUBLIC yubikey_oath_core PRIVATE KF6::WindowSystem)
 
@@ -53,9 +49,7 @@ target_link_libraries(daemon_test PUBLIC yubikey_oath_core test_fakes Qt6::Test)
 ecm_add_tests(
     test_apdu.cpp
     test_base32.cpp
-    test_credential_service.cpp
     test_device_details.cpp
-    test_device_lifecycle_service.cpp
     test_device_model.cpp
     test_match_provider.cpp
     test_modifier_keys.cpp
@@ -65,7 +59,6 @@ ecm_add_tests(
     test_oath_protocol.cpp
     test_otpauth_uri_parser.cpp
     test_password_derivation.cpp
-    test_password_service.cpp
     test_pcsc_worker_pool.cpp
     test_secure_logging.cpp
     test_secure_memory.cpp

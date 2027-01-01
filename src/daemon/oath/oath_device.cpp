@@ -94,11 +94,6 @@ OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerNa
         new OathDevice(deviceId, *details, passwordState, *std::move(card), *std::move(session)));
 }
 
-OathDevice::OathDevice(QObject *parent)
-    : QObject(parent)
-{
-}
-
 OathDevice::OathDevice(QString deviceId, DeviceDetails details, PasswordState passwordState,
                        std::unique_ptr<CardConnection> card, std::unique_ptr<YkOathSession> session)
     : m_deviceId(std::move(deviceId))
@@ -390,9 +385,7 @@ OathResult<QList<OathCredential>> OathDevice::fetchCredentials()
 
 void OathDevice::setRateLimitMs(int intervalMs)
 {
-    if (m_card) {
-        m_card->setRateLimitMs(intervalMs);
-    }
+    m_card->setRateLimitMs(intervalMs);
 }
 
 } // namespace Daemon

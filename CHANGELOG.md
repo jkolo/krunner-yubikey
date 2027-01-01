@@ -161,6 +161,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   KWin delivers, and if KWin paused for longer than a second.
 - **KRunner blocked by the question whether to delete an account**, which also called a Nitrokey a YubiKey.
 - **Time at which a key was last seen** did not change in an open settings window.
+- **Codes of all keys had to wait for a single busy one**, if several requests for that one were waiting. Each key now has a queue of its own.
 
 ### Removed
 
@@ -172,7 +173,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - KRunner asks the daemon for its results over D-Bus, so nothing of this program runs inside KRunner any more. Your favorites and the order of
-  the results stay. After the update, KRunner has to be restarted once, or you log in again.
+  the results stay. After the update, KRunner has to be restarted once, or you log in again. A package manager removes the old plugin. If you
+  have installed this program with `cmake --install`, delete `/usr/lib/qt6/plugins/kf6/krunner/krunner_yubikey.so` yourself (the folder depends
+  on your distribution), because KRunner prefers it to the daemon.
 - A code is calculated when you choose an account. If codes are shown in the results, KRunner waits for the key for a second at most, and
   leaves out the codes that are missing then. A code is used again until it expires.
 - The daemon opens the windows for passwords, new accounts and deletions. The question before a deletion shows the name as the key has

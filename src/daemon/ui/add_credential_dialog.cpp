@@ -251,6 +251,9 @@ bool AddCredentialDialog::validate()
     if (const QString problem = getCredentialData().validate(); !problem.isEmpty()) {
         return complain(problem);
     }
+    if (getSelectedDeviceId().isEmpty()) {
+        return complain(i18n("No devices available"));
+    }
     return true;
 }
 

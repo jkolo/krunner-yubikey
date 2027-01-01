@@ -88,6 +88,7 @@ void CardReaderMonitor::run()
             m_readers.clear();
             m_readerEvents = 0;
             while (m_running && watchReaders()) {
+                endFirstLook();
             }
             {
                 const QMutexLocker locker(&m_mutex);
@@ -102,6 +103,7 @@ void CardReaderMonitor::run()
             qCWarning(CardReaderMonitorLog) << "Waiting for the PC/SC service, error" << Qt::hex << result;
         }
         lastResult = result;
+        endFirstLook();
 
         const QMutexLocker locker(&m_mutex);
         if (m_running) {
@@ -134,6 +136,9 @@ bool CardReaderMonitor::watchReaders()
         return handleError("SCardListReaders()", result);
     }
     updateReaderList(names.split('\0'));
+    if (m_readers.isEmpty()) {
+        endFirstLook();  // Without waiting for a change
+    }
 
     // One wait for everything: while waiting for one thing only, the monitor would miss the others
     std::vector<SCARD_READERSTATE> states(static_cast<size_t>(m_readers.size()) + 1);
@@ -160,6 +165,13 @@ bool CardReaderMonitor::watchReaders()
         updateReader(QByteArray(state->szReader), state->dwEventState & ~SCARD_STATE_CHANGED);
     }
     return true;
+}
+
+void CardReaderMonitor::endFirstLook()
+{
+    if (std::exchange(m_isFirstLook, false)) {
+        Q_EMIT firstLookDone();
+    }
 }
 
 void CardReaderMonitor::updateReaderList(const QList<QByteArray> &readers)

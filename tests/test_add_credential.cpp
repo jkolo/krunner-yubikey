@@ -376,6 +376,44 @@ private Q_SLOTS:
         QCOMPARE(messageText(dialog), QStringLiteral("Issuer is required"));
     }
 
+    /// Another program gives us one account after the other
+    void testOpensOneWindowForEachAccount()
+    {
+        connectKey({});
+
+        add("GitHub:user", {});
+        add("GitLab:user", {});
+        add("GitLab:user", {});
+
+        QCOMPARE(std::ranges::count_if(QApplication::topLevelWidgets(), &isOpenDialog), 2);
+    }
+
+    void testWorksWithoutDatabase()
+    {
+        restartWithoutDatabase();
+        connectKey({});
+
+        const AddCredentialDialog *const dialog = openFilledDialog();
+        QVERIFY(dialog);
+        pressEnter(dialog);
+
+        QTRY_VERIFY(m_key->account(NAME.toUtf8()));
+    }
+
+    /// Then it is not known any more which key it was
+    void testDoesNotWaitForUnknownKey()
+    {
+        restartWithoutDatabase();
+        connectKey({});
+        unplugKey();
+
+        const AddCredentialDialog *const dialog = openFilledDialog();
+        QVERIFY(dialog);
+        pressEnter(dialog);
+
+        QCOMPARE(messageText(dialog), QStringLiteral("No devices available"));
+    }
+
     void testOffersOnlyWhatKeyCanDo_data()
     {
         QTest::addColumn<Key>("key");

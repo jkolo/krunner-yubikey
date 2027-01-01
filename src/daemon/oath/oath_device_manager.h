@@ -137,20 +137,8 @@ public:
      */
     virtual OathDevice* getDevice(const QString &deviceId);
 
-    /**
-     * @brief Gets device by ID or first available device if ID is empty
-     * @param deviceId Device ID to get (empty = use first connected device)
-     * @return Pointer to device instance or nullptr if no devices available
-     *
-     * Convenience method that implements the common pattern:
-     * - If deviceId is not empty: returns getDevice(deviceId)
-     * - If deviceId is empty: returns first connected device
-     * - If no devices connected: returns nullptr
-     *
-     * This eliminates the repetitive pattern found throughout the codebase.
-     * Virtual to allow mocking in tests.
-     */
-    virtual OathDevice* getDeviceOrFirst(const QString &deviceId);
+    /// @return Whether there may be a key that is not in getConnectedDeviceIds() yet
+    [[nodiscard]] bool isLookingForKeys() const { return m_isStarting || !m_connecting.isEmpty(); }
 
     /**
      * @brief Acquires an RAII lease on a device, safe to use across thread boundaries (TASK-021)
@@ -181,6 +169,9 @@ public:
     virtual void removeDeviceFromMemory(const QString &deviceId);
 
 Q_SIGNALS:
+    /// Something that looked like a key was connected to, or was none. Then isLookingForKeys() can have changed.
+    void lookedForKeys();
+
     /**
      * @brief Emitted when a YubiKey device is connected
      * @param deviceId Device ID of the connected YubiKey
@@ -229,6 +220,7 @@ private:
     // Member variables
     CardReaderMonitor *m_readerMonitor;
     const Shared::OathSettings *m_config = nullptr;  ///< Not owned
+    bool m_isStarting = true;  ///< The monitor has not told yet which cards are there
 
     /// What happened to a card while a worker connects to it
     struct Connecting {

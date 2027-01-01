@@ -17,6 +17,7 @@ qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/org.kde.krunner1.xml
 add_library(yubikey_oath_core STATIC
     ${ADAPTOR_SOURCES}
     actions/action_controller.cpp
+    actions/action_tools.cpp
     actions/code_request.cpp
     actions/notifier.cpp
     clipboard/clipboard_manager.cpp

@@ -14,10 +14,8 @@
 #include "oath_settings.h"
 #include "services/code_calculation.h"
 #include "services/credential_service.h"
-#include "storage/oath_database.h"
 #include "ui/account_label.h"
 #include "ui/error_text.h"
-#include "utils/device_name_formatter.h"
 
 #include <KLocalizedString>
 
@@ -63,12 +61,9 @@ void CodeRequest::start()
 {
     m_focusDeadline.setRemainingTime(m_tools.focusDelay);
     // For the notifications, which can come when the key is gone
-    m_deviceName = DeviceNameFormatter::getDeviceDisplayName(m_deviceId, m_tools.database);
-    if (const OathDevice *const device = m_tools.devices->getDevice(m_deviceId)) {
-        m_model = device->deviceModel();
-    } else if (const std::optional<OathDatabase::DeviceRecord> record = m_tools.database->getDevice(m_deviceId)) {
-        m_model = DeviceModel(record->deviceModel);
-    }
+    const DeviceInfo key = m_tools.key(m_deviceId);
+    m_deviceName = key.deviceName;
+    m_model = key.model;
     m_accountName = m_credentialName;
     const QList<OathCredential> credentials = m_tools.credentials->getCredentials(m_deviceId);
     const auto credential = std::ranges::find(credentials, m_credentialName, &OathCredential::originalName);

@@ -60,14 +60,6 @@ OathDBusService::OathDBusService(QObject *parent)
 
     m_runner = std::make_unique<RunnerService>(m_service->tools(), *m_service->actions(), *m_service->dialogs(), connection);
 
-    // NOTE: Device lifecycle signals are connected in YubiKeyManagerObject constructor
-    // - deviceConnected -> addDevice (creates D-Bus objects for devices)
-    // - deviceDisconnected -> onDeviceDisconnected (updates State to Disconnected)
-    // - deviceForgotten -> removeDevice (removes from D-Bus completely)
-    //
-    // Device initialization from database happens in OathService via signal emission
-    // (see oath_service.cpp constructor - QTimer::singleShot for deviceConnected signals)
-
     qCInfo(OathDaemonLog) << "OathDBusService: D-Bus interface initialized (devices will be added via signals)";
 
     // Start PC/SC monitoring after D-Bus infrastructure is ready

@@ -67,6 +67,8 @@ protected:
 
     void startDaemon();
     void stopDaemon();
+    /// As if the file could not be opened
+    void restartWithoutDatabase();
     [[nodiscard]] YubiKeyOath::Daemon::OathService *service() const;
     /// @return nullptr if the key is not plugged in
     [[nodiscard]] YubiKeyOath::Daemon::OathDevice *device() const;
@@ -129,6 +131,8 @@ public:
 
     /// @return How many answers were kept back until now
     [[nodiscard]] int count() const { return m_state->held.available(); }
+    /// Keeps back no more answers, only those that it has already
+    static void stop();
     /// Lets the daemon have answers, also the ones that a key gives later
     void release(int answers = 1000) { m_state->free.release(answers); }
 

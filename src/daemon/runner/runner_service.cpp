@@ -121,7 +121,7 @@ void RunnerService::answer(const QString &client)
 void RunnerService::Run(const QString &matchId, const QString &actionId)
 {
     answer(message().service());  // Or else the key would calculate codes that nobody sees any more
-    const QString token = std::exchange(m_activationToken, {});
+    const QString token = m_activation.client == message().service() ? std::exchange(m_activation, {}).token : QString();
 
     const std::optional<RunnerTarget> target = findTarget(matchId, knownKeys(m_tools));
     if (!target) {
@@ -148,18 +148,21 @@ void RunnerService::run(const RunnerTarget &account, const QString &actionId, co
         return;
     }
     const bool copiesByDefault = m_tools.settings->primaryAction() == OathSettings::EnumPrimaryAction::Copy;
-    const bool copies = actionId.isEmpty() ? copiesByDefault : actionId == RunnerAction::COPY;
+    const bool copies = actionId == RunnerAction::COPY || (actionId != RunnerAction::TYPE && copiesByDefault);
     m_actions.start(copies ? CodeRequest::Action::Copy : CodeRequest::Action::Type, account.keyId, account.accountName);
 }
 
 void RunnerService::SetActivationToken(const QString &token)
 {
-    m_activationToken = token;
+    m_activation = {.client = message().service(), .token = token};
 }
 
 void RunnerService::Teardown()
 {
     answer(message().service());
+    if (m_activation.client == message().service()) {
+        m_activation = {};
+    }
 }
 
 } // namespace Daemon

@@ -30,6 +30,15 @@
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
 
+namespace {
+
+QString databaseFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/krunner-yubikey/devices.db";
+}
+
+} // namespace
+
 DaemonTest::DaemonTest() = default;
 DaemonTest::~DaemonTest() = default;
 
@@ -80,6 +89,9 @@ void DaemonTest::cleanup()
     m_wallet->unlock();  // or else the daemon would wait for it forever
     VirtualPcsc::setAnswerHook({});
     stopDaemon();
+    if (QDir().rmdir(databaseFile())) {  // from restartWithoutDatabase()
+        QVERIFY(QFile::rename(databaseFile() + ".away", databaseFile()));
+    }
     m_key.reset();
     QCOMPARE(VirtualPcsc::misuse(), QStringList());
     QCOMPARE(VirtualPcsc::openHandles(), 0);
@@ -94,6 +106,14 @@ void DaemonTest::startDaemon()
 void DaemonTest::stopDaemon()
 {
     m_daemon.reset();
+}
+
+void DaemonTest::restartWithoutDatabase()
+{
+    stopDaemon();
+    QVERIFY(QFile::rename(databaseFile(), databaseFile() + ".away"));
+    QVERIFY(QDir().mkdir(databaseFile()));
+    startDaemon();
 }
 
 OathService *DaemonTest::service() const
@@ -207,6 +227,11 @@ HeldAnswers::HeldAnswers(const QByteArray &command)
 
 HeldAnswers::~HeldAnswers()
 {
-    VirtualPcsc::setAnswerHook({});
+    stop();
     release();
+}
+
+void HeldAnswers::stop()
+{
+    VirtualPcsc::setAnswerHook({});
 }

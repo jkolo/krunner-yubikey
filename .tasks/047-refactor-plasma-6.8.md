@@ -7,13 +7,13 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 100 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 105 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
 A58–A60 przy recenzji. A61–A64 pochodzą z etapu 2, z nowych testów, a A65 z recenzji tego etapu. A66 była w dzienniku
 usługi po pierwszym sprawdzeniu z kluczem. A67–A75 znalazły się w etapie 3, przy pisaniu protokołu od nowa,
 a A76–A90 przy jego recenzjach. A91 i A92 znalazły się w testach etapu 4, a A93–A98 przy jego recenzji. A99 zgłosił użytkownik przy trzecim sprawdzeniu.
-A100 wyszła przy usuwaniu obiektów kont w etapie 5.
+A100 wyszła przy usuwaniu obiektów kont w etapie 5, a A101–A105 przy recenzji tego etapu.
 
 ## Decyzje właściciela
 
@@ -32,7 +32,7 @@ A100 wyszła przy usuwaniu obiektów kont w etapie 5.
 | 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzony z YubiKeyem |
 | 3 | Protokół, błędy, modele | zrobiony 2026-12-23, sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem (aplikacja sekretów 4.14.0) |
 | 4 | Akcje, powiadomienia, wpisywanie | zrobiony i sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem, poprawka A99 także |
-| 5 | Wyniki w KRunnerze | w toku |
+| 5 | Wyniki w KRunnerze | zrobiony 2027-01-01, czeka na sprawdzenie z YubiKeyem i Nitrokeyem |
 | 6 | Okno ustawień | otwarty |
 | 7 | Klucze i wątki | otwarty |
 | – | Zakończenie: dokumentacja, raport | otwarty |
@@ -91,7 +91,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A38 | Klucz widoczny w dwóch czytnikach rozłącza się po wyjęciu z drugiego | `daemon/oath/oath_device_manager.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
 | A39 | Klucz włożony do 500 ms po „Zapomnij” zostaje niewidoczny; hasło zapomnianego klucza może zostać | `device_lifecycle_service.cpp` | niska | wcześniejsze zadanie | 7 | otwarte |
 | A40 | Nieudane połączenie z kluczem nie jest ponawiane; „limit czasu” połączenia nie działa (usunięty w etapie 1 razem z B06) | `daemon/oath/oath_device_manager.cpp` (`onConnected()`) | średnia | wcześniejsze zadanie | 7 | otwarte. Ponawiać też nieudany odczyt listy kont: klucz w stanie „błąd” wraca dziś dopiero po ponownym włożeniu |
-| A41 | Jeden zajęty klucz może zająć wszystkie wątki robocze; część pracy z kartą idzie drugą pulą | `daemon/infrastructure/pcsc_worker_pool.cpp`, `credential_service.cpp:463` | średnia | czytanie | 7 | otwarte |
+| A41 | Jeden zajęty klucz może zająć wszystkie wątki robocze; część pracy z kartą idzie drugą pulą | `daemon/infrastructure/pcsc_worker_pool.cpp`, `credential_service.cpp:463` | średnia | czytanie, recenzja etapu 5, test | 5, 7 | częściowo naprawione w etapie 5, bo przy kodach w wynikach wystarczało kilka liter, żeby zajęty klucz zatrzymał pozostałe: każdy klucz ma kolejkę, przez którą idą kody, hasła i łączenie. `test_pcsc_worker_pool`, `test_runner_service` (`testBusyKeyDoesNotHoldUpOthers`). Odczyt kont, dodawanie i usuwanie przejdą do niej w etapie 7 |
 | A42 | Zrzut ekranu do odczytu kodu QR blokuje wątek główny | `daemon/utils/screenshot_capturer.cpp:253` | średnia | czytanie | 5 | naprawione: `test_add_credential` (`testWaitsForSlowDesktop`, `testReadsEveryKindOfPicture`). Do tego: `formatMap` porównywał teksty, a KWin podaje liczbę (`QImage::Format`), `stride` był pomijany, przerwa dłuższa niż 1 s w środku obrazu uchodziła za jego koniec. Zamiast wątku z planu potok czyta pętla zdarzeń (`QSocketNotifier`) |
 | A43 | Adres `otpauth://`: etykieta dekodowana dwa razy, „+” nie staje się spacją | `daemon/utils/otpauth_uri_parser.cpp:43` | niska | czytanie | 3 | naprawione: `test_otpauth_uri_parser` (`testNames`). W wartościach zostawały też `%2B` i `%25`, a adres z odstępem na końcu był odrzucany |
 | A44 | Wynik skrócony bez maski `0x7FFFFFFF` | `oath_protocol.cpp` (`formatCode()`) | niska | czytanie, yubikit | 1 | naprawione: `test_oath_protocol` (`testFormatCodeOfUnusualKeys`) |
@@ -151,6 +151,11 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A98 | „Zapomnij” nie kończy akcji, która czeka na ten klucz. Czas na podłączenie klucza nie liczy się od nowa, gdy klucz już raz wrócił | `daemon/actions/action_controller.cpp`, `code_request.cpp` | niska | recenzja etapu 4, test | 4 | naprawione: `test_actions` (`testForgetEndsAction`, `testWaitsForKeyAsLongEachTime`) |
 | A99 | Odliczanie do dotknięcia pokazuje czas z ustawień (do 60 s), ale klucz sam rezygnuje po około 15 s (YubiKey 5.4.3: 14,4 s), więc dłuższy czas nic nie daje, a przy wartości 0 („bez limitu”) też kończy klucz | `daemon/actions/code_request.cpp`, `config/oath_config.ui` | średnia | trzecie sprawdzenie, dziennik, test | 4 | naprawione: klucz dostaje polecenie jeszcze raz, dopóki do końca odliczania zostały co najmniej 3 s; opis wartości 0 mówi, że decyduje klucz. `test_actions` (`testAsksKeyAgainThatHasGivenUp`, `testDoesNotAskKeyAgainShortlyBeforeEnd`) |
 | A100 | Otwarte okno ustawień nie dowiaduje się, kiedy klucz był ostatnio widziany: usługa zapowiada zmiany `LastSeen`, ale ich nie wysyła | `daemon/dbus/oath_device_object.cpp` | niska | czytanie, test | 5 | naprawione: `test_key_models` (`testTellsWhenKeyWasLastSeen`) |
+| A101 | Wyszukiwanie nie czeka na klucz, z którym usługa dopiero się łączy, ani na pierwsze spojrzenie na czytniki po jej starcie, więc pierwsze wyniki bywają puste | `daemon/runner/runner_search.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: `test_runner_service` (`testWaitsForKeyThatIsBeingRead`, `testFirstSearchWaitsForKeys`, `testFirstSearchDoesNotWaitForNothing`, `testDoesNotWaitForOtherCard`) |
+| A102 | Gdy bazy nie da się otworzyć, KRunner nie pokazuje kont podłączonego klucza, a okno dodawania czeka bez końca na klucz bez identyfikatora | `daemon/runner/runner_search.cpp`, `daemon/ui/key_dialogs.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: `test_runner_service` (`testFindsAccountsWithoutDatabase`), `test_add_credential` (`testWorksWithoutDatabase`, `testDoesNotWaitForUnknownKey`) |
+| A103 | Drugie `AddCredential` z innym kontem nie otwiera okna, tylko pokazuje poprzednie | `daemon/ui/key_dialogs.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: `test_add_credential` (`testOpensOneWindowForEachAccount`) |
+| A104 | Pytanie o usunięcie pojawia się także dla konta, którego już nie ma | `daemon/ui/key_dialogs.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: od razu powiadomienie z powodem. `test_key_dialogs` (`testDoesNotAskForNothing`) |
+| A105 | Drobne przy `Run()` i w oknie hasła: token aktywacji jednego programu trafia do okna innego, nieznana akcja wpisuje kod, po błędzie innym niż „Błędne hasło” pole hasła traci fokus | `daemon/runner/runner_service.cpp`, `daemon/ui/password_dialog.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: `test_runner_service` (`testTokenBelongsToOneProgram`, `testForgetsTokenAfterSearch`, `testCopiesAndTypes`), `test_key_dialogs` (`testKeepsPasswordIfKeyIsGone`) |
 
 ### B. Budowa programu
 

@@ -44,8 +44,12 @@ void PasswordDialog::showResult(const OathResult<void> &result)
 void PasswordDialog::setChecking(bool isChecking)
 {
     m_isChecking = isChecking;
-    findChild<KPasswordLineEdit *>()->setEnabled(!isChecking);
     buttonBox()->button(QDialogButtonBox::Ok)->setEnabled(!isChecking);
+    auto *const field = findChild<KPasswordLineEdit *>();
+    field->setEnabled(!isChecking);
+    if (!isChecking) {
+        field->setFocus();  // It has lost the focus when it was disabled
+    }
 }
 
 } // namespace Daemon

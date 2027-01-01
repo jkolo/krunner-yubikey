@@ -5,14 +5,13 @@
 
 #include "runner_search.h"
 
-#include "actions/code_request.h"
+#include "actions/action_tools.h"
 #include "dbus/oath_manager_object.h"
 #include "oath/oath_device.h"
 #include "oath/oath_device_manager.h"
 #include "oath_settings.h"
 #include "services/code_calculation.h"
 #include "services/credential_service.h"
-#include "storage/oath_database.h"
 
 #include <QTimer>
 
@@ -27,17 +26,16 @@ using namespace std::chrono_literals;
 QList<RunnerKey> knownKeys(const ActionTools &tools)
 {
     QList<RunnerKey> keys;
-    const QList<OathDatabase::DeviceRecord> records = tools.database->getAllDevices();
-    for (const OathDatabase::DeviceRecord &record : records) {
-        const OathDevice *const device = tools.devices->getDevice(record.deviceId);
+    const QList<DeviceInfo> infos = tools.keys();
+    for (const DeviceInfo &info : infos) {
         keys << RunnerKey{
-            .id = record.deviceId,
-            .publicId = OathManagerObject::publicId(record.deviceId, record.serialNumber),
-            .name = record.deviceName,
-            .model = DeviceModel(record.deviceModel),
-            .state = device ? device->state() : DeviceState::Disconnected,
-            .isLocked = device && !device->hasValidPassword(),
-            .accounts = tools.credentials->getCredentials(record.deviceId),
+            .id = info._internalDeviceId,
+            .publicId = OathManagerObject::publicId(info._internalDeviceId, info.serialNumber),
+            .name = info.deviceName,
+            .model = info.model,
+            .state = info.state,
+            .isLocked = info.isConnected() && !info.hasValidPassword,
+            .accounts = tools.credentials->getCredentials(info._internalDeviceId),
         };
     }
     return keys;
@@ -56,6 +54,7 @@ RunnerSearch::RunnerSearch(const ActionTools &tools, QString query)
     };
     connect(m_tools.devices, &OathDeviceManager::credentialCacheFetchedForDevice, this, update);
     connect(m_tools.devices, &OathDeviceManager::deviceDisconnected, this, update);
+    connect(m_tools.devices, &OathDeviceManager::lookedForKeys, this, update);
     QTimer::singleShot(1s, this, &RunnerSearch::finished);
 }
 
@@ -69,7 +68,7 @@ RunnerSearch::~RunnerSearch()
 bool RunnerSearch::isComplete() const
 {
     const QStringList keyIds = m_tools.devices->getConnectedDeviceIds();
-    return m_missingCodes == 0 && std::ranges::none_of(keyIds, [this](const QString &keyId) {
+    return m_missingCodes == 0 && !m_tools.devices->isLookingForKeys() && std::ranges::none_of(keyIds, [this](const QString &keyId) {
         const OathDevice *const key = m_tools.devices->getDevice(keyId);
         return key && isDeviceStateTransitional(key->state());
     });
@@ -107,7 +106,8 @@ void RunnerSearch::askForCodes()
             }
             m_codes.insert(id, {});
             ++m_missingCodes;
-            const std::shared_ptr<CodeCalculation> calculation = m_tools.credentials->calculateCode(keyId, account.originalName);
+            const std::shared_ptr<CodeCalculation> calculation =
+                m_tools.credentials->calculateCode(keyId, account.originalName, PcscOperationPriority::Normal);
             m_calculations.push_back(calculation);
             connect(calculation.get(), &CodeCalculation::finished, this, [this, id](const OathResult<GenerateCodeResult> &code) {
                 if (code) {

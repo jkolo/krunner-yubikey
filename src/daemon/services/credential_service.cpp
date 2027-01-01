@@ -156,7 +156,8 @@ QFuture<OathResult<void>> CredentialService::changeAccounts(const QString &devic
     });
 }
 
-std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString &deviceId, const QString &credentialName)
+std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString &deviceId, const QString &credentialName,
+                                                                  PcscOperationPriority priority)
 {
     const CodeId id(deviceId, credentialName);
     if (const std::shared_ptr<CodeCalculation> running = m_calculations.value(id);
@@ -188,7 +189,7 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
     if (std::ranges::any_of(std::as_const(m_calculations).asKeyValueRange(), isBlinking)) {
         calculation->waitForTouch();
     }
-    [[maybe_unused]] const auto future = QtConcurrent::run([this, device = *std::move(device), calculation, id] mutable {
+    PcscWorkerPool::instance().submit(deviceId, [this, device = *std::move(device), calculation, id] mutable {
         const auto onCalculation = [&calculation](const OathCredential &credential) {
             if (!calculation->tryEnter(CodeCalculation::Stage::Begun)) {
                 return false;
@@ -197,7 +198,10 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
                                       Qt::QueuedConnection);
             return true;
         };
-        const OathResult<GenerateCodeResult> code = device->generateCode(id.second, onCalculation);
+        // Do not even select the application for something that was given up while it was waiting
+        const OathResult<GenerateCodeResult> code = calculation->m_stage == CodeCalculation::Stage::GivenUp
+            ? std::unexpected(OathError{.kind = OathError::Kind::Cancelled})
+            : device->generateCode(id.second, onCalculation);
         if (!code && code.error().kind != OathError::Kind::Cancelled) {
             qCWarning(OathDaemonLog) << "CredentialService: No code from device" << id.first << "-" << code.error();
         }
@@ -211,7 +215,7 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
             }
             calculation->finish(code);
         }, Qt::QueuedConnection);
-    });
+    }, priority);
     return calculation;
 }
 

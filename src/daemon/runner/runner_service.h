@@ -84,7 +84,10 @@ private:
     ActionController &m_actions;
     KeyDialogs &m_dialogs;
     QDBusConnection m_bus;
-    QString m_activationToken;  ///< For the next Run()
+    struct {
+        QString client;  ///< The program that has sent it. Somebody else has not got the click of the user.
+        QString token;
+    } m_activation;  ///< For the next Run()
     std::map<QString, Waiting> m_searches;  ///< By the name of the program on the bus. Each one only needs the last.
 };
 

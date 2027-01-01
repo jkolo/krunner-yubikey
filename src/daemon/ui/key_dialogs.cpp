@@ -14,8 +14,6 @@
 #include "password_dialog.h"
 #include "services/credential_service.h"
 #include "services/password_service.h"
-#include "storage/oath_database.h"
-#include "utils/device_name_formatter.h"
 
 #include <KLocalizedString>
 #include <KMessageDialog>
@@ -24,11 +22,27 @@
 
 #include <QIcon>
 
+#include <algorithm>
 #include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
+
+namespace {
+
+OathError::Kind whyAccountIsMissing(const OathDevice *key)
+{
+    if (!key) {
+        return OathError::Kind::CardGone;
+    }
+    if (key->hasReadCredentials()) {
+        return OathError::Kind::NoSuchCredential;
+    }
+    return key->state() == DeviceState::Ready ? OathError::Kind::PasswordRequired : OathError::Kind::NotReady;
+}
+
+} // namespace
 
 KeyDialogs::KeyDialogs(const ActionTools &tools, PasswordService &passwords)
     : m_tools(tools)
@@ -66,16 +80,11 @@ void KeyDialogs::open(const Question &question, QDialog *dialog, const QString &
 
 void KeyDialogs::addAccount(const QString &keyId, const OathCredentialData &account, const QString &activationToken)
 {
-    const Question question(Kind::Adding, keyId, QString());
+    const Question question(Kind::Adding, keyId, account.name);
     if (raise(question, activationToken)) {
         return;
     }
-    QList<DeviceInfo> keys;
-    const QList<OathDatabase::DeviceRecord> records = m_tools.database->getAllDevices();
-    for (const OathDatabase::DeviceRecord &record : records) {
-        keys << describe(record.deviceId);
-    }
-    auto *const dialog = new AddCredentialDialog(account, keys, keyId);
+    auto *const dialog = new AddCredentialDialog(account, m_tools.keys(), keyId);
 
     std::stop_source closing;
     connect(dialog, &AddCredentialDialog::credentialReadyToSave, this,
@@ -119,7 +128,7 @@ void KeyDialogs::askForPassword(const QString &keyId, const QString &activationT
     if (raise(question, activationToken)) {
         return;
     }
-    const DeviceInfo key = describe(keyId);
+    const DeviceInfo key = m_tools.key(keyId);
     auto *const dialog = new PasswordDialog(key.deviceName);
     dialog->setIcon(QIcon::fromTheme(key.model.iconName()));
     connect(dialog, &PasswordDialog::entered, this, [this, dialog, keyId](const QString &password) { tryPassword(dialog, keyId, password); });
@@ -133,7 +142,7 @@ void KeyDialogs::tryPassword(const QPointer<PasswordDialog> &dialog, const QStri
         QMetaObject::invokeMethod(this, [this, dialog, keyId, saved] {
             const bool isAccepted = saved || saved.error().kind == OathError::Kind::PasswordNotSaved;
             if (isAccepted && !saved) {
-                m_tools.notifier->showProblem(describe(keyId).deviceName, errorText(saved.error()));
+                m_tools.notifier->showProblem(m_tools.key(keyId).deviceName, errorText(saved.error()));
             }
             if (dialog) {
                 dialog->showResult(isAccepted ? OathResult<void>() : saved);
@@ -148,7 +157,11 @@ void KeyDialogs::askToDelete(const QString &keyId, const QString &accountName, c
     if (raise(question, activationToken)) {
         return;
     }
-    const DeviceInfo key = describe(keyId);
+    if (!std::ranges::contains(m_tools.credentials->getCredentials(keyId), accountName, &OathCredential::originalName)) {
+        m_tools.notifier->showProblem(accountName, errorText({.kind = whyAccountIsMissing(m_tools.devices->getDevice(keyId))}));
+        return;
+    }
+    const DeviceInfo key = m_tools.key(keyId);
     QString text = i18n("<p>Delete '%1' from '%2'?</p><p>This action cannot be undone.</p>", accountName.toHtmlEscaped(),
                         key.deviceName.toHtmlEscaped());
     if (key.model.needsTouchToDelete(key.firmwareVersion)) {
@@ -169,18 +182,6 @@ void KeyDialogs::askToDelete(const QString &keyId, const QString &accountName, c
         });
     });
     open(question, dialog, activationToken);
-}
-
-DeviceInfo KeyDialogs::describe(const QString &keyId) const
-{
-    DeviceInfo key;
-    key._internalDeviceId = keyId;
-    key.deviceName = DeviceNameFormatter::getDeviceDisplayName(keyId, m_tools.database);
-    if (const std::optional<OathDatabase::DeviceRecord> record = m_tools.database->getDevice(keyId)) {
-        key.model = DeviceModel(record->deviceModel);
-        key.firmwareVersion = record->firmwareVersion;
-    }
-    return key;
 }
 
 } // namespace Daemon

@@ -33,6 +33,7 @@
 #include "helpers/outcome.h"
 #include "mocks/mock_oath_database.h"
 #include "mocks/mock_secret_storage.h"
+#include "mocks/other_card.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 #include "mocks/virtual_yubikey.h"
@@ -53,12 +54,6 @@ const QString NAME = QStringLiteral("GitHub:user");
 const QString SECRET = QStringLiteral("JBSWY3DPEHPK3PXP");
 
 using Request = std::function<void(CredentialService &, PasswordService &)>;
-
-/// A smart card without the OATH application
-class OtherCard : public VirtualOathDevice
-{
-    QByteArray execute(const Command &) override { return statusWord(0x6A82); }
-};
 
 /// Tells nothing but the version of its OATH application, 5.4.3
 class NamelessKey : public VirtualOathDevice

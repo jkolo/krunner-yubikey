@@ -5,12 +5,14 @@
 
 #include <KMessageDialog>
 #include <KPasswordDialog>
+#include <KPasswordLineEdit>
 #include <KTitleWidget>
 
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QPushButton>
+#include <QStyle>
 #include <QTest>
 
 #include <algorithm>
@@ -149,6 +151,7 @@ private Q_SLOTS:
 
         QTRY_COMPARE(errorIn(dialog), "Device not found");
         QCOMPARE(dialog->password(), PASSWORD);
+        QVERIFY(dialog->findChild<KPasswordLineEdit *>()->isAncestorOf(dialog->focusWidget()));
         plugInKey();
         waitForLockedKey();
         button(dialog, QDialogButtonBox::Ok)->click();
@@ -280,7 +283,38 @@ private Q_SLOTS:
 
         const KMessageDialog *const dialog = openDialog<KMessageDialog>();
         QVERIFY(dialog);
-        QVERIFY(std::ranges::any_of(dialog->findChildren<QLabel *>(), [](const QLabel *label) { return !label->pixmap().isNull(); }));
+        const QIcon warning = QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning);
+        QVERIFY(std::ranges::any_of(dialog->findChildren<QLabel *>(), [&warning](const QLabel *label) {
+            const QPixmap shown = label->pixmap();
+            return !shown.isNull() && shown.toImage() == warning.pixmap(shown.size()).toImage();
+        }));
+    }
+
+    void testDoesNotAskForNothing_data()
+    {
+        QTest::addColumn<std::function<void()>>("prepare");
+        QTest::addColumn<QString>("problem");
+
+        QTest::newRow("no such account") << std::function([this] { connectKey({ACCOUNT}); }) << "Credential not found on the device";
+        QTest::newRow("locked key") << std::function([this] { connectLockedKey(); }) << "Enter the password of the device first";
+        QTest::newRow("key unplugged") << std::function([this] {
+            connectKey({ACCOUNT});
+            unplugKey();
+        }) << "Device not found";
+    }
+
+    /// Something in the meantime can have deleted the account that KRunner still shows
+    void testDoesNotAskForNothing()
+    {
+        QFETCH(std::function<void()>, prepare);
+        prepare();
+
+        choose("Mail:somebody", "delete");
+
+        QTRY_COMPARE(m_notifications->open().size(), 1);
+        QCOMPARE(m_notifications->open().first().title, "Mail:somebody");
+        QTEST(m_notifications->open().first().text, "problem");
+        QVERIFY(openDialogs<KMessageDialog>().isEmpty());
     }
 
     void testTellsWhyAccountIsStillThere()

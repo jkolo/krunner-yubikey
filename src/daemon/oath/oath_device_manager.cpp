@@ -30,6 +30,10 @@ OathDeviceManager::OathDeviceManager(QObject* parent)
             this, &OathDeviceManager::onCardRemoved);
     connect(m_readerMonitor, &CardReaderMonitor::pcscServiceLost,
             this, &OathDeviceManager::onPcscServiceLost);
+    connect(m_readerMonitor, &CardReaderMonitor::firstLookDone, this, [this] {
+        m_isStarting = false;
+        Q_EMIT lookedForKeys();
+    });
 }
 
 OathDeviceManager::~OathDeviceManager()
@@ -129,6 +133,7 @@ void OathDeviceManager::onConnected(const QString &readerName, OathResult<std::u
     } else {
         qCWarning(OathDeviceManagerLog) << "Could not connect to the card in" << readerName << "-" << device.error();
     }
+    Q_EMIT lookedForKeys();
 }
 
 int OathDeviceManager::rateLimitMs() const
@@ -295,22 +300,6 @@ OathDevice* OathDeviceManager::getDevice(const QString &deviceId)
         return it->second.device.get();
     }
     return nullptr;
-}
-
-OathDevice* OathDeviceManager::getDeviceOrFirst(const QString &deviceId)
-{
-    if (!deviceId.isEmpty()) {
-        // Specific device requested
-        return getDevice(deviceId);
-    }
-
-    // Get first available device
-    const QStringList connectedIds = getConnectedDeviceIds();
-    if (connectedIds.isEmpty()) {
-        return nullptr;
-    }
-
-    return getDevice(connectedIds.first());
 }
 
 void OathDeviceManager::removeDeviceFromMemory(const QString &deviceId)

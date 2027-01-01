@@ -16,6 +16,7 @@
 #include <stop_token>
 #include <utility>
 
+#include "infrastructure/pcsc_worker_pool.h"
 #include "oath/oath_device.h"
 #include "oath_error.h"
 #include "types/oath_credential.h"
@@ -85,8 +86,12 @@ public:
      *
      * Returns at once. The key can take any length of time, because another application may use it. Who does not want to
      * wait any longer calls CodeCalculation::giveUp().
+     *
+     * @param priority Compared to everything else that waits for this key
      */
-    [[nodiscard]] std::shared_ptr<CodeCalculation> calculateCode(const QString &deviceId, const QString &credentialName);
+    [[nodiscard]] std::shared_ptr<CodeCalculation>
+    calculateCode(const QString &deviceId, const QString &credentialName,
+                  PcscOperationPriority priority = PcscOperationPriority::UserInteraction);
 
 private:
     using Change = std::function<OathResult<void>(OathDevice &device, const OathDevice::OnTouchRequired &onTouchRequired)>;

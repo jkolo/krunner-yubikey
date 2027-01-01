@@ -13,9 +13,12 @@
 
 #include <memory>
 
+#include "daemon/infrastructure/pcsc_worker_pool.h"
 #include "daemon/runner/runner_service.h"
 #include "fakes/fake_portal.h"
 #include "helpers/daemon_test.h"
+#include "mocks/fake_window_system.h"
+#include "mocks/other_card.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 
@@ -33,8 +36,10 @@ const VirtualAccount WITH_TOUCH{.name = "1500000000/Safe:user", .touch = true};
 const VirtualAccount COUNTED{.name = "Mail:user", .type = OathType::HOTP};
 
 constexpr quint8 CALCULATE = 0xA2;
+constexpr quint8 SELECT = 0xA4;
 const QByteArray CALCULATE_COMMAND = QByteArray::fromHex("00a2");
 const QByteArray CALCULATE_ALL_COMMAND = QByteArray::fromHex("00a40001");
+const QByteArray SELECT_COMMAND = QByteArray::fromHex("00a404");
 
 QStringList texts(const RunnerMatches &matches)
 {
@@ -79,6 +84,7 @@ protected Q_SLOTS:
     void init()
     {
         m_portal->clear();
+        FakeWindowSystem::clear();
         DaemonTest::init();
     }
 
@@ -279,6 +285,32 @@ private Q_SLOTS:
         QCOMPARE(m_key->commands(CALCULATE).size(), 2);
     }
 
+    /// Every letter begins a new search, and each one wants the codes of all accounts
+    void testBusyKeyDoesNotHoldUpOthers()
+    {
+        connectKey({{.name = "Shop:1"}, {.name = "Shop:2"}, {.name = "Shop:3"}, {.name = "Shop:4"}, {.name = "Shop:5"}});
+        const auto nitrokey = std::make_shared<VirtualNitrokey>(KEY_ID);
+        nitrokey->addAccount(BANK);
+        VirtualPcsc::plugIn(NITROKEY_READER, nitrokey);
+        QTRY_VERIFY(hasAccount(BANK.name, NITROKEY_ID));
+        showCodes();
+        HeldAnswers answers(CALCULATE_COMMAND);
+        search("sh");
+        QTRY_COMPARE(answers.count(), 1);
+        answers.stop();
+        for (const char *const query : {"sho", "shop", "shop:", "shop", "sho"}) {
+            search(query);
+        }
+
+        choose(BANK.name, "copy", NITROKEY_ID);
+
+        QTRY_COMPARE_WITH_TIMEOUT(QApplication::clipboard()->text(), BANK_CODE, 2000);
+        const qsizetype commands = m_key->commands(SELECT).size();
+        answers.release();
+        PcscWorkerPool::instance().waitForDone();
+        QCOMPARE(m_key->commands(SELECT).size(), commands);  // Nobody waits for these codes any more
+    }
+
     /// Such a key would wait for a touch that nobody has asked for
     void testCalculatesNothingIfKeyDoesNotTellAboutTouch_data()
     {
@@ -301,10 +333,19 @@ private Q_SLOTS:
         QTEST(found("ban").first(), "shown");
     }
 
+    void testWaitsForKeyThatIsBeingRead_data()
+    {
+        QTest::addColumn<QByteArray>("command");
+
+        QTest::newRow("finds out what it is") << SELECT_COMMAND;
+        QTest::newRow("lists its accounts") << CALCULATE_ALL_COMMAND;
+    }
+
     /// The user may search at once after the key was plugged in
     void testWaitsForKeyThatIsBeingRead()
     {
-        HeldAnswers answers(CALCULATE_ALL_COMMAND);
+        QFETCH(QByteArray, command);
+        HeldAnswers answers(command);
         m_key = std::make_shared<VirtualYubiKey>(KEY_ID);
         m_key->addAccount(BANK);
         plugInKey();
@@ -317,6 +358,68 @@ private Q_SLOTS:
 
         QTRY_VERIFY(reply.isFinished());
         QCOMPARE(texts(reply.value()), QStringList("Bank (user)"));
+    }
+
+    /// KRunner starts the daemon if it does not run, for example after an update
+    void testFirstSearchWaitsForKeys()
+    {
+        connectKey({BANK});
+        stopDaemon();
+        startDaemon();
+
+        QCOMPARE(found("ban"), QStringList("Bank (user)"));
+    }
+
+    void testFirstSearchDoesNotWaitForNothing_data()
+    {
+        QTest::addColumn<bool>("isServiceRunning");
+
+        QTest::newRow("no reader") << true;
+        QTest::newRow("no PC/SC service") << false;
+    }
+
+    void testFirstSearchDoesNotWaitForNothing()
+    {
+        QFETCH(bool, isServiceRunning);
+        stopDaemon();
+        VirtualPcsc::setServiceRunning(isServiceRunning);
+        startDaemon();
+        QElapsedTimer timer;
+        timer.start();
+
+        QCOMPARE(found("ban"), QStringList());
+
+        QCOMPARE_LT(timer.elapsed(), 500);
+    }
+
+    /// There are other cards than keys
+    void testDoesNotWaitForOtherCard()
+    {
+        HeldAnswers answers(SELECT_COMMAND);
+        VirtualPcsc::placeCard(READER, std::make_shared<OtherCard>());
+        QTRY_COMPARE(answers.count(), 1);
+        const QDBusPendingReply<RunnerMatches> reply = search("ban");
+        QTest::qWait(100);
+        QVERIFY(!reply.isFinished());
+        QElapsedTimer timer;
+        timer.start();
+
+        answers.release();
+
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE_LT(timer.elapsed(), 500);
+    }
+
+    /// The names of the keys are in there, but the accounts come from the key itself
+    void testFindsAccountsWithoutDatabase()
+    {
+        restartWithoutDatabase();
+        connectKey({BANK});
+
+        QCOMPARE(found("ban"), QStringList("Bank (user)"));
+        QCOMPARE(found("totp").size(), 1);
+        choose(BANK.name, "copy");
+        QTRY_COMPARE(QApplication::clipboard()->text(), BANK_CODE);
     }
 
     void testDoesNotWaitLongForKey()
@@ -343,6 +446,7 @@ private Q_SLOTS:
         QTest::newRow("Enter types") << Primary::Type << "" << true;
         QTest::newRow("copy") << Primary::Type << "copy" << false;
         QTest::newRow("type") << Primary::Copy << "type" << true;
+        QTest::newRow("unknown") << Primary::Copy << "something else" << false;
     }
 
     void testCopiesAndTypes()
@@ -380,6 +484,43 @@ private Q_SLOTS:
         QTRY_COMPARE(m_notifications->open().size(), 1);
         QCOMPARE(m_notifications->open().first().event, "problem");
         QCOMPARE(m_notifications->open().first().text, "Device not found");
+    }
+
+    /// The token is for one window of the program that the user is working with
+    void testTokenBelongsToOneProgram()
+    {
+        connectKey({BANK});
+        QDBusConnection other = QDBusConnection::connectToBus(m_session.busAddress(), "other client");
+        const QString id = QStringLiteral("yubikey_%1_").arg(KEY_ID) + BANK.name;
+
+        callRunner("SetActivationToken", {"token"});
+        QTest::qWait(50);
+        other.asyncCall(message(RunnerService::PATH, "org.kde.krunner1", "Run", {QString("add-oath-to-dev_" + KEY_ID), ""}));
+        QTRY_COMPARE(FakeWindowSystem::activations().size(), 1);
+        callRunner("Run", {id, "delete"});
+        QTRY_COMPARE(FakeWindowSystem::activations().size(), 2);
+        callRunner("Run", {id, "delete"});
+        QTRY_COMPARE(FakeWindowSystem::activations().size(), 3);
+
+        const QList<FakeWindowSystem::Activation> expected{
+            {"Add OATH Credential", {}},
+            {"Delete Credential?", "token"},
+            {"Delete Credential?", {}},
+        };
+        QCOMPARE(FakeWindowSystem::activations(), expected);
+    }
+
+    /// The user has chosen something else after all, or nothing
+    void testForgetsTokenAfterSearch()
+    {
+        connectKey({BANK});
+
+        callRunner("SetActivationToken", {"token"});
+        callRunner("Teardown");
+        choose(BANK.name, "delete");
+
+        QTRY_COMPARE(FakeWindowSystem::activations().size(), 1);
+        QCOMPARE(FakeWindowSystem::activations().first(), (FakeWindowSystem::Activation{"Delete Credential?", {}}));
     }
 
     void testLogsNothingPrivate()

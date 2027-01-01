@@ -54,6 +54,9 @@ Q_SIGNALS:
     /// The card is gone, alone or together with its reader. Handles of this card are useless now.
     void cardRemoved(const QString &readerName);
 
+    /// Comes once, after the signals for the cards that were there at the start. Also if there are none, or no PC/SC service.
+    void firstLookDone();
+
     /**
      * @brief The PC/SC service stopped, so all card handles are useless now
      *
@@ -76,6 +79,7 @@ private:
      * @return False if the PC/SC service is gone
      */
     bool watchReaders();
+    void endFirstLook();
     void updateReaderList(const QList<QByteArray> &readers);
     void updateReader(const QByteArray &reader, DWORD state);
     void removeReader(const QByteArray &reader);
@@ -87,6 +91,7 @@ private:
     SCARDCONTEXT m_context = 0;
 
     // Only used in run()
+    bool m_isFirstLook = true;
     QMap<QByteArray, DWORD> m_readers;  ///< state of each reader when last seen
     DWORD m_readerEvents = 0;  ///< how often PC/SC has added or removed a reader, 0 if not known
     int m_unseenEvents = 0;    ///< how many of these the monitor has not seen (yet)

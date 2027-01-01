@@ -13,7 +13,7 @@
 #include <stop_token>
 #include <tuple>
 
-#include "actions/code_request.h"
+#include "actions/action_tools.h"
 #include "types/oath_credential_data.h"
 #include "types/yubikey_value_types.h"
 
@@ -61,9 +61,6 @@ private:
     void save(const QPointer<AddCredentialDialog> &dialog, const Shared::OathCredentialData &account, const QString &keyId,
               const std::stop_token &closed);
     void tryPassword(const QPointer<PasswordDialog> &dialog, const QString &keyId, const QString &password);
-
-    /// @return The name of the key, and what it is
-    [[nodiscard]] Shared::DeviceInfo describe(const QString &keyId) const;
 
     const ActionTools m_tools;
     PasswordService &m_passwords;

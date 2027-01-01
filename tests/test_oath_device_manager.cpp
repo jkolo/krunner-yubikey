@@ -8,7 +8,6 @@
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
-#include <QThreadPool>
 #include <QtConcurrent>
 
 #include <algorithm>
@@ -79,7 +78,6 @@ public:
         VirtualPcsc::setCommandHook({});
         // The worker can still be in the hook
         PcscWorkerPool::instance().waitForDone();
-        QThreadPool::globalInstance()->waitForDone();
     }
 
     Q_DISABLE_COPY_MOVE(HeldCommand)
@@ -124,7 +122,6 @@ private Q_SLOTS:
     void cleanup()
     {
         m_manager.reset();
-        QThreadPool::globalInstance()->waitForDone();
         PcscWorkerPool::instance().waitForDone();
         QCOMPARE(VirtualPcsc::misuse(), QStringList());
         QCOMPARE(VirtualPcsc::openHandles(), 0);
@@ -216,7 +213,7 @@ private Q_SLOTS:
 
         m_manager->startMonitoring();
         QTRY_COMPARE(m_connected->count(), 1);
-        m_manager->getDevice(m_connected->first().first().toString())->updateCredentialCacheAsync();
+        m_manager->readCredentials(*m_manager->getDevice(m_connected->first().first().toString()));
         finishWork();
 
         const QMutexLocker locker(&mutex);
@@ -347,7 +344,8 @@ private Q_SLOTS:
 
         VirtualPcsc::placeCard(READER, newCard);
         VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::Warm);
-        const QFuture<QString> request = QtConcurrent::run([&lease] { return outcome(lease->fetchCredentials()); });
+        const QFuture<QString> request = QtConcurrent::run([&lease] { return outcome(lease->readCredentials()); });
+        QTRY_VERIFY(request.isFinished());
 
         QCOMPARE(request.result(), "CardGone");
         QTRY_COMPARE(m_manager->getConnectedDeviceIds(), connected);
@@ -364,7 +362,7 @@ private Q_SLOTS:
         key->resetOath(OTHER_KEY_ID);
         VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::PowerCut);
 
-        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        m_manager->readCredentials(*m_manager->getDevice(KEY_ID));
 
         QTRY_COMPARE(m_manager->getConnectedDeviceIds(), QStringList(OTHER_KEY_ID));
         finishWork();
@@ -400,7 +398,7 @@ private Q_SLOTS:
         }
 
         for (int i = 0; i < 2; ++i) {
-            m_manager->getDevice(deviceId)->updateCredentialCacheAsync();
+            m_manager->readCredentials(*m_manager->getDevice(deviceId));
             finishWork();
             QCOMPARE(m_manager->getConnectedDeviceIds(), QStringList(deviceId));
         }
@@ -597,7 +595,7 @@ private Q_SLOTS:
     {
         connectKey();
         HeldCommand reading;
-        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        m_manager->readCredentials(*m_manager->getDevice(KEY_ID));
         QTRY_VERIFY(reading.isHeld());
         QElapsedTimer timer;
         timer.start();
@@ -614,7 +612,7 @@ private Q_SLOTS:
         connectKey();
         const QSignalSpy fetched(m_manager.get(), &OathDeviceManager::credentialCacheFetchedForDevice);
         HeldCommand reading;
-        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        m_manager->readCredentials(*m_manager->getDevice(KEY_ID));
         QTRY_VERIFY(reading.isHeld());
 
         VirtualPcsc::unplug(READER);
@@ -633,7 +631,7 @@ private Q_SLOTS:
         connectKey();
         const QSignalSpy fetched(m_manager.get(), &OathDeviceManager::credentialCacheFetchedForDevice);
         HeldCommand reading;
-        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        m_manager->readCredentials(*m_manager->getDevice(KEY_ID));
         QTRY_VERIFY(reading.isHeld());
 
         // While the main thread is busy, first the removal and then the result get into its queue
@@ -643,7 +641,7 @@ private Q_SLOTS:
         VirtualPcsc::unplug(READER);
         QVERIFY(noticed.tryAcquire(1, 5000));
         reading.letGo();
-        QThreadPool::globalInstance()->waitForDone();
+        PcscWorkerPool::instance().waitForDone();
         QCOMPARE(m_disconnected->count(), 0);
 
         finishWork();
@@ -735,14 +733,13 @@ private:
     {
         for (int i = 0; i < 2; ++i) {
             PcscWorkerPool::instance().waitForDone();
-            QThreadPool::globalInstance()->waitForDone();
             QTest::qWait(50);
         }
     }
 
     QStringList fetchedCredentials()
     {
-        m_manager->getDevice(KEY_ID)->updateCredentialCacheAsync();
+        m_manager->readCredentials(*m_manager->getDevice(KEY_ID));
         finishWork();
         QStringList names;
         for (const OathCredential &credential : m_manager->getDevice(KEY_ID)->credentials()) {

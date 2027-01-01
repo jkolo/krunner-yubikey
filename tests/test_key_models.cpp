@@ -20,6 +20,7 @@
 #include <winscard.h>
 
 #include "daemon/oath/oath_device.h"
+#include "daemon/oath/oath_device_manager.h"
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
 #include "helpers/daemon_test.h"
@@ -346,7 +347,7 @@ private Q_SLOTS:
         if (isPluggedIn) {
             key->resetOath(newId);
             VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::PowerCut);
-            service()->getDevice(KEY_ID)->updateCredentialCacheAsync();
+            service()->getDeviceManager()->readCredentials(*service()->getDevice(KEY_ID));
         } else {
             VirtualPcsc::unplug(READER);
             QTRY_COMPARE(state(path), DeviceState::Disconnected);

@@ -11,10 +11,10 @@
 #include <QDebug>
 #include <QMetaObject>
 #include <QMutexLocker>
-#include <QThreadPool>
 
 #include <algorithm>
 #include <iterator>
+#include <tuple>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -57,7 +57,6 @@ void OathDeviceManager::cleanup()
     m_readerMonitor->stopMonitoring();
     onPcscServiceLost();
     PcscWorkerPool::instance().waitForDone();
-    QThreadPool::globalInstance()->waitForDone();
 }
 
 // ===== Keys that come and go =====
@@ -145,9 +144,6 @@ void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
     OathDevice *const device = newDevice.get();
     const QString deviceId = device->deviceId();
     device->setRateLimitMs(rateLimitMs());  // The user can have changed it since connectToReader()
-    device->setKeepAlive([this, device] {
-        return keepAlive(device);
-    });
     // The signals come from workers, so the device can be retired by now
     connect(device, &OathDevice::credentialCacheFetched,
             this, [this, device, deviceId](const OathResult<QList<OathCredential>> &credentials) {
@@ -262,11 +258,17 @@ DeviceLease OathDeviceManager::acquireDevice(const QString &deviceId)
     return {this, it->second.device.get()};
 }
 
-std::shared_ptr<void> OathDeviceManager::keepAlive(OathDevice *device)
+void OathDeviceManager::readCredentials(OathDevice &device)
 {
-    const QMutexLocker locker(&m_devicesMutex);
-    ++findDevice(device).leases;
-    return std::make_shared<DeviceLease>(this, device);
+    DeviceLease lease = acquireDevice(device.deviceId());
+    if (lease.get() != &device || !device.announceReading()) {
+        return;
+    }
+    // Without the accounts there are no codes, so the first time is urgent
+    const auto priority = device.hasReadCredentials() ? PcscOperationPriority::Normal : PcscOperationPriority::UserInteraction;
+    PcscWorkerPool::instance().submit(device.queue(), [lease = std::move(lease)] {
+        std::ignore = lease->readCredentials();  // It sends the result as a signal
+    }, priority);
 }
 
 void OathDeviceManager::releaseDevice(const OathDevice *device)

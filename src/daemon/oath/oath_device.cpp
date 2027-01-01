@@ -13,7 +13,7 @@
 #include "shared/types/device_state.h"
 
 #include <QMutexLocker>
-#include <QtConcurrent>
+#include <QScopeGuard>
 
 #include <algorithm>
 
@@ -21,6 +21,12 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 namespace {
+
+QString newQueue(const QString &deviceId)
+{
+    static std::atomic<int> count = 0;
+    return QStringLiteral("%1 #%2").arg(deviceId).arg(++count);
+}
 
 /// Recognizes a Nitrokey on an NFC reader. Otherwise, the name of its reader tells what it is.
 /// @param selected The first answer of the key in this session
@@ -97,6 +103,7 @@ OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerNa
 OathDevice::OathDevice(QString deviceId, DeviceDetails details, PasswordState passwordState,
                        std::unique_ptr<CardConnection> card, std::unique_ptr<YkOathSession> session)
     : m_deviceId(std::move(deviceId))
+    , m_queue(newQueue(m_deviceId))
     , m_details(details)
     , m_card(std::move(card))
     , m_session(std::move(session))
@@ -206,7 +213,9 @@ void OathDevice::setPasswordState(PasswordState state)
 template<class Operation>
 std::invoke_result_t<Operation> OathDevice::withCard(const std::optional<QString> &enteredPassword, Operation operation)
 {
-    const QMutexLocker locker(&m_cardMutex);
+    [[maybe_unused]] const bool wasInUse = m_isInUse.exchange(true);
+    Q_ASSERT_X(!wasInUse, "OathDevice", "Operations have to go through the queue of the key");
+    const auto endUse = qScopeGuard([this] { m_isInUse = false; });
     const CardTransaction transaction(*m_card);
     if (!transaction.begun()) {
         return std::unexpected(transaction.begun().error());
@@ -242,7 +251,7 @@ std::invoke_result_t<Operation> OathDevice::withCard(const std::optional<QString
 
 OathResult<GenerateCodeResult> OathDevice::generateCode(const QString &name, const OnCalculation &onCalculation)
 {
-    OathResult<GenerateCodeResult> code = withCard(std::nullopt, [this, &name, &onCalculation] -> OathResult<GenerateCodeResult> {
+    return withCard(std::nullopt, [this, &name, &onCalculation] -> OathResult<GenerateCodeResult> {
         if (!hasReadCredentials()) {
             return std::unexpected(lastError().value_or(OathError{.kind = OathError::Kind::NotReady}));
         }
@@ -256,10 +265,6 @@ OathResult<GenerateCodeResult> OathDevice::generateCode(const QString &name, con
         }
         return m_session->calculateCode(*credential);
     });
-    if (!code && code.error().kind == OathError::Kind::NotReady) {
-        updateCredentialCacheAsync();  // Another program has removed the password that we did not know
-    }
-    return code;
 }
 
 OathResult<void> OathDevice::authenticateWithPassword(const QString &password)
@@ -282,7 +287,7 @@ OathResult<void> OathDevice::addCredential(const OathCredentialData &data, IfExi
     const bool mayOverwrite = ifExists == IfExists::Overwrite && name == data.name;
     const bool endangersOthers = model.overwritesLongerNames(firmwareVersion());
 
-    const OathResult<void> added = withCard(std::nullopt, [&] -> OathResult<void> {
+    return withCard(std::nullopt, [&] -> OathResult<void> {
         if (!mayOverwrite || endangersOthers) {
             // Not credentials(), because another program can have changed them
             const OathResult<QStringList> storedNames = m_session->storedNames();
@@ -305,25 +310,17 @@ OathResult<void> OathDevice::addCredential(const OathCredentialData &data, IfExi
         }
         return m_session->putCredential(data);
     });
-    if (added) {
-        updateCredentialCacheAsync();
-    }
-    return added;
 }
 
 OathResult<void> OathDevice::deleteCredential(const QString &name, const OnTouchRequired &onTouchRequired)
 {
     const bool needsTouch = deviceModel().needsTouchToDelete(firmwareVersion());
-    const OathResult<void> deleted = withCard(std::nullopt, [&] {
+    return withCard(std::nullopt, [&] {
         if (onTouchRequired && needsTouch) {
             onTouchRequired();
         }
         return m_session->deleteCredential(name);
     });
-    if (deleted) {
-        updateCredentialCacheAsync();
-    }
-    return deleted;
 }
 
 OathResult<void> OathDevice::changePassword(const QString &oldPassword, const QString &newPassword)
@@ -338,48 +335,35 @@ OathResult<void> OathDevice::changePassword(const QString &oldPassword, const QS
     });
 }
 
-void OathDevice::updateCredentialCacheAsync()
+bool OathDevice::announceReading()
 {
-    // Atomic test-and-set (TOCTOU-safe): if it was already true, a fetch is running.
-    if (m_updateInProgress.exchange(true)) {
-        return;
+    if (m_isToBeRead.exchange(true)) {
+        return false;
     }
     setState(Shared::DeviceState::FetchingCredentials);
-
-    // The key can be removed while the worker waits for its answer
-    const std::shared_ptr<void> keepAlive = m_keepAlive ? m_keepAlive() : nullptr;
-
-    // Note: We don't store the QFuture because we communicate via signals/slots.
-    // The m_updateInProgress flag tracks whether an update is running.
-    [[maybe_unused]] const auto future = QtConcurrent::run([this, keepAlive] {
-        const OathResult<QList<OathCredential>> fetched = fetchCredentials();
-
-        // Before the Ready state, because whoever sees that state reads the list
-        if (fetched) {
-            const QMutexLocker locker(&m_credentialsMutex);
-            m_credentials = *fetched;
-            m_hasReadCredentials = true;
-        }
-        // A locked key is ready, too: it only waits for its password
-        if (fetched || fetched.error().isAboutPassword()) {
-            setState(Shared::DeviceState::Ready);
-        } else {
-            setErrorState(fetched.error());
-        }
-        m_updateInProgress = false;
-        Q_EMIT credentialCacheFetched(fetched);
-    });
+    return true;
 }
 
-OathResult<QList<OathCredential>> OathDevice::fetchCredentials()
+OathResult<QList<OathCredential>> OathDevice::readCredentials()
 {
+    m_isToBeRead = false;  // What changes from now on needs another look
     OathResult<QList<OathCredential>> credentials = withCard(std::nullopt, [this] { return m_session->calculateAll(); });
+    // First the credentials and then the state, because whoever sees that the key is ready wants to have them
     if (credentials) {
         for (OathCredential &credential : *credentials) {
             credential.deviceId = m_deviceId;
         }
         qCDebug(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "has" << credentials->size() << "credentials";
+        const QMutexLocker locker(&m_credentialsMutex);
+        m_credentials = *credentials;
+        m_hasReadCredentials = true;
     }
+    if (credentials || credentials.error().isAboutPassword()) {
+        setState(Shared::DeviceState::Ready);
+    } else {
+        setErrorState(credentials.error());
+    }
+    Q_EMIT credentialCacheFetched(credentials);
     return credentials;
 }
 

@@ -34,7 +34,8 @@ class YkOathSession;
 /**
  * @brief A key with an OATH application, for as long as it stays in its reader
  *
- * The OATH operations wait for the card, which can take long. The getters never wait for it.
+ * The OATH operations wait for the card, which can take long, so they belong into the queue of this key in PcscWorkerPool.
+ * Only one may run at a time. The getters never wait for the card and can be called in any thread.
  */
 class OathDevice : public QObject
 {
@@ -54,6 +55,9 @@ public:
     ~OathDevice() override;
 
     QString deviceId() const { return m_deviceId; }
+    /// @return Name of the queue in PcscWorkerPool. A key that comes back gets another one, because an operation may need some
+    ///         time to notice that the key was away.
+    QString queue() const { return m_queue; }
     QString readerName() const;
     Version firmwareVersion() const { return m_details.firmwareVersion; }
     DeviceModel deviceModel() const { return m_details.model; }
@@ -134,27 +138,20 @@ public:
      * Does nothing if the key has accepted one in the meantime, because that is newer.
      */
     void suggestPassword(const QString &password);
-    /// Reads the credentials in the background, then emits credentialCacheFetched()
-    void updateCredentialCacheAsync();
-    [[nodiscard]] OathResult<QList<OathCredential>> fetchCredentials();
+    /// Reads the accounts and shows in state() whether that has worked. A locked key is Ready, too: it only waits for its password.
+    OathResult<QList<OathCredential>> readCredentials();
+    /// Shows in state() that somebody is going to call readCredentials()
+    /// @return False if this was announced already, so that one call is enough for both
+    bool announceReading();
 
     /// Sets the pause between two commands, which some readers need. 0 is full speed.
     void setRateLimitMs(int intervalMs);
-
-    /// Returns an object that prevents the deletion of this device for as long as it exists
-    using KeepAlive = std::function<std::shared_ptr<void>()>;
-
-    /**
-     * @brief Sets what updateCredentialCacheAsync() uses to keep the device alive while it works
-     *
-     * Without it, the device must not be deleted before credentialCacheFetched().
-     */
-    void setKeepAlive(KeepAlive keepAlive) { m_keepAlive = std::move(keepAlive); }
 
 Q_SIGNALS:
     /// Another card is in the reader now, or the key has got another ID, because its OATH application was reset.
     /// Either way, nothing works any more with this object. PC/SC does not always tell when a card is replaced.
     void cardReplaced();
+    /// readCredentials() is over
     /// @param credentials If they could not be read, credentials() are still the old ones.
     void credentialCacheFetched(const OathResult<QList<OathCredential>> &credentials);
     /// requiresPassword() or hasValidPassword() has changed
@@ -194,25 +191,22 @@ private:
     std::invoke_result_t<Operation> withCard(const std::optional<QString> &enteredPassword, Operation operation);
 
     const QString m_deviceId;
+    const QString m_queue;
     const DeviceDetails m_details;
 
-    // Locked during an operation, also while that waits for a touch or for another application.
-    // OathDeviceManager::m_devicesMutex may be locked while holding it, but not the other way round.
-    QMutex m_cardMutex;
-    // Not to be used without a lock of m_cardMutex, except for the name of the reader and the rate limit
+    // Only for withCard(), except for the name of the reader and the rate limit
     const std::unique_ptr<CardConnection> m_card;
     const std::unique_ptr<YkOathSession> m_session;
+    std::atomic<bool> m_isInUse = false;  ///< One thread uses the card
 
     std::atomic<PasswordState> m_passwordState = PasswordState::NotNeeded;
     SecureMemory::SecureString m_password;
     mutable QMutex m_passwordMutex;  // Protects m_password
 
-    // The credentials have a mutex of their own, because m_cardMutex can be locked for long
     QList<OathCredential> m_credentials;
-    mutable QMutex m_credentialsMutex;
+    mutable QMutex m_credentialsMutex;  // Protects m_credentials
     std::atomic<bool> m_hasReadCredentials = false;
-    std::atomic<bool> m_updateInProgress = false;
-    KeepAlive m_keepAlive;
+    std::atomic<bool> m_isToBeRead = false;  ///< see announceReading()
 
     Shared::DeviceState m_state = Shared::DeviceState::Disconnected;
     std::optional<OathError> m_lastError;

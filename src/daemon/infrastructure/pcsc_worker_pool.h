@@ -37,10 +37,10 @@ public:
     Q_DISABLE_COPY_MOVE(PcscWorkerPool)
 
     /**
-     * @param key Name of the queue: the ID of the key, or the reader as long as nobody knows what is in it
+     * @param name Name of the queue: OathDevice::queue(), or the name of the reader as long as nobody knows what is in it
      * @param operation Is called in a worker thread. What it contains is destroyed there as well.
      */
-    void submit(const QString &key, std::move_only_function<void()> operation, PcscOperationPriority priority = PcscOperationPriority::Normal);
+    void submit(const QString &name, std::move_only_function<void()> operation, PcscOperationPriority priority = PcscOperationPriority::Normal);
 
     /**
      * @brief Waits until all queues are empty
@@ -58,8 +58,8 @@ private:
     PcscWorkerPool();
     ~PcscWorkerPool() = default;
 
-    void startWorker(const QString &key);
-    void runNext(const QString &key);
+    void startWorker(const QString &name);
+    void runNext(const QString &name);
 
     QMutex m_mutex;  ///< For the queues
     std::map<QString, Queue> m_queues;  ///< Only of keys that have a worker. That one may be working on the last operation.

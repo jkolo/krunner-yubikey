@@ -15,6 +15,7 @@
 
 #include "daemon/infrastructure/pcsc_worker_pool.h"
 #include "daemon/runner/runner_service.h"
+#include "daemon/services/oath_service.h"
 #include "fakes/fake_portal.h"
 #include "helpers/daemon_test.h"
 #include "mocks/fake_window_system.h"
@@ -413,8 +414,9 @@ private Q_SLOTS:
     /// On a reader without contacts, the user can put down one key right after the other
     void testWaitsForNextKey()
     {
+        const QString firstKey = QStringLiteral("fedcba0987654321");
         HeldAnswers answers(CALCULATE_ALL_COMMAND);
-        VirtualPcsc::placeCard(READER, std::make_shared<VirtualYubiKey>("fedcba0987654321"));
+        VirtualPcsc::placeCard(READER, std::make_shared<VirtualYubiKey>(firstKey));
         QTRY_COMPARE(answers.count(), 1);
         const QDBusPendingReply<RunnerMatches> reply = search("ban");
         QTest::qWait(100);
@@ -425,6 +427,7 @@ private Q_SLOTS:
 
         VirtualPcsc::takeCard(READER);
         VirtualPcsc::placeCard(READER, m_key);
+        QTRY_VERIFY(!service()->getDevice(firstKey));
         answers.release();
 
         QTRY_VERIFY(reply.isFinished());

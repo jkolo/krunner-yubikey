@@ -8,7 +8,6 @@
 #include <QSemaphore>
 #include <QTest>
 #include <QThread>
-#include <QThreadPool>
 #include <QtConcurrent>
 
 #include <atomic>
@@ -107,7 +106,6 @@ private Q_SLOTS:
     void cleanup()
     {
         VirtualPcsc::setCardsInUse(false);
-        QThreadPool::globalInstance()->waitForDone();  // adding a credential makes the device re-read them
         m_device.reset();
         QStringList misuse = VirtualPcsc::misuse();
         misuse.removeIf([](const QString &problem) { return problem.endsWith(QStringLiteral("in the GUI thread")); });
@@ -246,23 +244,6 @@ private Q_SLOTS:
         QCOMPARE(outcome(m_device->addCredential(credential(), OathDevice::IfExists::Refuse)), "PasswordRequired");
     }
 
-    void testConcurrentAddsWriteOnce()
-    {
-        // Give both calls the time to see that the name is free. Only one of them should get that far.
-        VirtualPcsc::setAnswerHook([asked = std::make_shared<QSemaphore>()](const QByteArray &command, QByteArray &) {
-            if (isList(command)) {
-                asked->release();
-                asked->tryAcquire(2, 200);
-            }
-        });
-        const auto add = [this] { return m_device->addCredential(credential(), OathDevice::IfExists::Refuse); };
-        const QFuture<OathResult<void>> first = QtConcurrent::run(add);
-        const QFuture<OathResult<void>> second = QtConcurrent::run(add);
-
-        QVERIFY(first.result().has_value() != second.result().has_value());
-        QCOMPARE(writes(), 1);
-    }
-
     void testCanBeCancelledWhileWaitingForCard()
     {
         VirtualPcsc::setCardsInUse(true);
@@ -298,7 +279,7 @@ private Q_SLOTS:
 
         QCOMPARE(outcome(m_device->authenticateWithPassword(password)), "WrongPassword");
 
-        QCOMPARE(outcome(m_device->fetchCredentials()), "PasswordRequired");  // so it is not used from now on
+        QCOMPARE(outcome(m_device->readCredentials()), "PasswordRequired");  // so it is not used from now on
     }
 
     void testChangesPassword_data()
@@ -320,7 +301,7 @@ private Q_SLOTS:
         QCOMPARE(outcome(m_device->changePassword(password, newPassword)), "success");
 
         QVERIFY(std::static_pointer_cast<VirtualYubiKey>(m_key)->hasPassword(newPassword));
-        QCOMPARE(outcome(m_device->fetchCredentials()), "success");
+        QCOMPARE(outcome(m_device->readCredentials()), "success");
     }
 
     void testChangesPasswordOnlyWithOldOne()
@@ -335,7 +316,7 @@ private Q_SLOTS:
         QVERIFY(std::static_pointer_cast<VirtualYubiKey>(m_key)->hasPassword(password));
     }
 
-    /// D-Bus requests set the password in one thread while others use it
+    /// The password from KWallet comes in the main thread, also while a worker uses the key
     void testPasswordCanBeSetDuringOtherRequests()
     {
         QFETCH_GLOBAL(const QString, password);
@@ -346,12 +327,11 @@ private Q_SLOTS:
         const QFuture<void> setting = QtConcurrent::run([&] {
             while (!done) {
                 m_device->suggestPassword(password);
-                std::ignore = m_device->authenticateWithPassword(password);
             }
         });
         int failed = 0;
         for (const QDeadlineTimer deadline(500); !deadline.hasExpired();) {
-            failed += m_device->fetchCredentials() ? 0 : 1;
+            failed += m_device->readCredentials() ? 0 : 1;
         }
         done = true;
         QFuture<void>(setting).waitForFinished();
@@ -382,8 +362,9 @@ private Q_SLOTS:
         m_key->addAccount({.name = longName.toUtf8(), .type = OathType::HOTP});
         m_key->addAccount({.name = NAME.toUtf8()});
 
-        m_device->updateCredentialCacheAsync();
-        QTRY_COMPARE(m_device->credentials().size(), 2);
+        QCOMPARE(outcome(m_device->readCredentials()), "success");
+
+        QCOMPARE(m_device->credentials().size(), 2);
 
         QCOMPARE(m_device->credentials().first().originalName, longName);
         QCOMPARE(m_device->credentials().last().originalName, NAME);
@@ -401,7 +382,7 @@ private Q_SLOTS:
             }
         });
 
-        QCOMPARE(outcome(m_device->fetchCredentials()), "Protocol");
+        QCOMPARE(outcome(m_device->readCredentials()), "Protocol");
 
         QCOMPARE_LT(parts, 2000);
     }
@@ -429,7 +410,7 @@ private Q_SLOTS:
         m_key->addAccount({.name = "touch", .touch = true});
         m_key->addAccount({.name = "no touch"});
 
-        const QList<OathCredential> accounts = m_device->fetchCredentials().value_or({});
+        const QList<OathCredential> accounts = m_device->readCredentials().value_or({});
 
         QCOMPARE(accounts.size(), 2);
         QCOMPARE(accounts.first().requiresTouch, tellsTouch);
@@ -507,11 +488,9 @@ private Q_SLOTS:
             OathCredentialData data = credential();
             data.secret = secret;
             const bool added = m_device->addCredential(data).has_value();
-            QThreadPool::globalInstance()->waitForDone();
             QStringList messages = log.messages();
             messages.sort();  // several threads write them
             std::ignore = m_device->deleteCredential(NAME);
-            QThreadPool::globalInstance()->waitForDone();
             return added ? messages : QStringList();
         };
 
@@ -567,7 +546,7 @@ private Q_SLOTS:
     {
         QTest::addColumn<Request>("request");
         const auto addRequest = [](const char *name, const Request &request) { QTest::newRow(name) << request; };
-        addRequest("list", [](OathDevice &device) { return outcome(device.fetchCredentials()); });
+        addRequest("list", [](OathDevice &device) { return outcome(device.readCredentials()); });
         addRequest("calculate", [](OathDevice &device) { return outcome(device.generateCode(NAME)); });
         addRequest("add", [](OathDevice &device) { return outcome(device.addCredential(credential())); });
         addRequest("delete", [](OathDevice &device) { return outcome(device.deleteCredential(NAME)); });
@@ -605,7 +584,7 @@ private Q_SLOTS:
         VirtualPcsc::placeCard(reader(), otherKey);
         VirtualPcsc::resetCard(reader(), VirtualPcsc::Reset::Warm);
 
-        QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
+        QCOMPARE(outcome(m_device->readCredentials()), "CardGone");
 
         QCOMPARE(m_device->hasValidPassword(), true);
         QCOMPARE(otherKey->commands(0xA3).size(), 0);
@@ -615,20 +594,20 @@ private Q_SLOTS:
     {
         VirtualPcsc::unplug(reader());
 
-        QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
-        QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
+        QCOMPARE(outcome(m_device->readCredentials()), "CardGone");
+        QCOMPARE(outcome(m_device->readCredentials()), "CardGone");
     }
 
     void testTellsThatServiceStopsMeanwhile()
     {
         VirtualPcsc::setCardsInUse(true);
-        const QFuture<QString> request = QtConcurrent::run([this] { return outcome(m_device->fetchCredentials()); });
+        const QFuture<QString> request = QtConcurrent::run([this] { return outcome(m_device->readCredentials()); });
         QTRY_VERIFY(VirtualPcsc::isCardAwaited());
 
         VirtualPcsc::setServiceRunning(false);
 
         QCOMPARE(request.result(), "CardGone");
-        QCOMPARE(outcome(m_device->fetchCredentials()), "CardGone");
+        QCOMPARE(outcome(m_device->readCredentials()), "CardGone");
     }
 
     /// A request can come before the first reading of the accounts, or after that has failed
@@ -641,8 +620,8 @@ private Q_SLOTS:
             const bool isListed = command.startsWith(QByteArray::fromHex("00a40001")) || command.startsWith(QByteArray::fromHex("00a1"));
             return isListed ? SCARD_E_NOT_TRANSACTED : SCARD_S_SUCCESS;
         });
-        m_device->updateCredentialCacheAsync();
-        QTRY_COMPARE(m_device->state(), DeviceState::Error);
+        QVERIFY(!m_device->readCredentials());
+        QCOMPARE(m_device->state(), DeviceState::Error);
         QCOMPARE(code(), "Pcsc (0x80100016)");
 
         VirtualPcsc::setErrorHook({});
@@ -669,7 +648,7 @@ private Q_SLOTS:
     {
         m_key->addAccount({.name = "60/" + NAME.toUtf8()});
 
-        const QList<OathCredential> accounts = m_device->fetchCredentials().value_or({});
+        const QList<OathCredential> accounts = m_device->readCredentials().value_or({});
 
         QCOMPARE(accounts.size(), 1);
         QCOMPARE(accounts.first().period, 60);
@@ -682,7 +661,7 @@ private Q_SLOTS:
         putExistingCredentialOnKey();
         readAccounts();
         VirtualPcsc::setCardsInUse(true);
-        m_device->updateCredentialCacheAsync();
+        const QFuture<QString> reading = QtConcurrent::run([this] { return outcome(m_device->readCredentials()); });
         QTRY_VERIFY(VirtualPcsc::isCardAwaited());
 
         const QFuture<qsizetype> listed = QtConcurrent::run([this] { return m_device->credentials().size(); });
@@ -691,6 +670,7 @@ private Q_SLOTS:
         VirtualPcsc::setCardsInUse(false);
         QVERIFY(answeredInTime);
         QCOMPARE(listed.result(), 1);
+        QCOMPARE(reading.result(), "success");
     }
 
 private:
@@ -709,7 +689,7 @@ private:
 
     QStringList listedNames()
     {
-        const OathResult<QList<OathCredential>> accounts = m_device->fetchCredentials();
+        const OathResult<QList<OathCredential>> accounts = m_device->readCredentials();
         if (!accounts) {
             return {outcome(accounts)};
         }
@@ -752,9 +732,8 @@ private:
     /// Codes can only be generated for accounts that the device knows
     void readAccounts()
     {
-        m_device->updateCredentialCacheAsync();
-        QTRY_COMPARE(m_device->credentials().size(), 1);
-        QThreadPool::globalInstance()->waitForDone();
+        QCOMPARE(outcome(m_device->readCredentials()), "success");
+        QCOMPARE(m_device->credentials().size(), 1);
     }
 
     /// @return The code for an account, or why there is none

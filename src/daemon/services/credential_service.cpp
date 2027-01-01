@@ -14,7 +14,7 @@
 #include "utils/device_name_formatter.h"
 
 #include <QMetaObject>
-#include <QtConcurrent/QtConcurrent>
+#include <QPromise>
 
 #include <algorithm>
 #include <chrono>
@@ -141,9 +141,16 @@ QFuture<OathResult<void>> CredentialService::changeAccounts(const QString &devic
             *question = m_notifier->askForTouch(name, model, TOUCH_TIME, false);  // nothing can stop the key any more
         }, Qt::QueuedConnection);
     };
-    return QtConcurrent::run([this, device = *std::move(device), deviceId, change, askForTouch, question] {
+    QPromise<OathResult<void>> promise;
+    promise.start();
+    QFuture<OathResult<void>> result = promise.future();
+    const QString queue = (*device)->queue();
+    PcscWorkerPool::instance().submit(queue, [this, device = *std::move(device), deviceId, change, askForTouch, question,
+                                              promise = std::move(promise)] mutable {
         const OathResult<void> changed = change(*device.get(), askForTouch);
-        if (!changed) {
+        if (changed) {
+            m_deviceManager->readCredentials(*device.get());
+        } else {
             qCWarning(OathDaemonLog) << "CredentialService: Could not change the accounts of" << deviceId << "-" << changed.error();
         }
         QMetaObject::invokeMethod(this, [this, question, deviceId, isChanged = changed.has_value()] {
@@ -152,8 +159,10 @@ QFuture<OathResult<void>> CredentialService::changeAccounts(const QString &devic
                 forgetCodes(deviceId);
             }
         }, Qt::QueuedConnection);
-        return changed;
-    });
+        promise.addResult(changed);
+        promise.finish();
+    }, PcscOperationPriority::UserInteraction);
+    return result;
 }
 
 std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString &deviceId, const QString &credentialName,
@@ -189,7 +198,8 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
     if (std::ranges::any_of(std::as_const(m_calculations).asKeyValueRange(), isBlinking)) {
         calculation->waitForTouch();
     }
-    PcscWorkerPool::instance().submit(deviceId, [this, device = *std::move(device), calculation, id] mutable {
+    const QString queue = (*device)->queue();
+    PcscWorkerPool::instance().submit(queue, [this, device = *std::move(device), calculation, id] mutable {
         const auto onCalculation = [&calculation](const OathCredential &credential) {
             if (!calculation->tryEnter(CodeCalculation::Stage::Begun)) {
                 return false;
@@ -204,6 +214,9 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
             : device->generateCode(id.second, onCalculation);
         if (!code && code.error().kind != OathError::Kind::Cancelled) {
             qCWarning(OathDaemonLog) << "CredentialService: No code from device" << id.first << "-" << code.error();
+        }
+        if (!code && code.error().kind == OathError::Kind::NotReady) {
+            m_deviceManager->readCredentials(*device.get());  // Another program has removed the password that we did not know
         }
         // It has a timer, so it must not be destroyed in this thread
         QMetaObject::invokeMethod(this, [this, id, code, calculation = std::move(calculation)] {

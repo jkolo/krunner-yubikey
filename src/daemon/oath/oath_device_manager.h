@@ -151,6 +151,14 @@ public:
     DeviceLease acquireDevice(const QString &deviceId);
 
     /**
+     * @brief Lets a worker read the accounts of a key again. credentialCacheFetchedForDevice() tells when it is done.
+     *
+     * Can be called in any thread. Nothing happens if the key was removed, even if it is back already: who connects to it
+     * reads its accounts as well.
+     */
+    void readCredentials(OathDevice &device);
+
+    /**
      * @brief Releases a device lease (called by ~DeviceLease) — internal use
      */
     void releaseDevice(const OathDevice *device);
@@ -240,12 +248,7 @@ private:
     std::unordered_map<QString, ManagedDevice, QStringHash> m_devices;  ///< by device ID
     std::vector<ManagedDevice> m_retiredDevices;
 
-    /// Protects m_devices and m_retiredDevices. Devices lock it during OATH operations, so none of
-    /// these may be called while holding it.
-    mutable QMutex m_devicesMutex;
-
-    /// Like acquireDevice(), but also for a device that is not connected any more
-    std::shared_ptr<void> keepAlive(OathDevice *device);
+    mutable QMutex m_devicesMutex;  ///< Protects m_devices and m_retiredDevices
 
     /// Finds a device that is connected, retired or leased. The caller must hold m_devicesMutex.
     ManagedDevice &findDevice(const OathDevice *device);

@@ -252,7 +252,7 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
         device->setState(Shared::DeviceState::Authenticating);
         m_passwords->unlock(*device);
     } else {
-        device->updateCredentialCacheAsync();
+        m_deviceManager->readCredentials(*device);
     }
 
     Q_EMIT deviceConnected(deviceId);

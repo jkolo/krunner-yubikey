@@ -38,7 +38,7 @@ void PasswordService::unlock(OathDevice &device)
             if (!password.isEmpty()) {
                 device->suggestPassword(password.data());
             }
-            device->updateCredentialCacheAsync();
+            m_deviceManager.readCredentials(*device);
         });
 }
 
@@ -64,6 +64,10 @@ void PasswordService::forgetPassword(const QString &deviceId, SecretStorage::Cal
 QFuture<OathResult<void>> PasswordService::run(const QString &deviceId, const QString &password,
                                                std::function<OathResult<void>(OathDevice &)> operation)
 {
+    DeviceLease device = m_deviceManager.acquireDevice(deviceId);
+    if (!device) {
+        return QtFuture::makeReadyValueFuture(OathResult<void>(std::unexpected(OathError{.kind = OathError::Kind::CardGone})));
+    }
     const auto promise = std::make_shared<QPromise<OathResult<void>>>();
     promise->start();
     const auto finish = [promise](const OathResult<void> &result) {
@@ -85,14 +89,13 @@ QFuture<OathResult<void>> PasswordService::run(const QString &deviceId, const QS
             });
         }
     };
-    PcscWorkerPool::instance().submit(deviceId, [this, deviceId, operation = std::move(operation), finish, store] {
-        const DeviceLease device = m_deviceManager.acquireDevice(deviceId);
-        const OathResult<void> done = device ? operation(*device.get()) : std::unexpected(OathError{.kind = OathError::Kind::CardGone});
+    const QString queue = device->queue();
+    PcscWorkerPool::instance().submit(queue, [this, device = std::move(device), operation = std::move(operation), finish, store] {
+        const OathResult<void> done = operation(*device.get());
         if (done) {
-            device->updateCredentialCacheAsync();
+            m_deviceManager.readCredentials(*device.get());
         }
-        const bool requiresPassword = device && device->requiresPassword();
-        QMetaObject::invokeMethod(this, [finish, store, done, requiresPassword] {
+        QMetaObject::invokeMethod(this, [finish, store, done, requiresPassword = device->requiresPassword()] {
             if (done) {
                 store(requiresPassword);
             } else {

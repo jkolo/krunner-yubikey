@@ -14,9 +14,11 @@
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QTest>
 #include <QThread>
+#include <QThreadPool>
 #include <QWidget>
 #include <QtEndian>
 
@@ -167,6 +169,44 @@ private Q_SLOTS:
         QVERIFY2(!reply.isError(), qPrintable(reply.error().message()));
     }
 
+    /// The pool of threads that everybody in the process shares has as many as the computer has cores
+    void testWorksWhileOtherKeysAreBusy()
+    {
+        auto *const threads = QThreadPool::globalInstance();
+        const auto restoreThreads = qScopeGuard([threads, count = threads->maxThreadCount()] { threads->setMaxThreadCount(count); });
+        threads->setMaxThreadCount(1);
+        HeldAnswers answers(QByteArray::fromHex("00a40001"));
+        VirtualPcsc::plugIn(QStringLiteral("other reader"), std::make_shared<VirtualYubiKey>(QStringLiteral("00000000000000ff")));
+        QTRY_COMPARE(answers.count(), 1);
+        HeldAnswers::stop();
+
+        connectKey();
+        const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT);
+
+        QTRY_VERIFY(deleted.isFinished());
+        QCOMPARE(outcome(deleted.result()), "success");
+        QTRY_VERIFY(!hasAccount(ACCOUNT.toUtf8()));
+        answers.release();
+    }
+
+    /// Each request first looks whether the name is free. A YubiKey would overwrite the first account without asking.
+    void testAddsAccountOnce()
+    {
+        connectKey();
+        const OathCredentialData account{.name = "new", .secret = "JBSWY3DPEHPK3PXP"};
+        const auto add = [this, &account] {
+            return service()->getCredentialService()->addCredential(KEY_ID, account, OathDevice::IfExists::Refuse);
+        };
+
+        const QFuture<OathResult<QString>> first = add();
+        const QFuture<OathResult<QString>> second = add();
+
+        QTRY_VERIFY(first.isFinished() && second.isFinished());
+        QCOMPARE(outcome(first.result()), "success");
+        QCOMPARE(outcome(second.result()), "AlreadyExists");
+        QCOMPARE(writes(), 1);
+    }
+
     /// Different every time, so it can only show that something is wrong
     void testSurvivesUnpluggingDuringRequests()
     {
@@ -227,6 +267,29 @@ private Q_SLOTS:
         QVERIFY(key);
         answers.release();
         QTRY_VERIFY(!key);
+    }
+
+    /// The last answer to the old connection comes while the new one still waits for the password from KWallet
+    void testLateAnswerDoesNotConcernReturnedKey()
+    {
+        connectKey({{.name = "GitHub:user"}}, "password");
+        HeldAnswers answers(QByteArray::fromHex("0002"));
+        const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT);
+        QTRY_COMPARE(answers.count(), 1);
+        unplugKey();
+        m_wallet->lock();
+        plugInKey();
+        QTRY_COMPARE(state(), DeviceState::Authenticating);
+
+        answers.release();
+
+        QTRY_VERIFY(deleted.isFinished());
+        QCOMPARE(outcome(deleted.result()), "success");
+        QTest::qWait(100);
+        QCOMPARE(state(), DeviceState::Authenticating);
+        m_wallet->unlock();
+        QTRY_COMPARE(state(), DeviceState::Ready);
+        QTRY_VERIFY(!hasAccount(ACCOUNT.toUtf8()));
     }
 
     void testNeedsKey()
@@ -368,8 +431,8 @@ private Q_SLOTS:
 
         deleteAccount("GitHub:user");
 
-        QTRY_VERIFY(!hasAccount("GitHub:user"));
-        QCOMPARE(remembered(), QStringList());
+        QTRY_COMPARE(remembered(), QStringList());
+        QVERIFY(!hasAccount("GitHub:user"));
 
         call(DEVICE_PATH, DEVICE, "AddCredential", {"new", "JBSWY3DPEHPK3PXP", "", "", 0, 0, 0, false});
 

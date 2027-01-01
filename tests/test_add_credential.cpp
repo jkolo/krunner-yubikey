@@ -17,6 +17,7 @@
 #include <QTest>
 #include <QThread>
 #include <QThreadPool>
+#include <QTimer>
 
 #include <algorithm>
 #include <memory>
@@ -547,6 +548,52 @@ private Q_SLOTS:
         pressEnter(dialog);
         QTRY_VERIFY(!openDialog());
         QCOMPARE(writes(), 1);
+    }
+
+    void testReadsEveryKindOfPicture_data()
+    {
+        QTest::addColumn<QImage::Format>("format");
+        QTest::newRow("the one of KWin") << QImage::Format_RGBA8888_Premultiplied;
+        QTest::newRow("lines with filling bytes") << QImage::Format_RGB888;
+        QTest::newRow("more than 8 bits for each color") << QImage::Format_RGBA64_Premultiplied;
+    }
+
+    /// KWin sends the picture in the format that suits the screens
+    void testReadsEveryKindOfPicture()
+    {
+        QFETCH(const QImage::Format, format);
+        connectKey({});
+        m_kwin->setScreen(FakeKWin::screenWithQrCode("otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP").copy(0, 0, 1201, 700).convertToFormat(format));
+        add({}, {});
+        QTRY_VERIFY(openDialog());
+        const AddCredentialDialog *const dialog = openDialog();
+
+        scanButton(dialog)->click();
+
+        QTRY_VERIFY(!messageText(dialog).isEmpty());
+        QCOMPARE(dialog->findChild<KPasswordLineEdit *>()->password(), "JBSWY3DPEHPK3PXP");
+    }
+
+    void testWaitsForSlowDesktop()
+    {
+        connectKey({});
+        m_kwin->setScreen(FakeKWin::screenWithQrCode("otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP"));
+        add({}, {});
+        QTRY_VERIFY(openDialog());
+        const AddCredentialDialog *const dialog = openDialog();
+        QMutexLocker noAnswer(&m_kwin->answer);
+        QMutexLocker noMoreOfPicture(&m_kwin->restOfPicture);
+        const QObject scope;
+        QTimer::singleShot(200, &scope, [&noAnswer] { noAnswer.unlock(); });
+        QTimer::singleShot(1700, &scope, [&noMoreOfPicture] { noMoreOfPicture.unlock(); });
+
+        QElapsedTimer waited;
+        waited.start();
+        scanButton(dialog)->click();
+
+        QVERIFY2(waited.elapsed() < 150, "The daemon has waited for the answer");
+        QTRY_VERIFY(!messageText(dialog).isEmpty());
+        QCOMPARE(dialog->findChild<KPasswordLineEdit *>()->password(), "JBSWY3DPEHPK3PXP");
     }
 
     void testCanBeClosedDuringScan()

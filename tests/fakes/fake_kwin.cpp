@@ -44,6 +44,7 @@ QVariantMap FakeKWin::CaptureWorkspace(const QVariantMap &, const QDBusUnixFileD
         return {};
     }
     setDelayedReply(true);
+    const QMutexLocker locker(&answer);
     connection().send(message().createReply(QVariantMap{
         {QStringLiteral("type"), QStringLiteral("raw")},
         {QStringLiteral("format"), uint(screen.format())},

@@ -21,8 +21,6 @@
 #include <KMessageWidget>
 #include <KPasswordLineEdit>
 #include <QtConcurrent/QtConcurrent>
-#include <QFutureWatcher>
-#include <QTimer>
 #include <QIcon>
 #include <KLocalizedString>
 
@@ -281,23 +279,10 @@ QString AddCredentialDialog::getSelectedDeviceId() const
 
 void AddCredentialDialog::onScanQrClicked()
 {
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Scan QR button clicked";
-
-    // Show overlay with initial status (UI thread)
     showProcessingOverlay(i18n("Scanning screen"));
-
-    // Create ScreenshotCapturer in UI thread (QDBusInterface requires event loop)
-    delete m_screenshotCapturer;
-    m_screenshotCapturer = new ScreenshotCapturer(this);
-
-    // Connect signals for async screenshot handling
-    connect(m_screenshotCapturer, &ScreenshotCapturer::captured,
-            this, &AddCredentialDialog::onCaptured);
-    connect(m_screenshotCapturer, &ScreenshotCapturer::cancelled,
-            this, &AddCredentialDialog::onCancelled);
-
-    // Start screenshot capture (async, will emit captured or cancelled)
-    m_screenshotCapturer->captureFullscreen(30000);
+    m_screenshot = std::make_unique<ScreenshotCapturer>();
+    connect(m_screenshot.get(), &ScreenshotCapturer::captured, this, &AddCredentialDialog::onCaptured);
+    m_screenshot->capture();
 }
 
 void AddCredentialDialog::fillFieldsFromQrData(const OathCredentialData &data)
@@ -340,80 +325,36 @@ void AddCredentialDialog::showProcessingOverlay(const QString &message)
     m_buttonBox->raise();
 }
 
-void AddCredentialDialog::onCaptured(const QImage &image)
+void AddCredentialDialog::onCaptured(const QImage &screen)
 {
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Screenshot captured:"
-                              << image.width() << "x" << image.height();
+    if (screen.isNull()) {
+        hideProcessingOverlay();
+        showMessage(i18n("Screenshot capture failed. Please ensure:\n"
+                         "• KDE/KWin compositor is running\n"
+                         "• No other screenshot tools are active\n"
+                         "• Daemon has proper D-Bus permissions"),
+                    KMessageWidget::Error);
+        return;
+    }
 
-    // Update overlay status to QR parsing
     updateOverlayStatus(i18n("Processing QR code"));
-
-    // Run QR parsing + URI parsing in background thread (CPU-heavy)
     using ScannedCredential = std::expected<OathCredentialData, QString>;
-    QFuture<ScannedCredential> const future = QtConcurrent::run([image] -> ScannedCredential {
-        const std::optional<QString> uri = QrCodeParser::parse(image);
+    QtConcurrent::run([screen] -> ScannedCredential {
+        const std::optional<QString> uri = QrCodeParser::parse(screen);
         if (!uri) {
             return std::unexpected(i18n("No QR code found in the screenshot. Please try again."));
         }
         return OtpauthUriParser::parse(*uri);
-    });
-
-    // Use QFutureWatcher to get notified when QR parsing is done (in UI thread)
-    auto *watcher = new QFutureWatcher<ScannedCredential>(this);
-    connect(watcher, &QFutureWatcher<ScannedCredential>::finished,
-            this, [this, watcher] {
-        qCDebug(OathDaemonLog) << "AddCredentialDialog: Background QR parsing finished";
-
-        const ScannedCredential credential = watcher->result();
-
-        // Hide overlay (UI thread)
+    }).then(this, [this](const ScannedCredential &credential) {
         hideProcessingOverlay();
-
-        // Clean up screenshot capture
-        if (m_screenshotCapturer) {
-            delete m_screenshotCapturer;
-            m_screenshotCapturer = nullptr;
-        }
-
         if (!credential) {
             qCWarning(OathDaemonLog) << "AddCredentialDialog: QR processing failed:" << credential.error();
             showMessage(credential.error(), KMessageWidget::Error);
-        } else {
-            // Fill form fields with parsed data (UI thread)
-            fillFieldsFromQrData(*credential);
-            showMessage(i18n("QR code scanned successfully. Please review the information below."),
-                       KMessageWidget::Positive);
+            return;
         }
-
-        // Clean up watcher
-        watcher->deleteLater();
+        fillFieldsFromQrData(*credential);
+        showMessage(i18n("QR code scanned successfully. Please review the information below."), KMessageWidget::Positive);
     });
-
-    // Start watching the future
-    watcher->setFuture(future);
-}
-
-void AddCredentialDialog::onCancelled()
-{
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Screenshot cancelled";
-
-    // Hide overlay
-    hideProcessingOverlay();
-
-    // Clean up screenshot capture
-    if (m_screenshotCapturer) {
-        delete m_screenshotCapturer;
-        m_screenshotCapturer = nullptr;
-    }
-
-    // Show user-visible error message
-    showMessage(
-        i18n("Screenshot capture failed. Please ensure:\n"
-             "• KDE/KWin compositor is running\n"
-             "• No other screenshot tools are active\n"
-             "• Daemon has proper D-Bus permissions"),
-        KMessageWidget::Error
-    );
 }
 
 void AddCredentialDialog::hideProcessingOverlay()

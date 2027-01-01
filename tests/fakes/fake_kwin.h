@@ -32,6 +32,8 @@ public:
     void setScreen(const QImage &picture);
     static QImage screenWithQrCode(const QString &text);
 
+    /// While locked, the service does not answer
+    QMutex answer;
     /// While locked, only a part of the picture arrives
     QMutex restOfPicture;
 

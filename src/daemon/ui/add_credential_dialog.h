@@ -7,6 +7,9 @@
 
 #include <QDialog>
 #include <QString>
+
+#include <memory>
+
 #include "types/oath_credential_data.h"
 #include "shared/types/yubikey_value_types.h"
 
@@ -26,6 +29,7 @@ namespace Daemon {
 using Shared::OathCredentialData;
 
 class ProcessingOverlay;
+class ScreenshotCapturer;
 
 /**
  * @brief Dialog for adding/editing OATH credential before saving it to a key
@@ -99,8 +103,7 @@ private Q_SLOTS:
     void onDeviceChanged(int index);
     void onOkClicked();
     void onScanQrClicked();
-    void onCaptured(const QImage &image);
-    void onCancelled();
+    void onCaptured(const QImage &screen);
 
 private:
     void setupUi(const OathCredentialData &initialData, const QList<Shared::DeviceInfo> &devices);
@@ -136,8 +139,7 @@ private:
     // Processing overlay
     ProcessingOverlay *m_processingOverlay = nullptr;
 
-    // Screenshot capturer (UI thread)
-    class ScreenshotCapturer *m_screenshotCapturer = nullptr;
+    std::unique_ptr<ScreenshotCapturer> m_screenshot;  ///< The last one
 
     // The entries of m_deviceCombo
     QList<Shared::DeviceInfo> m_availableDevices;

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 04:26+0100\n"
+"POT-Creation-Date: 2027-01-01 16:23+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -28,7 +28,7 @@ msgstr "Ostatnio widziane: %1"
 msgid "Disconnected"
 msgstr "Rozłączone"
 
-#: src/config/device_delegate.cpp
+#: src/config/device_delegate.cpp src/daemon/ui/password_dialog.cpp
 #, kde-format
 msgid "Password required"
 msgstr "Wymagane hasło"
@@ -181,55 +181,84 @@ msgstr "Anuluj"
 msgid "The device does not support OATH passwords"
 msgstr "Urządzenie nie obsługuje haseł OATH"
 
-#: src/daemon/services/credential_service.cpp
-#, kde-format
-msgid "Showing credential dialog"
-msgstr "Wyświetlanie okna dialogowego danych uwierzytelniających"
-
-#: src/daemon/services/credential_service.cpp
+#: src/daemon/dbus/oath_device_object.cpp
 #, kde-format
 msgid "Invalid credential type (must be TOTP or HOTP)"
 msgstr "Nieprawidłowy typ danych uwierzytelniających (musi być TOTP lub HOTP)"
 
-#: src/daemon/services/credential_service.cpp
+#: src/daemon/dbus/oath_device_object.cpp
 #, kde-format
-msgid "Credential name cannot be empty"
-msgstr "Nazwa danych nie może być pusta"
+msgid "Showing credential dialog"
+msgstr "Wyświetlanie okna dialogowego danych uwierzytelniających"
 
-#: src/daemon/services/credential_service.cpp
+#: src/daemon/runner/match_provider.cpp src/krunner/oathrunner.cpp
 #, kde-format
-msgid "No device selected"
-msgstr "Nie wybrano urządzenia"
+msgctxt "search keyword"
+msgid "add"
+msgstr "dodaj"
 
-#: src/daemon/services/credential_service.cpp
+#: src/daemon/runner/match_provider.cpp src/krunner/oathrunner.cpp
 #, kde-format
-msgid "Waiting for device connection"
-msgstr "Oczekiwanie na podłączenie urządzenia"
+msgid "Add OATH to %1"
+msgstr "Dodaj OATH do %1"
 
-#: src/daemon/services/credential_service.cpp
+#: src/daemon/runner/match_provider.cpp src/krunner/oathrunner.cpp
 #, kde-format
-msgid "Device connected - saving credential"
-msgstr "Urządzenie podłączone - zapisywanie danych"
+msgid "Device is connected - ready to add"
+msgstr "Urządzenie jest podłączone - można dodać dane"
 
-#: src/daemon/services/credential_service.cpp
+#: src/daemon/runner/match_provider.cpp src/krunner/oathrunner.cpp
 #, kde-format
-msgid "Credential Added"
-msgstr "Dodano dane uwierzytelniające"
+msgid "Device offline - will wait for connection"
+msgstr "Urządzenie niepodłączone - program poczeka na podłączenie"
 
-#: src/daemon/services/credential_service.cpp
+#: src/daemon/runner/match_provider.cpp src/krunner/matching/match_builder.cpp
 #, kde-format
-msgid "Credential '%1' has been added successfully"
-msgstr "Dane uwierzytelniające '%1' dodane pomyślnie"
+msgid "YubiKey password required: %1"
+msgstr "Wymagane hasło YubiKey: %1"
 
-#: src/daemon/services/credential_service.cpp
+#: src/daemon/runner/match_provider.cpp src/krunner/matching/match_builder.cpp
 #, kde-format
-msgid "Credential added successfully"
-msgstr "Dane uwierzytelniające dodane pomyślnie"
+msgid "Device: %1 - Click to enter password"
+msgstr "Urządzenie: %1 - Kliknij, aby wprowadzić hasło"
+
+#: src/daemon/runner/match_provider.cpp src/krunner/matching/match_builder.cpp
+#, kde-format
+msgid "YubiKey OATH TOTP/HOTP"
+msgstr "YubiKey OATH TOTP/HOTP"
+
+#. i18n: file: src/config/oath_config.ui:214
+#. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
+#: src/daemon/runner/runner_service.cpp src/krunner/actions/action_manager.cpp
+#: src/krunner/oathrunner.cpp rc.cpp
+#, kde-format
+msgid "Copy to clipboard"
+msgstr "Kopiuj do schowka"
+
+#. i18n: file: src/config/oath_config.ui:219
+#. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
+#: src/daemon/runner/runner_service.cpp src/krunner/actions/action_manager.cpp
+#: src/krunner/oathrunner.cpp rc.cpp
+#, kde-format
+msgid "Type code"
+msgstr "Wpisz kod"
+
+#: src/daemon/runner/runner_service.cpp src/krunner/actions/action_manager.cpp
+#: src/krunner/oathrunner.cpp
+#, kde-format
+msgid "Delete credential"
+msgstr "Usuń dane"
+
+#: src/daemon/runner/runner_service.cpp
+#: src/shared/ui/password_dialog_helper.cpp
+#, kde-format
+msgid "YubiKey OATH"
+msgstr "YubiKey OATH"
 
 #: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
-msgid "Add OATH Credential to YubiKey"
-msgstr "Dodaj dane OATH do YubiKey"
+msgid "Add OATH Credential"
+msgstr "Dodaj dane OATH"
 
 #: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
@@ -265,11 +294,6 @@ msgstr "Konto:"
 #, kde-format
 msgid "Base32 encoded secret"
 msgstr "Sekret zakodowany w Base32"
-
-#: src/daemon/ui/add_credential_dialog.cpp
-#, kde-format
-msgid "Show/hide secret"
-msgstr "Pokaż/ukryj sekret"
 
 #: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
@@ -334,25 +358,21 @@ msgstr "Brak dostępnych urządzeń"
 
 #: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
-msgid "YubiKey (%1)"
-msgstr "YubiKey (%1)"
-
-#: src/daemon/ui/add_credential_dialog.cpp
-#, kde-format
 msgid "Target Device:"
 msgstr "Urządzenie docelowe:"
 
 #: src/daemon/ui/add_credential_dialog.cpp
 #, kde-format
-msgid "Add to YubiKey"
-msgstr "Dodaj do YubiKey"
+msgctxt "@action:button adds an account to a key"
+msgid "Add"
+msgstr "Dodaj"
 
 #: src/daemon/ui/add_credential_dialog.cpp src/daemon/ui/error_text.cpp
 #, kde-format
 msgid "The device does not support this"
 msgstr "Urządzenie tego nie obsługuje"
 
-#: src/daemon/ui/add_credential_dialog.cpp
+#: src/daemon/ui/add_credential_dialog.cpp src/daemon/ui/key_dialogs.cpp
 #, kde-format
 msgid "Saving credential"
 msgstr "Zapisywanie danych"
@@ -497,6 +517,47 @@ msgstr "Niespodziewana odpowiedź urządzenia (0x%1)"
 msgid "Could not access the device (PC/SC error 0x%1)"
 msgstr "Brak dostępu do urządzenia (błąd PC/SC 0x%1)"
 
+#: src/daemon/ui/key_dialogs.cpp
+#, kde-format
+msgid "Waiting for device connection"
+msgstr "Oczekiwanie na podłączenie urządzenia"
+
+#: src/daemon/ui/key_dialogs.cpp
+#, kde-format
+msgid "Touch the device to save the credential"
+msgstr "Dotknij urządzenia, aby zapisać dane"
+
+#: src/daemon/ui/key_dialogs.cpp
+#, kde-format
+msgid "Credential Added"
+msgstr "Dodano dane uwierzytelniające"
+
+#: src/daemon/ui/key_dialogs.cpp
+#, kde-format
+msgid "Credential '%1' has been added successfully"
+msgstr "Dane uwierzytelniające '%1' dodane pomyślnie"
+
+#: src/daemon/ui/key_dialogs.cpp
+#, kde-format
+msgid "<p>Delete '%1' from '%2'?</p><p>This action cannot be undone.</p>"
+msgstr ""
+"<p>Usunąć „%1” z urządzenia „%2”?</p><p>Tej operacji nie można cofnąć.</p>"
+
+#: src/daemon/ui/key_dialogs.cpp
+#, kde-format
+msgid "<p>Then touch the device to confirm.</p>"
+msgstr "<p>Potem dotknij urządzenia, aby to potwierdzić.</p>"
+
+#: src/daemon/ui/key_dialogs.cpp src/krunner/oathrunner.cpp
+#, kde-format
+msgid "Delete Credential?"
+msgstr "Usunąć dane?"
+
+#: src/daemon/ui/password_dialog.cpp
+#, kde-format
+msgid "<p>Enter the OATH password of '%1'. It will be saved in KWallet.</p>"
+msgstr "<p>Podaj hasło OATH urządzenia „%1”. Zostanie zapisane w KWallet.</p>"
+
 #: src/daemon/utils/otpauth_uri_parser.cpp
 #, kde-format
 msgid "Invalid URI format"
@@ -547,64 +608,10 @@ msgstr "Parametr licznika jest wymagany dla HOTP"
 msgid "Invalid counter value"
 msgstr "Nieprawidłowa wartość licznika"
 
-#. i18n: file: src/config/oath_config.ui:214
-#. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
-#: src/krunner/actions/action_manager.cpp src/krunner/oathrunner.cpp rc.cpp
-#, kde-format
-msgid "Copy to clipboard"
-msgstr "Kopiuj do schowka"
-
-#. i18n: file: src/config/oath_config.ui:219
-#. i18n: ectx: property (text), item, widget (QComboBox, kcfg_primaryAction)
-#: src/krunner/actions/action_manager.cpp src/krunner/oathrunner.cpp rc.cpp
-#, kde-format
-msgid "Type code"
-msgstr "Wpisz kod"
-
-#: src/krunner/actions/action_manager.cpp src/krunner/oathrunner.cpp
-#, kde-format
-msgid "Delete credential"
-msgstr "Usuń dane"
-
 #: src/krunner/actions/action_manager.cpp
 #, kde-format
 msgid "Unknown action"
 msgstr "Nieznana akcja"
-
-#: src/krunner/matching/match_builder.cpp
-#, kde-format
-msgid "YubiKey OATH TOTP/HOTP"
-msgstr "YubiKey OATH TOTP/HOTP"
-
-#: src/krunner/matching/match_builder.cpp
-#, kde-format
-msgid "YubiKey password required: %1"
-msgstr "Wymagane hasło YubiKey: %1"
-
-#: src/krunner/matching/match_builder.cpp
-#, kde-format
-msgid "Device: %1 - Click to enter password"
-msgstr "Urządzenie: %1 - Kliknij, aby wprowadzić hasło"
-
-#: src/krunner/oathrunner.cpp
-#, kde-format
-msgid "Add OATH to %1"
-msgstr "Dodaj OATH do %1"
-
-#: src/krunner/oathrunner.cpp
-#, kde-format
-msgid "Device is connected - ready to add"
-msgstr "Urządzenie jest podłączone - można dodać dane"
-
-#: src/krunner/oathrunner.cpp
-#, kde-format
-msgid "Device offline - will wait for connection"
-msgstr "Urządzenie niepodłączone - program poczeka na podłączenie"
-
-#: src/krunner/oathrunner.cpp
-#, kde-format
-msgid "Delete Credential?"
-msgstr "Usunąć dane?"
 
 #: src/krunner/oathrunner.cpp
 #, kde-format
@@ -616,12 +623,6 @@ msgstr ""
 "Czy na pewno chcesz usunąć '%1' z YubiKey?\n"
 "\n"
 "Tej operacji nie można cofnąć."
-
-#: src/krunner/oathrunner.cpp
-#, kde-format
-msgctxt "search keyword"
-msgid "add"
-msgstr "dodaj"
 
 #: src/shared/dbus/oath_device_proxy.cpp
 #, kde-format
@@ -804,11 +805,6 @@ msgstr "Nie znaleziono sesji urządzenia"
 #, kde-format
 msgid "Invalid password. Please try again."
 msgstr "Nieprawidłowe hasło. Spróbuj ponownie."
-
-#: src/shared/ui/password_dialog_helper.cpp
-#, kde-format
-msgid "YubiKey OATH"
-msgstr "YubiKey OATH"
 
 #. i18n: file: src/config/oath_config.ui:14
 #. i18n: ectx: property (windowTitle), widget (QWidget, OathConfigForm)

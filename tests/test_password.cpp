@@ -360,9 +360,8 @@ private Q_SLOTS:
             return codes.wait() ? errorText(codes.first().first().value<OathResult<GenerateCodeResult>>().error()) : QString();
         });
         QTest::newRow("delete an account") << Request([](OathService &service) {
-            const QSignalSpy deletions(service.getCredentialService(), &CredentialService::credentialDeleted);
-            service.getCredentialService()->deleteCredentialAsync(KEY_ID, ACCOUNT_NAME);
-            return QTest::qWaitFor([&deletions] { return !deletions.isEmpty(); }) ? deletions.first().last().toString() : QString();
+            const auto deleted = service.getCredentialService()->deleteCredential(KEY_ID, ACCOUNT_NAME);
+            return QTest::qWaitFor([&deleted] { return deleted.isFinished(); }) ? errorText(deleted.result().error()) : QString();
         });
     }
 

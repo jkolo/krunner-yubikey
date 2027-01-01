@@ -11,8 +11,8 @@
 #include "oath/oath_device.h"
 #include "../infrastructure/pcsc_worker_pool.h" // off-thread PC/SC for password ops (TASK-031)
 #include "../ui/error_text.h"
+#include "../ui/key_dialogs.h"
 #include "types/device_state.h"
-#include "utils/credential_id_encoder.h"
 #include "logging_categories.h"
 #include "deviceadaptor.h"         // Auto-generated D-Bus adaptor for Device interface
 #include "devicesessionadaptor.h"  // Auto-generated D-Bus adaptor for DeviceSession interface
@@ -31,6 +31,7 @@ namespace Daemon {
 
 static constexpr const char *DEVICE_INTERFACE = "pl.jkolo.yubikey.oath.Device";
 static constexpr const char *DEVICE_SESSION_INTERFACE = "pl.jkolo.yubikey.oath.DeviceSession";
+static const QString ERROR = QStringLiteral("Error");
 
 OathDeviceObject::OathDeviceObject(QString deviceId,
                                          QString objectPath,
@@ -313,49 +314,38 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
                                                                int counter,
                                                                bool requireTouch)
 {
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential for device:" << m_deviceId
-                              << "name:" << name;
-
-    // Without a name or secret the service opens a dialog. Widgets only work on the GUI thread, so
-    // this must not go to the worker pool. It needs no lease either: the dialog itself waits for a
-    // device that is offline.
-    if (CredentialService::needsInteractiveMode(m_deviceId, name, secret)) {
-        return m_service->addCredential(m_deviceId, name, secret, type, algorithm,
-                                        digits, period, counter, requireTouch);
+    const QString typeName = type.isEmpty() ? QStringLiteral("TOTP") : type.toUpper();
+    if (typeName != QLatin1StringView("TOTP") && typeName != QLatin1StringView("HOTP")) {
+        return {.status = ERROR, .message = i18n("Invalid credential type (must be TOTP or HOTP)")};
+    }
+    const OathCredentialData account{
+        .name = name,
+        .issuer = name.section(QLatin1Char(':'), 0, 0),
+        .account = name.section(QLatin1Char(':'), 1),
+        .secret = secret,
+        .type = typeName == QLatin1StringView("HOTP") ? OathType::HOTP : OathType::TOTP,
+        .algorithm = algorithmFromString(algorithm.isEmpty() ? QStringLiteral("SHA1") : algorithm),
+        .digits = digits > 0 ? digits : 6,
+        .period = period > 0 ? period : 30,
+        .counter = counter > 0 ? static_cast<quint32>(counter) : 0,
+        .requireTouch = requireTouch,
+    };
+    if (name.isEmpty() || secret.isEmpty()) {
+        m_service->dialogs()->addAccount(m_deviceId, account, QString());
+        return {.status = QStringLiteral("Interactive"), .message = i18n("Showing credential dialog")};
+    }
+    if (const QString problem = account.validate(); !problem.isEmpty()) {
+        return {.status = ERROR, .message = problem};
     }
 
-    if (!m_service->getDevice(m_deviceId)) {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential - device unavailable:" << m_deviceId;
-        return {.status = QStringLiteral("Error"), .message = errorText({.kind = OathError::Kind::CardGone})};
-    }
-
-    const QDBusMessage replyMsg = message().createReply();
     setDelayedReply(true);
-    const QDBusConnection conn = connection();
-    OathService *const service = m_service;
-    const QString deviceId = m_deviceId;
-    const QString objectPath = m_objectPath;
-
-    PcscWorkerPool::instance().submit(deviceId,
-        [conn, replyMsg, name, secret, type, algorithm, digits, period, counter,
-         requireTouch, service, deviceId, objectPath] {
-            const auto result = service->addCredential(deviceId, name, secret, type, algorithm,
-                                                       digits, period, counter, requireTouch);
-            // On success, result.message holds the name of the new credential — build the object path.
-            Shared::AddCredentialResult finalResult = result;
-            if (result.status == QLatin1String("Success")) {
-                const QString credId = CredentialIdEncoder::encode(result.message);
-                finalResult.message = QStringLiteral("%1/credentials/%2").arg(objectPath, credId);
-            }
-            QDBusMessage r = replyMsg;
-            r << QVariant::fromValue(finalResult);
-            conn.send(r);
-            qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: AddCredential completed for" << deviceId
-                                  << "status:" << finalResult.status;
-        },
-        PcscOperationPriority::UserInteraction);
-
-    return {};  // ignored — reply is delayed
+    m_service->getCredentialService()->addCredential(m_deviceId, account, OathDevice::IfExists::Overwrite)
+        .then([request = message(), client = connection()](const OathResult<QString> &added) {
+            const AddCredentialResult result = added ? AddCredentialResult(QStringLiteral("Success"), *added)
+                                                     : AddCredentialResult(ERROR, errorText(added.error()));
+            client.send(request.createReply(QVariant::fromValue(result)));
+        });
+    return {};  // ignored, because the reply is delayed
 }
 
 QStringList OathDeviceObject::credentialPaths() const

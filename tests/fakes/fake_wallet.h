@@ -39,6 +39,8 @@ public:
         ++validHandle;
     }
     void unlock() { m_locked = false; }
+    /// From now on, nothing can be stored any more
+    void refuse() { m_refuses = true; }
 
     [[nodiscard]] QString password(const QString &entry) const
     {
@@ -58,6 +60,7 @@ public:
         m_passwords.clear();
         m_folderExists = false;
         m_locked = false;
+        m_refuses = false;
     }
 
 public Q_SLOTS:
@@ -86,7 +89,7 @@ public Q_SLOTS:
     }
     int writePassword(int handle, const QString &, const QString &entry, const QString &value, const QString &)
     {
-        if (!hasFolder(handle, {}, {})) {
+        if (m_refuses || !hasFolder(handle, {}, {})) {
             return -1;
         }
         setPassword(entry, value);
@@ -103,4 +106,5 @@ private:
     QHash<QString, QString> m_passwords;
     std::atomic<bool> m_folderExists = false;
     std::atomic<bool> m_locked = false;
+    std::atomic<bool> m_refuses = false;
 };

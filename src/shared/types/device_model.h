@@ -56,6 +56,10 @@ public:
     /// @return Whether the key tells which of its accounts require a touch. Only the ones that count their codes are
     /// different: a YubiKey does not tell it for them.
     [[nodiscard]] bool tellsTouch(const Version &firmware) const;
+    /// @return Whether somebody has to touch the key before it deletes an account
+    [[nodiscard]] bool needsTouchToDelete(const Version &firmware) const;
+    /// @return Whether somebody has to touch the key before it stores an account that requires a touch for its codes
+    [[nodiscard]] bool needsTouchToAdd() const;
     /// @return Whether the key can calculate codes with SHA-512
     [[nodiscard]] bool supportsSha512(const Version &firmware) const;
     /// @return Whether the key also overwrites accounts whose names only begin like the one of a new account

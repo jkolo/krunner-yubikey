@@ -186,7 +186,6 @@ private:
     QDBusConnection m_connection;            ///< D-Bus connection
     QString m_objectPath;                    ///< Our object path
     bool m_registered = false;                       ///< Registration state
-    QMetaObject::Connection m_pendingDeletion;  ///< Waits for the answer to Delete()
 };
 
 } // namespace Daemon

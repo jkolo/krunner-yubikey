@@ -272,7 +272,8 @@ OathResult<void> OathDevice::authenticateWithPassword(const QString &password)
     return withCard(password, [] -> OathResult<void> { return {}; });
 }
 
-OathResult<void> OathDevice::addCredential(const OathCredentialData &data, IfExists ifExists, const std::stop_token &cancelled)
+OathResult<void> OathDevice::addCredential(const OathCredentialData &data, IfExists ifExists, const std::stop_token &cancelled,
+                                           const OnTouchRequired &onTouchRequired)
 {
     // A Nitrokey would store an account with SHA-512 without a word and then never calculate a code for it
     const DeviceModel model = deviceModel();
@@ -304,6 +305,9 @@ OathResult<void> OathDevice::addCredential(const OathCredentialData &data, IfExi
         if (cancelled.stop_requested()) {
             return std::unexpected(OathError{.kind = OathError::Kind::Cancelled});
         }
+        if (onTouchRequired && data.requireTouch && model.needsTouchToAdd()) {
+            onTouchRequired();
+        }
         return m_session->putCredential(data);
     });
     if (added) {
@@ -312,9 +316,15 @@ OathResult<void> OathDevice::addCredential(const OathCredentialData &data, IfExi
     return added;
 }
 
-OathResult<void> OathDevice::deleteCredential(const QString &name)
+OathResult<void> OathDevice::deleteCredential(const QString &name, const OnTouchRequired &onTouchRequired)
 {
-    const OathResult<void> deleted = withCard(std::nullopt, [this, &name] { return m_session->deleteCredential(name); });
+    const bool needsTouch = deviceModel().needsTouchToDelete(firmwareVersion());
+    const OathResult<void> deleted = withCard(std::nullopt, [&] {
+        if (onTouchRequired && needsTouch) {
+            onTouchRequired();
+        }
+        return m_session->deleteCredential(name);
+    });
     if (deleted) {
         updateCredentialCacheAsync();
     }

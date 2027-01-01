@@ -9,6 +9,7 @@
 #include "daemon/actions/notifier.h"
 #include "daemon/services/code_calculation.h"
 #include "daemon/services/credential_service.h"
+#include "helpers/outcome.h"
 #include "mocks/mock_oath_device_manager.h"
 #include "mocks/mock_oath_device.h"
 #include "mocks/mock_oath_database.h"
@@ -282,113 +283,73 @@ private Q_SLOTS:
         QCOMPARE(code.error(), error);
     }
 
-    void testAddCredentialAutomatic()
+    void testAddCredential()
     {
-        qDebug() << "\n--- Test: addCredential() automatic mode (no dialog) ---";
+        connectDevice();
+        QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
-        // Setup: Create connected mock device
-        const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        auto *mockDevice = new MockOathDevice(deviceId, this);
-        mockDevice->setCredentials(QList<OathCredential>());  // Empty initially
+        const auto added = m_service->addCredential(DEVICE_ID, {.name = "GitHub:new", .secret = "JBSWY3DPEHPK3PXP"}, OathDevice::IfExists::Refuse);
 
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
-        mockDevice->setState(DeviceState::Ready);
-
-        // Act: Add credential with all parameters (automatic mode)
-        auto result = m_service->addCredential(
-            deviceId,
-            QStringLiteral("GitHub:newuser"),
-            QStringLiteral("JBSWY3DPEHPK3PXP"),  // Base32 secret
-            QStringLiteral("TOTP"),
-            QStringLiteral("SHA1"),
-            6,    // digits
-            30,   // period
-            0,    // counter
-            false // requireTouch
-        );
-
-        // Assert: Success result
-        QCOMPARE(result.status, QStringLiteral("Success"));
-        QCOMPARE(result.message, QStringLiteral("GitHub:newuser"));
-
-        qDebug() << "✓ Credential added successfully in automatic mode";
+        QTRY_VERIFY(added.isFinished());
+        QCOMPARE(added.result(), "GitHub:new");
+        QTRY_COMPARE(updated.count(), 1);
+        QCOMPARE(updated.first(), QVariantList({DEVICE_ID}));
     }
 
-    void testAddCredentialDuplicate()
+    void testAddCredentialFails_data()
     {
-        qDebug() << "\n--- Test: addCredential() duplicate credential ---";
+        QTest::addColumn<QString>("deviceId");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("device not connected") << "FEDCBA0987654321" << "CardGone";
+        QTest::newRow("error of the device") << DEVICE_ID << "AlreadyExists";
+    }
 
-        // Setup: Create connected mock device with existing credential
-        const QString deviceId = QStringLiteral("1234567890ABCDEF");
-        auto *mockDevice = new MockOathDevice(deviceId, this);
+    void testAddCredentialFails()
+    {
+        QFETCH(const QString, deviceId);
+        connectDevice()->setAddResult(std::unexpected(OathError{.kind = OathError::Kind::AlreadyExists}));
+        QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
-        auto existingCredentials = QList<OathCredential>{
-            TestCredentialFixture::createCredentialForDevice(deviceId, QStringLiteral("GitHub:user"))
-        };
-        mockDevice->setCredentials(existingCredentials);
+        const auto added = m_service->addCredential(deviceId, {.name = "GitHub:user", .secret = "JBSWY3DPEHPK3PXP"}, OathDevice::IfExists::Refuse);
 
-        // Mock addCredential() to fail with duplicate error
-        mockDevice->setAddResult(std::unexpected(OathError{.kind = OathError::Kind::AlreadyExists}));
-
-        auto *mockManager = qobject_cast<MockOathDeviceManager*>(m_deviceManager);
-        mockManager->addDevice(mockDevice);
-        mockDevice->setState(DeviceState::Ready);
-
-        // Act: Try to add duplicate credential
-        auto result = m_service->addCredential(
-            deviceId,
-            QStringLiteral("GitHub:user"),  // Same name
-            QStringLiteral("JBSWY3DPEHPK3PXP"),
-            QStringLiteral("TOTP"),
-            QStringLiteral("SHA1"),
-            6, 30, 0, false
-        );
-
-        // Assert: Error result
-        QCOMPARE(result.status, QStringLiteral("Error"));
-        QCOMPARE(result.message, QStringLiteral("Credential with this name already exists on the device"));
-
-        qDebug() << "✓ Duplicate credential rejected";
+        QTRY_VERIFY(added.isFinished());
+        QTEST(outcome(added.result()), "error");
+        QTest::qWait(50);
+        QCOMPARE(updated.count(), 0);
     }
 
     void testDeleteCredential()
     {
         connectDevice();
-        QSignalSpy deleted(m_service, &CredentialService::credentialDeleted);
         QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
-        m_service->deleteCredentialAsync(DEVICE_ID, "GitHub:user");
+        const auto deleted = m_service->deleteCredential(DEVICE_ID, "GitHub:user");
 
+        QTRY_VERIFY(deleted.isFinished());
+        QCOMPARE(outcome(deleted.result()), "success");
         QTRY_COMPARE(updated.count(), 1);
         QCOMPARE(updated.first(), QVariantList({DEVICE_ID}));
-        QCOMPARE(deleted.count(), 1);
-        QCOMPARE(deleted.first(), QVariantList({DEVICE_ID, "GitHub:user", true, QString()}));
     }
 
     void testDeleteCredentialFails_data()
     {
         QTest::addColumn<QString>("deviceId");
-        QTest::addColumn<QString>("name");
         QTest::addColumn<QString>("error");
-        QTest::newRow("device not connected") << "FEDCBA0987654321" << "GitHub:user" << "Device not found";
-        QTest::newRow("error of the device") << DEVICE_ID << "GitHub:user" << "Credential not found on the device";
-        QTest::newRow("no name") << DEVICE_ID << "" << "Credential name cannot be empty";
+        QTest::newRow("device not connected") << "FEDCBA0987654321" << "CardGone";
+        QTest::newRow("error of the device") << DEVICE_ID << "NoSuchCredential";
     }
 
     void testDeleteCredentialFails()
     {
         QFETCH(const QString, deviceId);
-        QFETCH(const QString, name);
-        QFETCH(const QString, error);
         connectDevice()->setDeleteResult(std::unexpected(OathError{.kind = OathError::Kind::NoSuchCredential}));
-        QSignalSpy deleted(m_service, &CredentialService::credentialDeleted);
         QSignalSpy updated(m_service, &CredentialService::credentialsUpdated);
 
-        m_service->deleteCredentialAsync(deviceId, name);
+        const auto deleted = m_service->deleteCredential(deviceId, "GitHub:user");
 
-        QTRY_COMPARE(deleted.count(), 1);
-        QCOMPARE(deleted.first(), QVariantList({deviceId, name, false, error}));
+        QTRY_VERIFY(deleted.isFinished());
+        QTEST(outcome(deleted.result()), "error");
+        QTest::qWait(50);
         QCOMPARE(updated.count(), 0);
     }
 

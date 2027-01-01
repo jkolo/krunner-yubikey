@@ -12,6 +12,7 @@
 
 // Forward declarations
 class QLineEdit;
+class KPasswordLineEdit;
 class QComboBox;
 class QSpinBox;
 class QCheckBox;
@@ -27,19 +28,19 @@ using Shared::OathCredentialData;
 class ProcessingOverlay;
 
 /**
- * @brief Dialog for adding/editing OATH credential before saving to YubiKey
+ * @brief Dialog for adding/editing OATH credential before saving it to a key
  *
  * Allows user to review and modify credential parameters extracted from QR code:
  * - Issuer (service name)
  * - Account (username)
- * - Secret (Base32, read-only with option to reveal/edit)
+ * - Secret (Base32, hidden with option to reveal)
  * - Type (TOTP/HOTP)
  * - Algorithm (SHA1/SHA256/SHA512)
  * - Digits (6/7/8)
  * - Period (TOTP only, seconds)
  * - Counter (HOTP only, initial value)
  * - Require Touch (checkbox)
- * - Device selection (if multiple YubiKeys)
+ * - Device selection
  */
 class AddCredentialDialog : public QDialog
 {
@@ -87,7 +88,7 @@ public:
 
 Q_SIGNALS:
     /**
-     * @brief Emitted when credential is ready to be saved to YubiKey
+     * @brief Emitted when credential is ready to be saved
      * @param data Validated credential data
      * @param deviceId Target device ID
      */
@@ -97,7 +98,6 @@ private Q_SLOTS:
     void onTypeChanged(int index);
     void onDeviceChanged(int index);
     void onOkClicked();
-    void onRevealSecretClicked();
     void onScanQrClicked();
     void onCaptured(const QImage &image);
     void onCancelled();
@@ -119,7 +119,7 @@ private:
     QWidget *m_form = nullptr;
     QLineEdit *m_issuerField = nullptr;
     QLineEdit *m_accountField = nullptr;
-    QLineEdit *m_secretField = nullptr;
+    KPasswordLineEdit *m_secretField = nullptr;
     QComboBox *m_typeCombo = nullptr;
     QComboBox *m_algorithmCombo = nullptr;
     QSpinBox *m_digitsSpinBox = nullptr;
@@ -128,7 +128,6 @@ private:
     QCheckBox *m_touchCheckBox = nullptr;
     bool m_wantsTouch = false;  ///< also while a device is chosen that cannot wait for a touch
     QComboBox *m_deviceCombo = nullptr;
-    QPushButton *m_revealSecretButton = nullptr;
     QPushButton *m_scanQrButton = nullptr;
     QDialogButtonBox *m_buttonBox = nullptr;
     QPushButton *m_okButton = nullptr;
@@ -139,8 +138,6 @@ private:
 
     // Screenshot capturer (UI thread)
     class ScreenshotCapturer *m_screenshotCapturer = nullptr;
-
-    bool m_secretRevealed = false;
 
     // The entries of m_deviceCombo
     QList<Shared::DeviceInfo> m_availableDevices;

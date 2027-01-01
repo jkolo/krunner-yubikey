@@ -57,12 +57,12 @@ public:
 
     OathResult<Shared::GenerateCodeResult> generateCode(const QString &, const OnCalculation &) override { return m_codeResult; }
 
-    OathResult<void> addCredential(const Shared::OathCredentialData &, IfExists, const std::stop_token &) override
+    OathResult<void> addCredential(const Shared::OathCredentialData &, IfExists, const std::stop_token &, const OnTouchRequired &) override
     {
         return m_addResult;
     }
 
-    OathResult<void> deleteCredential(const QString &) override { return m_deleteResult; }
+    OathResult<void> deleteCredential(const QString &, const OnTouchRequired &) override { return m_deleteResult; }
 
     OathResult<void> authenticateWithPassword(const QString &password) override
     {

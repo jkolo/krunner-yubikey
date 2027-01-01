@@ -39,6 +39,7 @@ find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
     Runner
     Wallet
     WidgetsAddons
+    WindowSystem
 )
 find_package(ZXing REQUIRED)
 find_package(PkgConfig REQUIRED)

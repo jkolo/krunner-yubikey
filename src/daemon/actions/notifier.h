@@ -90,7 +90,9 @@ public:
     void showInfo(const QString &title, const QString &text);
 
     /// @param timeout 0 if there is no limit
-    [[nodiscard]] std::unique_ptr<Countdown> askForTouch(const QString &deviceName, const Shared::DeviceModel &model, std::chrono::seconds timeout);
+    /// @param canCancel Whether the user can say that they do not want to touch the key
+    [[nodiscard]] std::unique_ptr<Countdown> askForTouch(const QString &deviceName, const Shared::DeviceModel &model, std::chrono::seconds timeout,
+                                                         bool canCancel = true);
     [[nodiscard]] std::unique_ptr<Countdown> askForKey(const QString &deviceName, const Shared::DeviceModel &model, std::chrono::seconds timeout);
     /// Countdown::setDetails() shows which keys of the keyboard it is about
     [[nodiscard]] std::unique_ptr<Countdown> askToReleaseKeys(std::chrono::seconds timeout);

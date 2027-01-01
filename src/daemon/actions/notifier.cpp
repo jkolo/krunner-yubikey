@@ -186,9 +186,10 @@ void Notifier::showInfo(const QString &title, const QString &text)
     notification->sendEvent();
 }
 
-std::unique_ptr<Countdown> Notifier::askForTouch(const QString &deviceName, const DeviceModel &model, std::chrono::seconds timeout)
+std::unique_ptr<Countdown> Notifier::askForTouch(const QString &deviceName, const DeviceModel &model, std::chrono::seconds timeout,
+                                                 bool canCancel)
 {
-    return countDown(QStringLiteral("touch"), i18n("Touch '%1'", deviceName), model.iconName(), timeout, true);
+    return countDown(QStringLiteral("touch"), i18n("Touch '%1'", deviceName), model.iconName(), timeout, canCancel);
 }
 
 std::unique_ptr<Countdown> Notifier::askForKey(const QString &deviceName, const DeviceModel &model, std::chrono::seconds timeout)

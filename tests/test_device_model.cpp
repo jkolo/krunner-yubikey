@@ -186,6 +186,27 @@ private Q_SLOTS:
         QTEST(model.overwritesLongerNames(firmware), "mixesUpNames");
     }
 
+    void testNeedsTouch_data()
+    {
+        QTest::addColumn<DeviceModel>("model");
+        QTest::addColumn<Version>("firmware");
+        QTest::addColumn<bool>("toDelete");
+        QTest::addColumn<bool>("toAdd");
+        QTest::newRow("YubiKey") << DeviceModel::yubiKey(Version(5, 7, 0), 0, false) << Version(5, 7, 0) << false << false;
+        QTest::newRow("unknown") << DeviceModel() << Version(5, 7, 0) << false << false;
+        QTest::newRow("older Nitrokey") << DeviceModel::nitrokey3() << Version(4, 11, 0) << false << true;
+        QTest::newRow("Nitrokey") << DeviceModel::nitrokey3() << Version(4, 12, 0) << true << true;
+    }
+
+    /// Nobody would touch the key without being asked
+    void testNeedsTouch()
+    {
+        QFETCH(const DeviceModel, model);
+        QFETCH(const Version, firmware);
+        QTEST(model.needsTouchToDelete(firmware), "toDelete");
+        QTEST(model.needsTouchToAdd(), "toAdd");
+    }
+
 private:
     static bool hasFile(const QString &icon)
     {

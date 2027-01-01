@@ -24,6 +24,7 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 class ActionController;
+class KeyDialogs;
 class RunnerSearch;
 
 /// A button of a result. KRunner asks for all of them before its first search.
@@ -51,8 +52,8 @@ class RunnerService : public QObject, protected QDBusContext
 public:
     static inline const QString PATH = QStringLiteral("/pl/jkolo/yubikey/oath/runner");
 
-    /// @param tools and @p actions have to outlive this object
-    RunnerService(const ActionTools &tools, ActionController &actions, QDBusConnection bus);
+    /// @param tools, @p actions and @p dialogs have to outlive this object
+    RunnerService(const ActionTools &tools, ActionController &actions, KeyDialogs &dialogs, QDBusConnection bus);
     ~RunnerService() override;
     Q_DISABLE_COPY_MOVE(RunnerService)
 
@@ -72,7 +73,7 @@ public Q_SLOTS:
 private:
     /// Ends the search of a program, if it is still waiting for one
     void answer(const QString &client);
-    void run(const RunnerTarget &account, const QString &actionId);
+    void run(const RunnerTarget &account, const QString &actionId, const QString &activationToken);
 
     struct Waiting {
         QDBusMessage call;
@@ -81,7 +82,9 @@ private:
 
     const ActionTools m_tools;
     ActionController &m_actions;
+    KeyDialogs &m_dialogs;
     QDBusConnection m_bus;
+    QString m_activationToken;  ///< For the next Run()
     std::map<QString, Waiting> m_searches;  ///< By the name of the program on the bus. Each one only needs the last.
 };
 

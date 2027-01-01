@@ -38,10 +38,10 @@ enum class OathType {
  * to add a new credential to YubiKey OATH application.
  */
 struct OathCredentialData {
-    QString name;                   ///< Full credential name (issuer:account)
-    QString issuer;                 ///< Service issuer (e.g., "Google")
-    QString account;                ///< Account/username (e.g., "user@example.com")
-    QString secret;                 ///< Base32-encoded secret key
+    QString name = {};              ///< Full credential name (issuer:account)
+    QString issuer = {};            ///< Service issuer (e.g., "Google")
+    QString account = {};           ///< Account/username (e.g., "user@example.com")
+    QString secret = {};            ///< Base32-encoded secret key
     OathType type = OathType::TOTP; ///< TOTP or HOTP
     OathAlgorithm algorithm = OathAlgorithm::SHA1; ///< Hash algorithm
     int digits = 6;                 ///< Number of digits (6-8)

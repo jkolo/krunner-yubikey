@@ -10,7 +10,6 @@
 #include "../utils/otpauth_uri_parser.h"
 #include "../logging_categories.h"
 #include <QVBoxLayout>
-#include <QHBoxLayout>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QComboBox>
@@ -20,6 +19,7 @@
 #include <QPushButton>
 #include <QDialogButtonBox>
 #include <KMessageWidget>
+#include <KPasswordLineEdit>
 #include <QtConcurrent/QtConcurrent>
 #include <QFutureWatcher>
 #include <QTimer>
@@ -40,9 +40,7 @@ AddCredentialDialog::AddCredentialDialog(const OathCredentialData &initialData,
     , m_wantsTouch(initialData.requireTouch)
     , m_availableDevices(availableDevices)
 {
-    setWindowTitle(i18n("Add OATH Credential to YubiKey"));
-
-    setWindowIcon(QIcon::fromTheme(QStringLiteral("yubikey-oath")));
+    setWindowTitle(i18n("Add OATH Credential"));
     setMinimumWidth(500);
 
     setupUi(initialData, availableDevices);
@@ -92,17 +90,12 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
     m_accountField->setPlaceholderText(i18n("e.g., user@example.com"));
     formLayout->addRow(i18n("Account:"), m_accountField);
 
-    // Secret field (password mode initially)
-    auto *secretLayout = new QHBoxLayout();
-    m_secretField = new QLineEdit(initialData.secret, this);
-    m_secretField->setEchoMode(QLineEdit::Password);
-    m_secretField->setPlaceholderText(i18n("Base32 encoded secret"));
-    m_revealSecretButton = new QPushButton(QIcon::fromTheme(QStringLiteral("visibility")), QString(), this);
-    m_revealSecretButton->setToolTip(i18n("Show/hide secret"));
-    m_revealSecretButton->setMaximumWidth(40);
-    secretLayout->addWidget(m_secretField);
-    secretLayout->addWidget(m_revealSecretButton);
-    formLayout->addRow(i18n("Secret:"), secretLayout);
+    // Secret field
+    m_secretField = new KPasswordLineEdit(this);
+    m_secretField->setPassword(initialData.secret);
+    m_secretField->setRevealPasswordMode(KPassword::RevealMode::Always);  // also for a secret from a QR code
+    m_secretField->lineEdit()->setPlaceholderText(i18n("Base32 encoded secret"));
+    formLayout->addRow(i18n("Secret:"), m_secretField);
 
     // Type combo
     m_typeCombo = new QComboBox(this);
@@ -152,16 +145,7 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
     } else {
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Received devices list:" << devices.size();
         for (const auto &deviceInfo : devices) {
-            QString const displayName = deviceInfo.deviceName.isEmpty()
-                ? i18n("YubiKey (%1)", deviceInfo._internalDeviceId.left(8))
-                : deviceInfo.deviceName;
-
-            qCDebug(OathDaemonLog) << "AddCredentialDialog: Adding device - name:"
-                                      << displayName << "id:" << deviceInfo._internalDeviceId
-                                      << "firmware:" << deviceInfo.firmwareVersion.toString();
-
-            // Show device name, store device ID as data
-            m_deviceCombo->addItem(displayName, deviceInfo._internalDeviceId);
+            m_deviceCombo->addItem(deviceInfo.deviceName, deviceInfo._internalDeviceId);
         }
 
         connect(m_deviceCombo, &QComboBox::currentIndexChanged, this, &AddCredentialDialog::onDeviceChanged);
@@ -177,7 +161,7 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
         this
     );
     m_okButton = m_buttonBox->button(QDialogButtonBox::Ok);
-    m_okButton->setText(i18n("Add to YubiKey"));
+    m_okButton->setText(i18nc("@action:button adds an account to a key", "Add"));
     m_okButton->setDefault(true);
 
     mainLayout->addWidget(m_buttonBox);
@@ -187,8 +171,6 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
             this, &AddCredentialDialog::onScanQrClicked);
     connect(m_typeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &AddCredentialDialog::onTypeChanged);
-    connect(m_revealSecretButton, &QPushButton::clicked,
-            this, &AddCredentialDialog::onRevealSecretClicked);
     connect(m_buttonBox, &QDialogButtonBox::accepted, this, &AddCredentialDialog::onOkClicked);
     connect(m_buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
@@ -235,14 +217,6 @@ void AddCredentialDialog::updateFieldsForType()
     formLayout->setRowVisible(m_counterSpinBox, !isTotp);
 }
 
-void AddCredentialDialog::onRevealSecretClicked()
-{
-    m_secretRevealed = !m_secretRevealed;
-    m_secretField->setEchoMode(m_secretRevealed ? QLineEdit::Normal : QLineEdit::Password);
-    m_revealSecretButton->setIcon(QIcon::fromTheme(
-        m_secretRevealed ? QStringLiteral("hint") : QStringLiteral("visibility")));
-}
-
 void AddCredentialDialog::onOkClicked()
 {
     if (validate()) {
@@ -269,7 +243,7 @@ bool AddCredentialDialog::validate()
     if (m_accountField->text().trimmed().isEmpty()) {
         return complain(i18n("Account is required"), m_accountField);
     }
-    if (m_secretField->text().trimmed().isEmpty()) {
+    if (m_secretField->password().trimmed().isEmpty()) {
         return complain(i18n("Secret is required"), m_secretField);
     }
     // Nobody can choose such an algorithm, but a QR code can. With another one, the codes would be wrong.
@@ -289,7 +263,7 @@ OathCredentialData AddCredentialDialog::getCredentialData() const
     data.issuer = m_issuerField->text().trimmed();
     data.account = m_accountField->text().trimmed();
     data.name = data.issuer + QStringLiteral(":") + data.account;
-    data.secret = m_secretField->text().trimmed();
+    data.secret = m_secretField->password().trimmed();
     data.type = m_typeCombo->currentData().value<OathType>();
     data.algorithm = m_algorithmCombo->currentData().value<OathAlgorithm>();
     data.digits = m_digitsSpinBox->value();
@@ -333,7 +307,7 @@ void AddCredentialDialog::fillFieldsFromQrData(const OathCredentialData &data)
     // Fill text fields
     m_issuerField->setText(data.issuer);
     m_accountField->setText(data.account);
-    m_secretField->setText(data.secret);
+    m_secretField->setPassword(data.secret);
 
     // Set type
     m_typeCombo->setCurrentIndex(data.type == OathType::TOTP ? 0 : 1);
@@ -492,7 +466,6 @@ void AddCredentialDialog::showSaveResult(bool success, const QString &errorMessa
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Credential saved successfully, closing dialog";
         wipeSecretField();
         accept();
-        deleteLater();
     } else {
         // Error - show message and keep dialog open
         qCWarning(OathDaemonLog) << "AddCredentialDialog: Failed to save credential:" << errorMessage;
@@ -514,8 +487,8 @@ void AddCredentialDialog::wipeSecretField()
         // copies of the base32 seed. Best-effort: QString is copy-on-write, so
         // this is a mitigation, not a guarantee (full SecureString is
         // impractical through QLineEdit/QVariant signal marshaling).
-        const QString filler(m_secretField->text().length(), QLatin1Char('0'));
-        m_secretField->setText(filler);
+        const QString filler(m_secretField->password().length(), QLatin1Char('0'));
+        m_secretField->setPassword(filler);
         m_secretField->clear();
     }
 }

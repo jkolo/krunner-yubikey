@@ -569,12 +569,10 @@ private Q_SLOTS:
             std::ignore = credentials.calculateCode(KEY_ID, NAME);
         });
         addRequest("add credential", [](CredentialService &credentials, PasswordService &) {
-            PcscWorkerPool::instance().submit(KEY_ID, [&credentials] {
-                credentials.addCredential(KEY_ID, NAME, SECRET, {}, {}, 0, 0, 0, false);
-            });
+            std::ignore = credentials.addCredential(KEY_ID, {.name = NAME, .secret = SECRET}, OathDevice::IfExists::Refuse);
         });
         addRequest("delete credential", [](CredentialService &credentials, PasswordService &) {
-            credentials.deleteCredentialAsync(KEY_ID, NAME);
+            std::ignore = credentials.deleteCredential(KEY_ID, NAME);
         });
         addRequest("save password", [](CredentialService &, PasswordService &passwords) {
             PcscWorkerPool::instance().submit(KEY_ID, [&passwords] { std::ignore = passwords.savePassword(KEY_ID, "password"); });

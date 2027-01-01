@@ -97,6 +97,8 @@ public:
     enum class IfExists : uint8_t { Overwrite, Refuse };
 
     // OATH operations
+    /// Called in the same thread right before a command that the key only carries out after a touch
+    using OnTouchRequired = std::function<void()>;
     /// @return Whether somebody still wants to have the code
     using OnCalculation = std::function<bool(const OathCredential &credential)>;
     /**
@@ -115,13 +117,15 @@ public:
      * @param ifExists A YubiKey overwrites a credential of the same name without asking. To refuse
      *        that, the names are read from the device right before the write.
      * @param cancelled Checked last before the write, because the device can be busy for long
+     * @param onTouchRequired See OnTouchRequired
      * @return If the device did not answer, it may have the credential nevertheless. An error if the device would
      *         overwrite a credential with another name than the given one, whatever ifExists says.
      */
     [[nodiscard]] virtual OathResult<void> addCredential(const OathCredentialData &data,
                                                          IfExists ifExists = IfExists::Overwrite,
-                                                         const std::stop_token &cancelled = {});
-    [[nodiscard]] virtual OathResult<void> deleteCredential(const QString &name);
+                                                         const std::stop_token &cancelled = {},
+                                                         const OnTouchRequired &onTouchRequired = {});
+    [[nodiscard]] virtual OathResult<void> deleteCredential(const QString &name, const OnTouchRequired &onTouchRequired = {});
     /// @param newPassword is empty to remove the password
     [[nodiscard]] virtual OathResult<void> changePassword(const QString &oldPassword, const QString &newPassword);
     /**

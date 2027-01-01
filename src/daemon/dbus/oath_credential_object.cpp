@@ -202,20 +202,10 @@ void OathCredentialObject::Delete()
     qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: Delete (async) credential:"
                               << m_credential.originalName << "from device:" << m_deviceId;
 
-    disconnect(m_pendingDeletion);
-    m_pendingDeletion = connect(m_service->getCredentialService(), &CredentialService::credentialDeleted,
-            this, [this](const QString &deviceId, const QString &credentialName,
-                         bool success, const QString &error) {
-        if (deviceId == m_deviceId && credentialName == m_credential.originalName) {
-            disconnect(m_pendingDeletion);
-
-            qCDebug(OathDaemonLog) << "YubiKeyCredentialObject: Credential deleted async:"
-                                      << m_credential.originalName << "success:" << success;
-            Q_EMIT Deleted(success, error);
-        }
-    });
-
-    m_service->getCredentialService()->deleteCredentialAsync(m_deviceId, m_credential.originalName);
+    m_service->getCredentialService()->deleteCredential(m_deviceId, m_credential.originalName)
+        .then(this, [this](const OathResult<void> &deleted) {
+            Q_EMIT Deleted(deleted.has_value(), deleted ? QString() : errorText(deleted.error()));
+        });
 }
 
 QVariantMap OathCredentialObject::getManagedObjectData() const

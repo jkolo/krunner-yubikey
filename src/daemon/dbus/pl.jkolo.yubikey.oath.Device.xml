@@ -38,9 +38,9 @@
       <arg direction="in" type="i" name="counter"/>
       <arg direction="in" type="b" name="requireTouch"/>
       <arg direction="out" type="(ss)" name="result"/>
-      <!-- Structure: (status, pathOrMessage) -->
+      <!-- Structure: (status, nameOrMessage) -->
       <!-- status: "Success" | "Interactive" | "Error" -->
-      <!-- pathOrMessage: object path on Success, message on Interactive/Error -->
+      <!-- nameOrMessage: name that the device has for the credential on Success, message on Interactive/Error -->
       <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="YubiKeyOath::Shared::AddCredentialResult"/>
     </method>
 

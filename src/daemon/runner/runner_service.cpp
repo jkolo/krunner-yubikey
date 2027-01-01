@@ -12,6 +12,7 @@
 #include "oath_settings.h"
 #include "runner_search.h"
 #include "ui/error_text.h"
+#include "ui/key_dialogs.h"
 
 #include <KLocalizedString>
 
@@ -55,9 +56,10 @@ const QDBusArgument &operator>>(const QDBusArgument &argument, RunnerMatch &matc
     return argument;
 }
 
-RunnerService::RunnerService(const ActionTools &tools, ActionController &actions, QDBusConnection bus)
+RunnerService::RunnerService(const ActionTools &tools, ActionController &actions, KeyDialogs &dialogs, QDBusConnection bus)
     : m_tools(tools)
     , m_actions(actions)
+    , m_dialogs(dialogs)
     , m_bus(std::move(bus))
 {
     qDBusRegisterMetaType<RunnerButton>();
@@ -119,26 +121,40 @@ void RunnerService::answer(const QString &client)
 void RunnerService::Run(const QString &matchId, const QString &actionId)
 {
     answer(message().service());  // Or else the key would calculate codes that nobody sees any more
+    const QString token = std::exchange(m_activationToken, {});
 
     const std::optional<RunnerTarget> target = findTarget(matchId, knownKeys(m_tools));
     if (!target) {
         m_tools.notifier->showProblem(i18n("YubiKey OATH"), errorText({.kind = OathError::Kind::CardGone}));
         return;
     }
-    if (target->kind == RunnerTarget::Kind::Account) {
-        run(*target, actionId);
+    switch (target->kind) {
+    case RunnerTarget::Kind::Account:
+        run(*target, actionId, token);
+        break;
+    case RunnerTarget::Kind::NewAccount:
+        m_dialogs.addAccount(target->keyId, {}, token);
+        break;
+    case RunnerTarget::Kind::Password:
+        m_dialogs.askForPassword(target->keyId, token);
+        break;
     }
 }
 
-void RunnerService::run(const RunnerTarget &account, const QString &actionId)
+void RunnerService::run(const RunnerTarget &account, const QString &actionId, const QString &activationToken)
 {
+    if (actionId == RunnerAction::DELETE) {
+        m_dialogs.askToDelete(account.keyId, account.accountName, activationToken);
+        return;
+    }
     const bool copiesByDefault = m_tools.settings->primaryAction() == OathSettings::EnumPrimaryAction::Copy;
     const bool copies = actionId.isEmpty() ? copiesByDefault : actionId == RunnerAction::COPY;
     m_actions.start(copies ? CodeRequest::Action::Copy : CodeRequest::Action::Type, account.keyId, account.accountName);
 }
 
-void RunnerService::SetActivationToken(const QString &)
+void RunnerService::SetActivationToken(const QString &token)
 {
+    m_activationToken = token;
 }
 
 void RunnerService::Teardown()

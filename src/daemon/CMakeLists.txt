@@ -57,6 +57,8 @@ add_library(yubikey_oath_core STATIC
     ui/account_label.cpp
     ui/add_credential_dialog.cpp
     ui/error_text.cpp
+    ui/key_dialogs.cpp
+    ui/password_dialog.cpp
     ui/processing_overlay.cpp
     utils/credential_id_encoder.cpp
     utils/device_name_formatter.cpp
@@ -77,6 +79,7 @@ target_link_libraries(yubikey_oath_core
         KF6::Notifications
         KF6::Wallet
         KF6::WidgetsAddons
+        KF6::WindowSystem
         Qt6::Concurrent
         Qt6::Sql
         Qt6::Widgets

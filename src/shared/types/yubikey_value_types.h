@@ -61,7 +61,7 @@ struct GenerateCodeResult {
  */
 struct AddCredentialResult {
     QString status;             ///< Status: "Success", "Interactive", "Error"
-    QString message;            ///< Text for the user; on success the stored name (services) or the object path (D-Bus)
+    QString message;            ///< On success the name that the key has for the account, otherwise a text for the user
 };
 
 } // namespace Shared

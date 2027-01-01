@@ -13,7 +13,6 @@
 #include <QDBusMessage>
 #include <QDebug>
 #include <QRegularExpression>
-#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -31,6 +30,7 @@
 #include "daemon/ui/error_text.h"
 #include "daemon/utils/credential_id_encoder.h"
 #include "helpers/daemon_test.h"
+#include "mocks/finger.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 
@@ -51,44 +51,6 @@ const QString OTHER_CODE_WITH_TOUCH = QStringLiteral("913430");  // calculated w
 const QByteArray CALCULATE = QByteArray::fromHex("00a2");
 const QString COPY = QStringLiteral("CopyToClipboard");
 const QString TYPE = QStringLiteral("TypeCode");
-
-/// The user, for whose touch a key waits
-class Finger
-{
-public:
-    explicit Finger(VirtualOathDevice &key)
-    {
-        key.setTouch([state = m_state] {
-            state->waiting.release();
-            state->answers.acquire();
-            return !state->isAway;
-        });
-    }
-    ~Finger() { m_state->answers.release(1000); }  // or else the daemon could not stop
-    Q_DISABLE_COPY_MOVE(Finger)
-
-    /// @return How often a key has begun to wait
-    [[nodiscard]] int timesAwaited() const { return m_state->waiting.available(); }
-    void touch()
-    {
-        m_state->isAway = false;
-        m_state->answers.release();
-    }
-    /// The key gives up after about 15 seconds
-    void stayAway()
-    {
-        m_state->isAway = true;
-        m_state->answers.release();
-    }
-
-private:
-    struct State {
-        QSemaphore waiting;
-        QSemaphore answers;
-        std::atomic<bool> isAway = false;
-    };
-    std::shared_ptr<State> m_state = std::make_shared<State>();
-};
 
 } // namespace
 

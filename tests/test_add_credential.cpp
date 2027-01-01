@@ -4,6 +4,7 @@
  */
 
 #include <KMessageWidget>
+#include <KPasswordLineEdit>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -25,6 +26,7 @@
 #include "daemon/services/oath_service.h"
 #include "daemon/ui/add_credential_dialog.h"
 #include "helpers/daemon_test.h"
+#include "mocks/finger.h"
 #include "mocks/virtual_nitrokey.h"
 #include "mocks/virtual_pcsc.h"
 #include "shared/types/yubikey_value_types.h"
@@ -88,6 +90,22 @@ private Q_SLOTS:
         QVERIFY(dialog);
         QVERIFY(dialog->isVisible());
         QVERIFY2(dialog->thread() == qApp->thread(), "Widgets only work on the GUI thread");
+    }
+
+    /// The user chooses the key in KRunner already
+    void testOpensDialogForChosenKey()
+    {
+        plugIn(nitrokey());
+        connectKey({});
+
+        callRunner("Run", {"add-oath-to-562721119", ""});
+
+        QTRY_VERIFY(openDialog());
+        const auto [keys, chosen] = entry(openDialog(), QStringLiteral("Nitrokey 3"));
+        QCOMPARE(keys->currentIndex(), chosen);
+        callRunner("Run", {"add-oath-to-562721119", ""});
+        QTest::qWait(100);
+        QCOMPARE(std::ranges::count_if(QApplication::topLevelWidgets(), &isOpenDialog), 1);
     }
 
     void testDialogWritesOnceKeyIsReady_data()
@@ -455,6 +473,55 @@ private Q_SLOTS:
         QCOMPARE(key->commands(0x01).size(), 0);
     }
 
+    void testAsksForTouch_data()
+    {
+        QTest::addColumn<bool>("isTouched");
+        QTest::newRow("touched") << true;
+        QTest::newRow("not touched") << false;
+    }
+
+    /// A Nitrokey stores such an account only after a touch
+    void testAsksForTouch()
+    {
+        QFETCH(const bool, isTouched);
+        const auto key = std::make_shared<VirtualNitrokey>(KEY_ID);
+        Finger finger(*key);
+        const QString path = plugIn(key);
+        call(path, DEVICE, "AddCredential", {NAME, SECRET, "", "", 0, 0, 0, true});
+        QTRY_COMPARE(finger.timesAwaited(), 1);
+        finger.touch();
+        QTRY_VERIFY(key->account(NAME.toUtf8()));
+        QTRY_COMPARE(m_notifications->open().size(), 0);
+        m_notifications->clear();
+
+        call(path, DEVICE, "AddCredential", {"Shop:alice", "", "", "", 0, 0, 0, true});
+        QTRY_VERIFY(openDialog());
+        const AddCredentialDialog *const dialog = openDialog();
+        dialog->findChild<KPasswordLineEdit *>()->setPassword(SECRET);
+        buttonBox(dialog)->button(QDialogButtonBox::Ok)->click();
+
+        QTRY_COMPARE(finger.timesAwaited(), 2);
+        QTRY_COMPARE(m_notifications->open().size(), 1);
+        QCOMPARE(m_notifications->open().first().event, "touch");
+        QCOMPARE(m_notifications->open().first().buttons, QStringList());
+        const QString request = QStringLiteral("Touch the device to save the credential");
+        QTRY_COMPARE(visibleLabels(dialog, {request}), QStringList(request));
+        QVERIFY(std::ranges::all_of(dialog->findChildren<QLabel *>(), &showsWholeText));
+        FakeNotifications::tellNumbers();
+
+        if (isTouched) {
+            finger.touch();
+            QTRY_VERIFY(!openDialog());
+            QVERIFY(key->account("Shop:alice"));
+        } else {
+            finger.stayAway();
+            QTRY_COMPARE(messageText(dialog), QStringLiteral("The device was not touched in time"));
+            QVERIFY(!key->account("Shop:alice"));
+        }
+        const auto asks = [](const auto &notification) { return notification.event == "touch"; };
+        QTRY_VERIFY(std::ranges::none_of(m_notifications->open(), asks));
+    }
+
     void testExplainsWhyThereIsNoQrCode_data()
     {
         QTest::addColumn<QImage>("screen");
@@ -618,7 +685,7 @@ private Q_SLOTS:
         QVERIFY(!openDialog());
     }
 
-    void testReturnsPathOfAccount_data()
+    void testReturnsNameOfAccount_data()
     {
         QTest::addColumn<QString>("name");
         QTest::addColumn<int>("period");
@@ -628,8 +695,8 @@ private Q_SLOTS:
         QTest::newRow("name too long for the key") << QString(70, QLatin1Char('x')) << 30 << QString(64, QLatin1Char('x'));
     }
 
-    /// The daemon names the object after the account that it finds on the key
-    void testReturnsPathOfAccount()
+    /// It can be another one than the name in the call
+    void testReturnsNameOfAccount()
     {
         QFETCH(const QString, name);
         QFETCH(const int, period);
@@ -639,8 +706,8 @@ private Q_SLOTS:
         const AddCredentialResult result = add(name, SECRET, period);
 
         QCOMPARE(result.status, QStringLiteral("Success"));
-        QCOMPARE(result.message, credentialPath(nameOnKey));
-        QTRY_VERIFY(hasObject(nameOnKey));
+        QCOMPARE(result.message, nameOnKey);
+        QVERIFY(m_key->account(nameOnKey.toUtf8()));
     }
 
 private:
@@ -674,15 +741,13 @@ private:
         return m_key->commands(0xA4).removeIf([](const QByteArray &command) { return command.startsWith(CALCULATE_ALL); });
     }
 
+    static bool isOpenDialog(const QWidget *widget) { return qobject_cast<const AddCredentialDialog *>(widget) != nullptr; }
+
     static AddCredentialDialog *openDialog()
     {
         const QWidgetList widgets = QApplication::topLevelWidgets();
-        for (QWidget *widget : widgets) {
-            if (auto *dialog = qobject_cast<AddCredentialDialog *>(widget)) {
-                return dialog;
-            }
-        }
-        return nullptr;
+        const auto dialog = std::ranges::find_if(widgets, &isOpenDialog);
+        return dialog == widgets.end() ? nullptr : qobject_cast<AddCredentialDialog *>(*dialog);
     }
 
     /// Opens the dialog and types the secret, which leaves the keyboard focus in that field
@@ -746,6 +811,14 @@ private:
     }
 
     /// Which of the texts can be seen in the dialog
+    static bool showsWholeText(const QLabel *label)
+    {
+        if (!label->isVisible()) {
+            return true;
+        }
+        return label->wordWrap() ? label->heightForWidth(label->width()) <= label->height() : label->sizeHint().width() <= label->width();
+    }
+
     static QStringList visibleLabels(const AddCredentialDialog *dialog, QStringList texts)
     {
         const QList<QLabel *> labels = dialog->findChildren<QLabel *>();

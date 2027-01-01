@@ -81,6 +81,7 @@ ecm_add_test(test_clipboard_manager.cpp
 ecm_add_tests(
     test_actions.cpp
     test_add_credential.cpp
+    test_key_dialogs.cpp
     test_key_models.cpp
     test_notifier.cpp
     test_oath_dbus_service.cpp

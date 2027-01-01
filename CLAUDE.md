@@ -276,7 +276,7 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 
 ## Dependencies
 
-**Runtime:** Qt 6.12 (Core, Gui, Widgets, DBus, Concurrent, Sql), KDE Frameworks 6.33 (Config, CoreAddons, GuiAddons, I18n, KCMUtils, Notifications, Runner, Wallet, WidgetsAddons), PC/SC Lite, ZXing-C++.
+**Runtime:** Qt 6.12 (Core, Gui, Widgets, DBus, Concurrent, Sql), KDE Frameworks 6.33 (Config, CoreAddons, GuiAddons, I18n, KCMUtils, Notifications, Runner, Wallet, WidgetsAddons, WindowSystem), PC/SC Lite, ZXing-C++.
 
 > `CMakeLists.txt` sets these minimum versions (`QT_MIN_VERSION`, `KF_MIN_VERSION`). What was deprecated up to them is not declared, so code that uses it does not compile.
 

@@ -33,6 +33,7 @@ namespace Daemon {
     class PasswordService;
     class DeviceLifecycleService;
     class CredentialService;
+    class KeyDialogs;
 } // namespace Daemon
 } // namespace YubiKeyOath
 
@@ -112,6 +113,8 @@ public:
     [[nodiscard]] ActionTools tools() const;
     /// @return What copies and types codes (not owned)
     ActionController *actions() const { return m_actions.get(); }
+    /// @return What opens windows (not owned)
+    KeyDialogs *dialogs() const { return m_dialogs.get(); }
 
     /**
      * @brief Gets last seen timestamp for device
@@ -141,34 +144,6 @@ public:
      * @return true on success
      */
     bool setDeviceName(const QString &deviceId, const QString &newName);
-
-    /**
-     * @brief Adds OATH credential to device
-     * @param deviceId Device ID
-     * @param name Credential name
-     * @param secret Base32-encoded secret
-     * @param type "TOTP" or "HOTP"
-     * @param algorithm "SHA1", "SHA256", or "SHA512"
-     * @param digits 6-8
-     * @param period TOTP period (seconds)
-     * @param counter HOTP counter
-     * @param requireTouch Require physical touch
-     * @return AddCredentialResult with status and message
-     *
-     * Returns immediately:
-     * - status="Success": Credential added, message is the name that the device stores for it
-     * - status="Interactive": Dialog shown asynchronously (non-blocking)
-     * - status="Error": Error occurred with message
-     */
-    AddCredentialResult addCredential(const QString &deviceId,
-                                     const QString &name,
-                                     const QString &secret,
-                                     const QString &type,
-                                     const QString &algorithm,
-                                     int digits,
-                                     int period,
-                                     int counter,
-                                     bool requireTouch);
 
 Q_SIGNALS:
     // ========================================================================
@@ -229,6 +204,7 @@ private:
     std::unique_ptr<PortalKeyboard> m_keyboard;
     std::unique_ptr<ModifierKeys> m_modifierKeys;
     std::unique_ptr<ActionController> m_actions;
+    std::unique_ptr<KeyDialogs> m_dialogs;
 };
 
 } // namespace Daemon

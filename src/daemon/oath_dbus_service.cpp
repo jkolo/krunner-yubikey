@@ -58,7 +58,7 @@ OathDBusService::OathDBusService(QObject *parent)
         qCInfo(OathDaemonLog) << "OathDBusService: Manager object registered successfully";
     }
 
-    m_runner = std::make_unique<RunnerService>(m_service->tools(), *m_service->actions(), connection);
+    m_runner = std::make_unique<RunnerService>(m_service->tools(), *m_service->actions(), *m_service->dialogs(), connection);
 
     // NOTE: Device lifecycle signals are connected in YubiKeyManagerObject constructor
     // - deviceConnected -> addDevice (creates D-Bus objects for devices)

@@ -17,6 +17,7 @@
 #include "../input/modifier_keys.h"
 #include "../input/portal_keyboard.h"
 #include "../logging_categories.h"
+#include "../ui/key_dialogs.h"
 
 #include <QCoreApplication>
 #include <QTimer>
@@ -39,6 +40,7 @@ OathService::OathService(QObject *parent)
     , m_keyboard(std::make_unique<PortalKeyboard>(*m_secretStorage))
     , m_modifierKeys(std::make_unique<DesktopModifierKeys>())
     , m_actions(std::make_unique<ActionController>(tools()))
+    , m_dialogs(std::make_unique<KeyDialogs>(tools(), *m_passwordService))
 {
     qCDebug(OathDaemonLog) << "OathService: Initializing";
 
@@ -194,20 +196,6 @@ bool OathService::setDeviceName(const QString &deviceId, const QString &newName)
 {
     qCDebug(OathDaemonLog) << "OathService: Delegating setDeviceName to DeviceLifecycleService";
     return m_deviceLifecycleService->setDeviceName(deviceId, newName);
-}
-
-AddCredentialResult OathService::addCredential(const QString &deviceId,
-                                                  const QString &name,
-                                                  const QString &secret,
-                                                  const QString &type,
-                                                  const QString &algorithm,
-                                                  int digits,
-                                                  int period,
-                                                  int counter,
-                                                  bool requireTouch)
-{
-    qCDebug(OathDaemonLog) << "OathService: Delegating addCredential to CredentialService";
-    return m_credentialService->addCredential(deviceId, name, secret, type, algorithm, digits, period, counter, requireTouch);
 }
 
 void OathService::onCredentialCacheFetched(const QString &deviceId,

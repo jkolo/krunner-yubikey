@@ -19,10 +19,13 @@ i18nc("@action:button", "Copy");                               // a note for tra
 `KLocalizedString::setApplicationDomain()` in code that other programs load, such as the settings: it would take their own
 translations away from them.
 
+In QML, each file has a `KI18nContext` with this name, and the texts are `texts.i18n("…")`. The plain `i18n()` of a settings
+module looks for a catalogue with the name of the module, which does not exist.
+
 After you have added or changed texts, run
 
 ```bash
-./scripts/messages.sh    # needs gettext, and extractrc from kde-dev-scripts
+./scripts/messages.sh    # needs gettext
 ```
 
 The script reads the texts from the sources, adds the new ones to every translation, removes the ones that nobody uses any

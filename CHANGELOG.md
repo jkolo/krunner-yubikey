@@ -161,6 +161,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   KWin delivers, and if KWin paused for longer than a second.
 - **KRunner blocked by the question whether to delete an account**, which also called a Nitrokey a YubiKey.
 - **Time at which a key was last seen** did not change in an open settings window.
+- **"Forget" in the settings** asks before it does anything, and the key only disappears from the list when the daemon has
+  forgotten it.
+- **Settings window without mouse**: the list of keys can now be used with the keyboard and with a screen reader.
+- **Settings window froze** while the daemon was busy or started. It also changed the password of a key without showing that
+  this takes time.
+- **"Defaults" in the settings** also reset `PcscRateLimitMs` and `PersistPortalSession`, which the window does not show.
 - **Codes of all keys had to wait for a single busy one**, if several requests for that one were waiting. Each key now has a queue of its own.
 
 ### Removed
@@ -196,7 +202,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CredentialSaveRateLimit` in `yubikey-oathrc` has no effect any more.
 - Values in `yubikey-oathrc` that the settings window does not offer, such as a touch timeout of 100 seconds, count as the
   nearest possible one.
-- KConfigWidgets, KWayland, Qt Declarative, libportal, libX11, libxkbcommon and libXtst are no direct dependencies any more.
+- The settings window is new and follows the style of Plasma. It tells if the daemon does not run, and if the one from before an
+  update still runs. In that case keys can be changed there again after the next login.
+- Nitrokeys are no longer offered a password, because they do not support it.
+- New dependencies: Kirigami and qqc2-desktop-style.
+- KConfigWidgets, KWayland, libportal, libX11, libxkbcommon and libXtst are no direct dependencies any more.
 - Building does not need ImageMagick any more, because the finished icons are part of the sources.
 
 ## [2.6.0] - 2026-06-23

@@ -24,7 +24,8 @@ sometimes, add `--repeat until-fail:50`. One test function:
 | Anything that a user notices | the whole daemon, see `DaemonTest` | `test_oath_dbus_service`, `test_add_credential` |
 | Start and end of the program | the finished daemon, see `DaemonProcess` | `test_daemon_process` |
 | What KRunner gets to see | the whole daemon, and KRunner's own library with the finished daemon | `test_runner_service`, `test_krunner` |
-| What the settings learn from the daemon | the client library with the finished daemon | `test_yubikey_proxy` |
+| What the settings window knows of the keys | its model with the whole daemon | `test_devices_model` |
+| The settings window | the finished daemon and the window as KRunner opens it, used through `QAccessible` | `test_kcm` |
 
 A new test needs one line in `tests/CMakeLists.txt`. It links the library `yubikey_oath_core`, which is the whole daemon
 except `main.cpp`, so nothing of the program is compiled again.
@@ -47,6 +48,7 @@ stand-in for another service on it:
 | `fakes/fake_portal.h` | the portal that types | give permission, refuse, hesitate, fail, end its sessions, tell what has been typed |
 | `fakes/fake_wallet.h` | KWallet | keep passwords, take long to open, stay locked, invalidate handles |
 | `fakes/fake_kwin.h` | KWin's screenshots | show a QR code, refuse, stop in the middle of the picture |
+| `fakes/old_daemon.h` | our daemon before an update | show a key, but not its own version |
 
 `mocks/fake_modifier_keys.h` holds modifier keys. It is no service, so a test hands it to its own `ActionController`, see
 `test_typing`.

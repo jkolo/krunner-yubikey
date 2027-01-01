@@ -13,7 +13,7 @@ emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbac
 A58–A60 przy recenzji. A61–A64 pochodzą z etapu 2, z nowych testów, a A65 z recenzji tego etapu. A66 była w dzienniku
 usługi po pierwszym sprawdzeniu z kluczem. A67–A75 znalazły się w etapie 3, przy pisaniu protokołu od nowa,
 a A76–A90 przy jego recenzjach. A91 i A92 znalazły się w testach etapu 4, a A93–A98 przy jego recenzji. A99 zgłosił użytkownik przy trzecim sprawdzeniu.
-A100 wyszła przy usuwaniu obiektów kont w etapie 5, a A101–A105 przy recenzji tego etapu.
+A100 wyszła przy usuwaniu obiektów kont w etapie 5, a A101–A105 przy recenzji tego etapu. A106–A108 znalazła recenzja etapu 6.
 
 ## Decyzje właściciela
 
@@ -32,8 +32,8 @@ A100 wyszła przy usuwaniu obiektów kont w etapie 5, a A101–A105 przy recenzj
 | 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzony z YubiKeyem |
 | 3 | Protokół, błędy, modele | zrobiony 2026-12-23, sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem (aplikacja sekretów 4.14.0) |
 | 4 | Akcje, powiadomienia, wpisywanie | zrobiony i sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem, poprawka A99 także |
-| 5 | Wyniki w KRunnerze | zrobiony 2027-01-01, czeka na sprawdzenie z YubiKeyem i Nitrokeyem |
-| 6 | Okno ustawień | otwarty |
+| 5 | Wyniki w KRunnerze | zrobiony 2027-01-01, niesprawdzony z kluczami: decyzją użytkownika sprawdzenia 4, 5 i 6 odbędą się razem na końcu |
+| 6 | Okno ustawień | zrobiony 2027-01-01, sprawdzenie razem z 4 i 5 na końcu. Odstępstwa od planu: teksty w QML przez `KI18nContext` zamiast `i18nd()`, `test_kcm` z usługą w osobnym procesie |
 | 7 | Klucze i wątki | otwarty |
 | – | Zakończenie: dokumentacja, raport | otwarty |
 
@@ -82,9 +82,9 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A29 | Każdy wpisany znak generuje kody wszystkich pasujących wpisów; „⏳” nigdy się nie odświeża | `krunner/matching/match_builder.cpp` | średnia | czytanie | 5 | naprawione: kod powstaje dopiero po wybraniu konta, a do pokazania w wynikach raz na czas jego ważności. `test_runner_service` (`testAsksKeyOnlyOnceForCode`, `testCalculatesOnlyWhatItShows`, `testDoesNotWaitLongForCodes`) |
 | A30 | Pytanie o usunięcie blokuje KRunnera i mówi „YubiKey” także o Nitrokeyu | `oathrunner.cpp:413` | niska | czytanie | 5 | naprawione: `test_key_dialogs` (`testDeletesAccount`, `testAsksForTouchToDelete`), pytanie zadaje usługa, a nazwa klucza pochodzi od niego |
 | A31 | Wtyczka i moduł ustawień zmieniają domenę tłumaczeń całego procesu, który je wczytał | `oathrunner.cpp:40`, `config/oath_config.cpp:30` | średnia | czytanie | 2 | naprawione: `test_translations` |
-| A32 | Blokujące wywołania D-Bus w wątku okien | `shared/dbus/oath_*_proxy.cpp` | średnia | czytanie | 5, 6 | częściowo: wywołania z KRunnera zniknęły z wtyczką, okno ustawień w etapie 6 |
-| A33 | „Zapomnij” działa bez pytania i usuwa z listy także wtedy, gdy się nie uda | `config/oath_config.cpp:53`, `config/oath_device_list_model.cpp:286` | średnia | czytanie | 6 | otwarte |
-| A34 | Lista kluczy w ustawieniach nie działa z klawiatury ani z czytnikiem ekranu | `config/device_delegate.cpp`, `device_card_painter.cpp`, `device_card_layout.cpp` | średnia | czytanie | 6 | otwarte |
+| A32 | Blokujące wywołania D-Bus w wątku okien | `shared/dbus/oath_*_proxy.cpp` | średnia | czytanie | 5, 6 | naprawione: okno ustawień woła usługę tylko asynchronicznie (`test_kcm`, `testWorksWhileKeyIsInUse`; `test_devices_model`) |
+| A33 | „Zapomnij” działa bez pytania i usuwa z listy także wtedy, gdy się nie uda | `config/oath_config.cpp:53`, `config/oath_device_list_model.cpp:286` | średnia | czytanie | 6 | naprawione: `test_kcm` (`testForgetsKey`), `test_devices_model` (`testForgetsKey`) |
+| A34 | Lista kluczy w ustawieniach nie działa z klawiatury ani z czytnikiem ekranu | `config/device_delegate.cpp`, `device_card_painter.cpp`, `device_card_layout.cpp` | średnia | czytanie | 6 | naprawione: cały `test_kcm` używa okna przez `QAccessible` i klawiaturę |
 | A35 | Różne wartości domyślne w trzech miejscach | `shared/config/yubikey_oath.kcfg:42`, `daemon/config/daemon_configuration.cpp:77,92,102`, `krunner/config/krunner_configuration.cpp:101,106` | średnia | czytanie | 2 | naprawione: jeden opis ustawień `shared/config/oath_settings.kcfg` (`test_settings`). Użytkownik różnic nie widział: dotyczyły tylko wartości, z których dany program nie korzystał |
 | A36 | Zmiana ustawień niezauważona, jeśli plik nie istniał przy starcie | obie klasy konfiguracji (`QFileSystemWatcher`) | średnia | czytanie | 2 | naprawione: `test_oath_dbus_service` (`testCopiesCodeWhenKeyComesBack`), `test_settings` (`testFollowsFile`) |
 | A37 | Wątek główny daemona może czekać na KWallet; odmowa odblokowania daje kilka pytań z rzędu | `device_lifecycle_service.cpp:132`, `forgetDevice()`, token portalu | średnia | wcześniejsze zadanie | 3 (lista kluczy), 4 (token), 7 | otwarte. Lista kluczy już nie pyta portfela o hasła odłączonych kluczy, więc nie prosi on o odblokowanie zaraz po zalogowaniu (`test_password`, `testDoesNotOpenWalletForUnpluggedKey`). Token portalu czyta i zapisuje osobny wątek, pierwszy raz po podłączeniu klucza (`test_portal_keyboard`) |
@@ -101,7 +101,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A48 | SHA-512 i dotyk proponowane także kluczom, które ich nie obsługują | `daemon/ui/add_credential_dialog.cpp:124,234,550` | niska | czytanie, ykman | 3 | naprawione: `test_device_model` (`testLimits`: granice z ykman), `test_add_credential` (`testOffersOnlyWhatKeyCanDo`, `testRefusesScannedAccountThatKeyCannotUse`, `testRefusesAccountThatKeyCannotUse`) |
 | A49 | Sekret dłuższy niż blok skrótu nie jest skracany, a jego długość od 128 bajtów zapisywana jest błędnie, więc takiego konta nie da się dodać | `oath_protocol.cpp:163-192` | niska | czytanie, yubikit | 3 | naprawione: `test_oath_device` (`testAddsLongSecrets`), bajty jak w yubikit: `test_oath_protocol` (`testCommands`) |
 | A50 | Nitrokey 3 czeka na dotknięcie przy usuwaniu konta i przy dodawaniu konta z dotykiem, a program o tym nie mówi | `daemon/oath/oath_device.cpp` (`deleteCredential()`), `daemon/ui/add_credential_dialog.cpp` | średnia | czytanie, kod Nitrokey | 5 | naprawione: `test_device_model` (`testNeedsTouch`), `test_oath_device`, `test_key_dialogs` (`testAsksForTouchToDelete`, `testKeepsAccountWithoutTouch`), `test_add_credential` (`testAsksForTouch`). Przy usuwaniu czeka dopiero aplikacja sekretów od 0.12.0 |
-| A51 | Zmiana hasła proponowana także Nitrokeyom, które nie znają haseł OATH; błąd nic nie wyjaśnia | `config/device_delegate.cpp:185`, `yk_oath_session.cpp` | niska | czytanie, kod Nitrokey | 3 | naprawione: `test_password` (`testSaysThatNitrokeyHasNoPasswords`): komunikat mówi, że klucz nie obsługuje haseł OATH. W etapie 6 nie pokazywać przycisku kluczom, które haseł nie znają |
+| A51 | Zmiana hasła proponowana także Nitrokeyom, które nie znają haseł OATH; błąd nic nie wyjaśnia | `config/device_delegate.cpp:185`, `yk_oath_session.cpp` | niska | czytanie, kod Nitrokey | 3 | naprawione: `test_password` (`testSaysThatNitrokeyHasNoPasswords`): komunikat mówi, że klucz nie obsługuje haseł OATH. W etapie 6 zniknął też przycisk (`test_key_models`, `SupportsPassword`) |
 | A52 | SET CODE podaje klucz jako „HOTP z SHA-1” (`01`) zamiast „TOTP z SHA-1” (`21`); klucze czytają tylko algorytm, więc dziś bez skutku | `oath_protocol.cpp` (`createSetCodeCommand()`) | niska | czytanie, yubikit | 3 | naprawione: `test_oath_protocol` (`testCommands`) |
 | A53 | Nitrokey z kilkoma lub kilkunastoma kontami (lista dłuższa niż 256 bajtów) nie pokazuje żadnego | `yk_oath_session.cpp` (`sendApdu()`) | wysoka | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsMoreThanOneAnswerHolds`); do sprawdzenia na prawdziwym kluczu |
 | A54 | Zapisane hasła i inne wpisy Nitrokeya bez kodów pokazywane jako konta HOTP | `nitrokey_secrets_oath_protocol.cpp` (`parseCredentialListV1()`) | średnia | kod Nitrokey, test | 1 | naprawione: `test_oath_device` (`testListsOnlyAccountsWithCodes`). Nowe konto nie może też zastąpić takiego wpisu o tej samej nazwie (`testRefusesToOverwriteOtherEntries`) |
@@ -156,6 +156,9 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A103 | Drugie `AddCredential` z innym kontem nie otwiera okna, tylko pokazuje poprzednie | `daemon/ui/key_dialogs.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: `test_add_credential` (`testOpensOneWindowForEachAccount`, `testOpensOneWindowForEachSecret`) |
 | A104 | Pytanie o usunięcie pojawia się także dla konta, którego już nie ma | `daemon/ui/key_dialogs.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: od razu powiadomienie z powodem, chyba że klucz jest jeszcze czytany. `test_key_dialogs` (`testDoesNotAskForNothing`, `testAsksWhileKeyIsBeingRead`) |
 | A105 | Drobne przy `Run()` i w oknie hasła: token aktywacji jednego programu trafia do okna innego, nieznana akcja wpisuje kod, po błędzie innym niż „Błędne hasło” pole hasła traci fokus | `daemon/runner/runner_service.cpp`, `daemon/ui/password_dialog.cpp` | niska | recenzja etapu 5, test | 5 | naprawione: `test_runner_service` (`testTokenBelongsToOneProgram`, `testForgetsTokenAfterSearch`, `testCopiesAndTypes`), `test_key_dialogs` (`testKeepsPasswordIfKeyIsGone`) |
+| A106 | Nowe okno ustawień: po wpisaniu liczby „Domyślne” zostawia ją na ekranie, choć zapisuje inną; następna próba hasła dopisuje się do błędnej; fokus ginie, gdy znika lub blokuje się przycisk, na którym stał; nazwa klucza pokazywana jako HTML | `config/ui/` (`OptionSeconds`, `KeyDialog`, `KeyList`, `KeyDelegate`) | średnia | recenzja etapu 6, test | 6 | naprawione: `test_kcm` (`testGoesBackToDefaults`, `testEntersPassword`, `testForgetsKey`, `testWorksWhileKeyIsInUse`, `testKeepsFocusInDialog`, `testShowsNameAsItIs`) |
+| A107 | Nowe okno ustawień pisze po 25 s, że usługa nie działa, choć ta tylko czeka na portfel | `config/devices_model.cpp` (`reload()`) | średnia | recenzja etapu 6, próba | 6 | naprawione: odczyt nie ma limitu czasu, a okno pokazuje „Wczytywanie…” (`test_kcm`, `testWaitsForDaemon`). Samych 25 s nie pilnuje stały test, sprawdzone jednorazową próbą przez 32 s |
+| A108 | Po „Zapomnij” dla podłączonego klucza okno pisze „Podłącz YubiKeya lub Nitrokeya” | `config/ui/KeyList.qml`, `daemon/services/device_lifecycle_service.cpp` | niska | recenzja etapu 6, próba | 7 | razem z A39: klucz wróci wtedy na listę od razu |
 
 ### B. Budowa programu
 
@@ -171,14 +174,14 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | B08 | Warstwa protokołu zwraca przetłumaczone teksty zamiast rodzajów błędów | `yk_oath_session.cpp`, `nitrokey_oath_session.cpp` | 3 | zrobione: `src/daemon/oath_error.h` (rodzaje), `src/daemon/ui/error_text.cpp` (teksty), błędy D-Bus `pl.jkolo.yubikey.oath.Error.*` |
 | B09 | 885 linii obsługi dwóch tabel, ręczna migracja bez numeru wersji schematu | `daemon/storage/oath_database.cpp` | 7 | otwarte |
 | B10 | Dwie prawie identyczne klasy konfiguracji i nieużywany opis `.kcfg` | `daemon/config/`, `krunner/config/`, `shared/config/` | 2 | zrobione: `LiveSettings` zamiast obu klas i ich interfejsu, także w testach; interfejs `ConfigurationProvider` zniknął od razu, bo klasa z KConfig ma te same metody |
-| B11 | 2,5 tys. linii ręcznych proxy D-Bus zamiast generowanych interfejsów; 15 połączeń przez `SLOT()` | `shared/dbus/` | 6 | otwarte |
-| B12 | Własne okna haseł (ok. 700 linii) zamiast gotowych z KDE | `shared/ui/` | 5, 6 | częściowo: usługa używa `KPasswordDialog` (`src/daemon/ui/key_dialogs.cpp`), okna ustawień w etapie 6 |
-| B13 | Część wspólna korzysta z nagłówków daemona | `shared/dbus/oath_manager_proxy.cpp:7`, `shared/utils/device_name_formatter.cpp` | 2, 6 | w części: `device_name_formatter` jest w daemonie (etap 2), `oath_manager_proxy.cpp` zniknie w etapie 6 razem ze swoim nagłówkiem daemona |
+| B11 | 2,5 tys. linii ręcznych proxy D-Bus zamiast generowanych interfejsów; 15 połączeń przez `SLOT()` | `shared/dbus/` | 6 | zrobione: `src/shared/dbus/` usunięte, zamiast niego `src/config/devices_model.cpp` |
+| B12 | Własne okna haseł (ok. 700 linii) zamiast gotowych z KDE | `shared/ui/` | 5, 6 | zrobione: usługa używa `KPasswordDialog`, okno ustawień `Kirigami.PromptDialog`; `src/shared/ui/` usunięte |
+| B13 | Część wspólna korzysta z nagłówków daemona | `shared/dbus/oath_manager_proxy.cpp:7`, `shared/utils/device_name_formatter.cpp` | 2, 6 | zrobione: `device_name_formatter` jest w daemonie (etap 2), `oath_manager_proxy.cpp` usunięty (etap 6) |
 | B14 | Martwy kod: `async_waiter.*`, `parseYkmanOutput()`, `reconnectCard()` (usunięte z B06), `cancelPendingOperation()`, `hasConnectedDevices()`, pośrednie metody `OathService`, stare typy D-Bus | różne | 2 | zrobione: ok. 2100 wierszy mniej; to, czego nie używa żaden program, wskazał linker (`--gc-sections`), a testy usuniętych funkcji sprawdzają teraz te, których program używa |
 | B15 | Zbędne opakowania: `DeferredExecution`, `FormatOptionsBuilder`, `CredentialFormatter`, `CredentialFinder`, ręczne porównania `Version` | `shared/`, `daemon/utils/` | 2, 3, 5 | zrobione: etap 2 (`DeferredExecution`), 3 (`Version`), 5 (reszta) |
 | B16 | Trzy osobne instancje klienta powiadomień | `daemon/actions/`, `daemon/services/credential_service.cpp`, `daemon/services/oath_service.cpp` | 4 | zrobione: jeden `Notifier` |
 | B17 | `AsyncResult` używany tylko we własnym nagłówku, `DBusConnectionHelper` tylko przez klienta powiadomień | `shared/common/async_result.h`, `shared/dbus/dbus_connection_helper.h` | 2, 4 | zrobione: oba usunięte |
-| B18 | Klient podaje stałą wersję „2.0.0” i obsługuje właściwość `Credentials`, której nie ma | `shared/dbus/oath_manager_proxy.cpp:56,431` | 6 | otwarte |
+| B18 | Klient podaje stałą wersję „2.0.0” i obsługuje właściwość `Credentials`, której nie ma | `shared/dbus/oath_manager_proxy.cpp:56,431` | 6 | zrobione: klienta z tą wersją już nie ma; usługa podaje `ApiVersion` |
 
 ### C. Budowanie, testy, pakiet, dokumentacja
 
@@ -195,7 +198,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | C09 | Ikony powstają z ImageMagickiem przy każdym budowaniu | `scripts/generate-icon-sizes.sh` | 2 | zrobione: gotowe ikony w `icons/hicolor`, zdjęcia w `icons/source`; te same 94 pliki co w 2.6.0, obrazy co do piksela |
 | C10 | Emulator kluczy odbiega od specyfikacji (format CALCULATE, licznik, hasło); brak testów HOTP i okresów ≠ 30 s | `tests/mocks/virtual_*.cpp` | 1 | zrobione: `VirtualYubiKey` i `VirtualNitrokey` według specyfikacji, `test_virtual_key` z wartościami z RFC 4226 i 6238; HOTP i inne okresy w `test_oath_device` i `test_oath_dbus_service` |
 | C11 | Środowisko testów całego daemona (symulowany czytnik, KWin, portfel) istnieje tylko w katalogu tymczasowym | `/tmp/claude-1000/s/998029688188/scratchpad` | 0 (kopia), 2 | zrobione: `tests/fakes/`, `DaemonProcess` (`test_daemon_process`, `test_yubikey_proxy`) i `tests/manual/` z prawdziwym `pcscd` i KWalletem (`check_pcscd`, `check_kwallet`); zwykłe `ctest` nie dotyka już sesji ani klucza |
-| C12 | Moduł ustawień leży poza zwyczajowym `kf6/krunner/kcms` (działa, ale nietypowo) | `src/config/CMakeLists.txt` | 6 | otwarte |
+| C12 | Moduł ustawień leży poza zwyczajowym `kf6/krunner/kcms` (działa, ale nietypowo) | `src/config/CMakeLists.txt` | 6 | zrobione: `kf6/krunner/kcms/kcm_krunner_yubikey` |
 | C13 | Nieaktualny, nieużywany `yubikey_oath.pot` | `src/shared/po/` | 2 | zrobione: `po/pl/yubikey_oath.po`, `ki18n_install()`, `scripts/messages.sh` aktualizuje tłumaczenia (5 nieużywanych tekstów usuniętych) |
 | C14 | Testy wyłączają `QT_NO_CAST_FROM_ASCII` | `tests/CMakeLists.txt` | nie robimy | świadomie zostawione: kosztowne, bez wpływu na program |
 
@@ -208,9 +211,9 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | D03 | Portal z symbolami klawiszy (keysym), asynchronicznie przez QtDBus | tabelę układu amerykańskiego, libportal i zagnieżdżone pętle | 4 | zrobione: `PortalKeyboard` |
 | D04 | `KNotification` | własnego klienta powiadomień | 4 | zrobione: `Notifier` |
 | D05 | KConfigXT; `KConfig::sync()` jest przestarzałe od 6.33 (`config/oath_config.cpp:167`) | dwie klasy konfiguracji | 2 | zrobione: `OathSettings` z `oath_settings.kcfg`; okno ustawień przez `KCModule::addConfig()` (`test_kcm`) |
-| D06 | Moduł ustawień na `KQuickManagedConfigModule` | ręczne wczytywanie, zapis i rysowanie listy | 6 | otwarte |
+| D06 | Moduł ustawień na `KQuickManagedConfigModule` | ręczne wczytywanie, zapis i rysowanie listy | 6 | zrobione: `src/config/oath_kcm.cpp` |
 | D07 | `QT_ENABLE_STRICT_MODE_UP_TO`, wyłączanie przestarzałego API przez ECM | ręczne pilnowanie starego API | 2, zakończenie | częściowo: przestarzałe API wyłączone przez ECM w etapie 2, tryb ścisły Qt w zakończeniu |
 | D08 | `std::expected`, inicjalizatory nazwane, `<=>` | `Result<T>`, `FormatOptionsBuilder`, `Version` | 3, 5 | zrobione: etap 3, a w etapie 5 zwykła funkcja `accountLabel()` zamiast `FormatOptionsBuilder` |
-| D09 | `qt_add_dbus_interface` i `QDBusPendingReply` | `QDBusInterface` z blokującą introspekcją | 6 | otwarte |
+| D09 | `qt_add_dbus_interface` i `QDBusPendingReply` | `QDBusInterface` z blokującą introspekcją | 6 | zrobione inaczej: komunikaty `QDBusMessage` wysyłane asynchronicznie, bez wygenerowanych klas, bo potrzeba tylko pięciu wywołań |
 | D10 | `KPasswordDialog`, `KMessageDialog`, `KPasswordLineEdit` | własne okna haseł i pytań | 5 | zrobione: `src/daemon/ui/key_dialogs.cpp`, `add_credential_dialog.cpp` |
 | D11 | Plasma 6.8 nie ma sesji X11 | cały kod X11 | 4 | zrobione |

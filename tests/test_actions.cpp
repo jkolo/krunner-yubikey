@@ -11,6 +11,8 @@
 #include <QDBusConnection>
 #include <QDBusPendingCall>
 #include <QDBusMessage>
+#include <QDebug>
+#include <QRegularExpression>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
@@ -67,7 +69,11 @@ public:
 
     /// @return How often a key has begun to wait
     [[nodiscard]] int timesAwaited() const { return m_state->waiting.available(); }
-    void touch() { m_state->answers.release(); }
+    void touch()
+    {
+        m_state->isAway = false;
+        m_state->answers.release();
+    }
     /// The key gives up after about 15 seconds
     void stayAway()
     {
@@ -128,6 +134,65 @@ private Q_SLOTS:
         finger.touch();
         waitForKey();
         QCOMPARE(QApplication::clipboard()->text(), QString());
+    }
+
+    void testAsksKeyAgainThatHasGivenUp_data()
+    {
+        QTest::addColumn<OathType>("type");
+        QTest::addColumn<QString>("code");
+        QTest::newRow("code for a time") << OathType::TOTP << CODE_WITH_TOUCH;
+        QTest::newRow("code that is counted") << OathType::HOTP << PLAIN_CODE;
+    }
+
+    /// A key waits for about 15 seconds, and the user may have chosen to wait longer
+    void testAsksKeyAgainThatHasGivenUp()
+    {
+        QFETCH(const OathType, type);
+        QFETCH(const QString, code);
+        changeSettings([](OathSettings &settings) { settings.setTouchTimeout(20); });
+        const VirtualAccount account{.name = WITH_TOUCH.name, .type = type, .touch = true};
+        connectKey({account});
+        Finger finger(*m_key);
+        act(COPY, account);
+        QTRY_VERIFY(prompt());
+        QTest::qWait(1500);
+
+        finger.stayAway();
+
+        QTRY_COMPARE(finger.timesAwaited(), 2);
+        QTest::qWait(1500);
+        QVERIFY(prompt());
+        finger.touch();
+        QTRY_COMPARE(QApplication::clipboard()->text(), code);
+        QTRY_VERIFY(!prompt());
+
+        // For the user, it was one countdown
+        QList<int> seconds;
+        for (const QString &text : m_notifications->texts()) {
+            static const QRegularExpression pattern(QStringLiteral("Timeout in (\\d+)s"));
+            if (const QRegularExpressionMatch match = pattern.match(text); match.hasMatch()) {
+                seconds.append(match.captured(1).toInt());
+            }
+        }
+        QVERIFY(seconds.size() >= 3);
+        QVERIFY2(std::ranges::is_sorted(seconds, std::ranges::greater()), qPrintable(QDebug::toString(seconds)));
+    }
+
+    /// Otherwise the key would go on blinking for a long time after the user was told that it was too late
+    void testDoesNotAskKeyAgainShortlyBeforeEnd()
+    {
+        changeSettings([](OathSettings &settings) { settings.setTouchTimeout(4); });
+        connectKey({PLAIN, WITH_TOUCH});
+        Finger finger(*m_key);
+        act(COPY, WITH_TOUCH);
+        QTRY_VERIFY(prompt());
+        QTest::qWait(1500);
+
+        finger.stayAway();
+
+        QTRY_COMPARE(shownTexts(), QStringList{errorText({.kind = OathError::Kind::TouchTimeout})});
+        waitForKey();
+        QCOMPARE(finger.timesAwaited(), 1);
     }
 
     void testWaitsForTouchWithoutLimit()
@@ -270,6 +335,7 @@ private Q_SLOTS:
 
         QTRY_COMPARE(shownTexts(), QStringList{errorText(reason)});
         QCOMPARE(QApplication::clipboard()->text(), QString());
+        QVERIFY(finger.timesAwaited() <= 1);  // Who refuses at once does not wait for a touch
     }
 
     void testNotificationsKeepTheirButtons()
@@ -315,6 +381,7 @@ private Q_SLOTS:
         act(action, PLAIN);
         QTRY_COMPARE(m_notifications->open().size(), 1);
         QCOMPARE(m_notifications->open().first().event, event);
+        FakeNotifications::tellNumbers();
 
         stopDaemon();
 

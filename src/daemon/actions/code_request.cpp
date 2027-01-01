@@ -118,15 +118,8 @@ void CodeRequest::giveUpCalculation()
 void CodeRequest::calculate()
 {
     const QObject *const scope = enterState();
-    m_device = m_tools.devices->getDevice(m_deviceId);
-    m_calculation = m_tools.credentials->calculateCode(m_deviceId, m_credentialName);
-    connect(m_calculation.get(), &CodeCalculation::finished, scope, [this](const OathResult<GenerateCodeResult> &code) {
-        if (code) {
-            deliver(*code);
-        } else {
-            onNoCode(code.error());
-        }
-    });
+    m_touchDeadline = {};
+    askKey();
     connect(m_calculation.get(), &CodeCalculation::begun, scope, [this] {
         m_keyDeadline.reset();
         m_limit.reset();
@@ -141,10 +134,26 @@ void CodeRequest::calculate()
     }
 }
 
+void CodeRequest::askKey()
+{
+    giveUpCalculation();
+    m_sinceKeyWasAsked.start();
+    m_device = m_tools.devices->getDevice(m_deviceId);
+    m_calculation = m_tools.credentials->calculateCode(m_deviceId, m_credentialName);
+    connect(m_calculation.get(), &CodeCalculation::finished, m_scope.get(), [this](const OathResult<GenerateCodeResult> &code) {
+        if (code) {
+            deliver(*code);
+        } else {
+            onNoCode(code.error());
+        }
+    });
+}
+
 void CodeRequest::waitForTouch()
 {
     // Still in the scope of calculate(), because the code comes after the touch
     const std::chrono::seconds timeout(m_tools.settings->touchTimeout());
+    m_touchDeadline.setRemainingTime(timeout);
     limitState(timeout, OathError::Kind::TouchTimeout);
     if (m_countdown) {
         m_countdown->restart(timeout);  // The last touch was for another account
@@ -154,9 +163,18 @@ void CodeRequest::waitForTouch()
     connect(m_countdown.get(), &Countdown::cancelled, m_scope.get(), [this] { cancel(); });
 }
 
+bool CodeRequest::canAskAgainForTouch() const
+{
+    // Who refuses at once does not wait for a touch. And nothing can stop a key that waits, so close to the end it would go
+    // on blinking for a long time after the user was told that it was too late.
+    return m_sinceKeyWasAsked.durationElapsed() >= 1s && m_touchDeadline.remainingTimeAsDuration() >= 3s;
+}
+
 void CodeRequest::onNoCode(const OathError &error)
 {
-    if (error.isAboutConnection() || error.kind == OathError::Kind::NotReady) {
+    if (error.kind == OathError::Kind::TouchTimeout && canAskAgainForTouch()) {
+        askKey();  // The user sees the same countdown as before
+    } else if (error.isAboutConnection() || error.kind == OathError::Kind::NotReady) {
         waitForKey(error);
     } else {
         fail(error);

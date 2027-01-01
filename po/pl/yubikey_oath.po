@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: krunner-yubikey-oath\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 02:38+0100\n"
+"POT-Creation-Date: 2027-01-01 04:26+0100\n"
 "PO-Revision-Date: 2025-10-25 08:00+0200\n"
 "Last-Translator: Polish Translation Team\n"
 "Language-Team: Polish\n"
@@ -978,15 +978,19 @@ msgstr "Limit czasu na dotknięcie:"
 #. i18n: ectx: property (toolTip), widget (QSpinBox, kcfg_touchTimeout)
 #: rc.cpp
 #, kde-format
-msgid "Maximum time to wait for YubiKey touch confirmation (0 = no timeout)"
-msgstr "Najdłuższy czas oczekiwania na dotknięcie YubiKey (0 = bez limitu)"
+msgid ""
+"Maximum time to wait until you touch the key. With 0, the key decides, "
+"usually after 15 seconds."
+msgstr ""
+"Ile najdłużej czekać na dotknięcie klucza. Przy 0 decyduje klucz, zwykle po "
+"15 sekundach."
 
 #. i18n: file: src/config/oath_config.ui:240
 #. i18n: ectx: property (specialValueText), widget (QSpinBox, kcfg_touchTimeout)
 #: rc.cpp
 #, kde-format
-msgid "No timeout"
-msgstr "Bez limitu"
+msgid "As long as the key waits"
+msgstr "Tak długo jak klucz"
 
 #. i18n: file: src/config/oath_config.ui:256
 #. i18n: ectx: property (text), widget (QLabel, credentialsCacheLabel)

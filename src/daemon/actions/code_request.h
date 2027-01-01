@@ -6,6 +6,7 @@
 #pragma once
 
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QFuture>
 #include <QObject>
 #include <QPointer>
@@ -97,7 +98,12 @@ private:
     void giveUpCalculation();
 
     void calculate();
+    /// Stays in the state
+    void askKey();
     void waitForTouch();
+    /// A key waits for about 15 seconds, and the user may have chosen to wait longer
+    /// @return Whether the key is to wait once more, after it has given up
+    [[nodiscard]] bool canAskAgainForTouch() const;
     void onNoCode(const OathError &error);
     /// @param reason Why there was no code. The user gets to know it if the key does not come back in time.
     void waitForKey(const OathError &reason);
@@ -120,6 +126,8 @@ private:
     QString m_deviceName;
     Shared::DeviceModel m_model;
     std::optional<QDeadlineTimer> m_keyDeadline;  ///< Counts from when the key was missing first, until it is there again
+    QDeadlineTimer m_touchDeadline;  ///< Has expired if the key decides how long it waits
+    QElapsedTimer m_sinceKeyWasAsked;
     QPointer<const OathDevice> m_device;  ///< What was to calculate the code. Only to compare it with the one that is there now.
     std::shared_ptr<CodeCalculation> m_calculation;
     std::unique_ptr<Countdown> m_countdown;

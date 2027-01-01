@@ -231,13 +231,13 @@
       <item row="7" column="1">
        <widget class="QSpinBox" name="kcfg_touchTimeout">
         <property name="toolTip">
-         <string>Maximum time to wait for YubiKey touch confirmation (0 = no timeout)</string>
+         <string>Maximum time to wait until you touch the key. With 0, the key decides, usually after 15 seconds.</string>
         </property>
         <property name="suffix">
          <string> seconds</string>
         </property>
         <property name="specialValueText">
-         <string>No timeout</string>
+         <string>As long as the key waits</string>
         </property>
         <property name="minimum">
          <number>0</number>

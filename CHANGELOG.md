@@ -53,7 +53,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that was replaced during a request, KWallet used by two requests, and a password change that was stored
   while the device list was read. "Forget" now also removes a password that is being saved at that moment.
 - **Stored device password not found** after KWallet had closed the wallet, until the daemon was restarted.
-- **`AddCredential` returned a path that did not exist** for the new credential's D-Bus object.
 - **Daemon crash on accounts that count their codes** (HOTP), as soon as a code was needed. Their codes do not
   expire, so the notification no longer counts down for them.
 - **Wrong codes for accounts with a period other than 30 seconds** on a YubiKey, after an account had been
@@ -148,15 +147,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Polish translation: the settings window and many error messages were still in English.
 - KRunner and System Settings could show their own texts in English, because our plugins took the translations away
   from the program that had loaded them.
+- **Crashes of KRunner**: our plugin used the same data in two threads at once, and a password window in the wrong one. It is
+  gone, see "Changed".
+- **"Add OATH to…" on top of the results for words such as "address"**. It now needs a whole word: add, oath, totp or hotp, or
+  one in your language.
+- **Codes calculated after every letter** for all accounts that matched. With codes in the results, some only showed "⏳"
+  and never changed.
+- **Accounts missing in KRunner** if their names only differed in capital letters, or in the way in which D-Bus writes their
+  special characters.
+- **Nitrokey 3 waited silently for a touch** when an account was deleted, or added with "Require physical touch", and the error after
+  15 seconds did not explain it. Now a notification asks for the touch.
+- **Daemon frozen while it scanned the screen for a QR code**, for up to 30 seconds. The scan also failed with some kinds of pictures that
+  KWin delivers, and if KWin paused for longer than a second.
+- **KRunner blocked by the question whether to delete an account**, which also called a Nitrokey a YubiKey.
+- **Time at which a key was last seen** did not change in an open settings window.
 
 ### Removed
 
 - Support for X11, because Plasma 6.8 has no session for it any more.
-- The D-Bus signals `TouchRequired`, `TouchCompleted`, `ReconnectRequired` and `ReconnectCompleted` of `Credential`. The parameter of
-  `TypeCode` has no effect: a code that cannot be typed is always copied.
+- The D-Bus objects of single accounts with their interface `pl.jkolo.yubikey.oath.Credential`, and the signals `CredentialAdded` and
+  `CredentialRemoved` of `Device`. Scripts that used them do not work any more. Keys still have objects.
+- The plugin `krunner_yubikey.so`, see "Changed".
 
 ### Changed
 
+- KRunner asks the daemon for its results over D-Bus, so nothing of this program runs inside KRunner any more. Your favorites and the order of
+  the results stay. After the update, KRunner has to be restarted once, or you log in again.
+- A code is calculated when you choose an account. If codes are shown in the results, KRunner waits for the key for a second at most, and
+  leaves out the codes that are missing then. A code is used again until it expires.
+- The daemon opens the windows for passwords, new accounts and deletions. The question before a deletion shows the name as the key has
+  stored it, for example "GitHub:alice".
+- Accounts that are remembered on the disk appear while their key is still being read.
+- An account without an issuer is shown as "alice" and no longer as "alice (alice)".
+- If the key of an account is gone when you choose it, the daemon waits for this key. It no longer takes an account of the same name from
+  another one, which would give a wrong code.
+- `AddCredential` returns the name that the key has for the new account, and no longer the path of an object.
 - Notifications have several kinds, which you can switch on and off one by one in the System Settings: codes, requests for a touch, for a key
   and for released modifier keys, problems, and information.
 - There is no notification any more after you have cancelled something.

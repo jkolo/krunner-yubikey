@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 # KRunner YubiKey OATH Plugin
 
-KDE Plasma 6 plugin: YubiKey/Nitrokey OATH TOTP/HOTP codes in KRunner via a D-Bus daemon.
+YubiKey/Nitrokey OATH TOTP/HOTP codes in KRunner (KDE Plasma 6). A daemon reads the keys and answers KRunner over D-Bus; nothing of ours runs inside KRunner.
 
 ## Build & Install
 
@@ -15,9 +15,9 @@ run0 cmake --install build-clang-debug
 krunner --replace  # restart (NEVER killall)
 ```
 
-**Verify installed artifacts:** `/usr/bin/yubikey-oath-daemon`, `/usr/lib/qt6/plugins/kf6/krunner/krunner_yubikey.so`, `/usr/lib/qt6/plugins/kcm_krunner_yubikey.so`
+**Verify installed artifacts:** `/usr/bin/yubikey-oath-daemon`, `/usr/share/krunner/dbusplugins/pl.jkolo.yubikey.oath.runner.desktop`, `/usr/lib/qt6/plugins/kcm_krunner_yubikey.so`. `/usr/lib/qt6/plugins/kf6/krunner/krunner_yubikey.so` must be gone: this plugin of version 2.6.0 has the same ID and wins over the `.desktop` file.
 
-**Debug:** `QT_LOGGING_RULES="pl.jkolo.yubikey.oath.*=true" QT_LOGGING_TO_CONSOLE=1 krunner --replace 2>&1` (covers both daemon `…daemon.*` and runner `…runner.*` categories)
+**Debug:** set `QT_LOGGING_RULES=pl.jkolo.yubikey.oath.*=true` for the daemon with `systemctl --user edit app-pl.jkolo.yubikey.oath.daemon.service`, then read its journal
 
 **Daemon:** `systemctl --user {status,restart} app-pl.jkolo.yubikey.oath.daemon.service`, `journalctl --user-unit=app-pl.jkolo.yubikey.oath.daemon.service --follow`
 
@@ -38,36 +38,38 @@ Shows whether the dependencies are complete. For everything else the tests are j
 - **Public mirror:** GitHub `github.com/jkolo/yubikey-oath-krunner` (auto-mirrored from GitLab; releases feed the AUR package `krunner-yubikey-oath`)
 - **Tags:** `v{MAJOR}.{MINOR}.{PATCH}`
 
-**Release steps:** bump version in `CMakeLists.txt`, `yubikeyrunner.json`, `README.md` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
+**Release steps:** bump version in `CMakeLists.txt`, `README.md` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
 
 ## Architecture
 
-**Source layout:** `src/shared/` (types, dbus proxies, ui, utils, formatting, config), `src/daemon/` (services, oath, storage, pcsc, dbus objects, actions, workflows, notification, input, clipboard, infrastructure), `src/krunner/` (plugin), `src/config/` (KCM), `po/` (translations), `icons/`.
+**Source layout:** `src/shared/` (types, utils, config; dbus proxies and ui for the KCM), `src/daemon/` (runner, services, oath, storage, pcsc, dbus objects, actions, ui, input, clipboard, utils, infrastructure), `src/config/` (KCM), `po/` (translations), `icons/`.
 
-**Libraries** (all static): `yubikey_oath_shared` (what all parts have in common) ← `yubikey_dbus_client` (proxies, for the plugin and the KCM) and `yubikey_oath_core` (the whole daemon except `main.cpp`, for the daemon and the tests). `yubikey_oath_core` leaves the PC/SC functions undefined: the daemon links `libpcsclite`, the tests bring their own.
+**Libraries** (all static): `yubikey_oath_shared` (what all parts have in common) ← `yubikey_dbus_client` (proxies, for the KCM) and `yubikey_oath_core` (the whole daemon except `main.cpp`, for the daemon and the tests). `yubikey_oath_core` leaves the PC/SC functions undefined: the daemon links `libpcsclite`, the tests bring their own.
 
 ### D-Bus Hierarchy
 
 ```
-/pl/jkolo/yubikey/oath (Manager) → /devices/<id> (Device + DeviceSession) → /credentials/<id> (Credential)
+/pl/jkolo/yubikey/oath (Manager) → /devices/<id> (Device + DeviceSession)
+/pl/jkolo/yubikey/oath/runner (org.kde.krunner1, only for KRunner)
 ```
 
 One D-Bus object at `/devices/<id>` exposes **two interfaces** (split in v2.0.0):
 - **pl.jkolo.yubikey.oath.Device** — hardware properties + OATH application ops (`ChangePassword`, `AddCredential`, `Forget`)
 - **pl.jkolo.yubikey.oath.DeviceSession** — connection state + daemon config (`State`, `HasValidPassword`, `SavePassword`, `LastSeen`)
 
-Daemon side: `OathDeviceObject` exposes both via two adaptors (`DeviceAdaptor` + `DeviceSessionAdaptor`) on the same object. What a key tells about itself (model, serial number, …) can get better known whenever it is plugged in, so clients have to follow `PropertiesChanged` for all of it.
+Daemon side: `OathDeviceObject` exposes both via two adaptors (`DeviceAdaptor` + `DeviceSessionAdaptor`) on the same object. What a key tells about itself (model, serial number, …) can get better known whenever it is plugged in, so clients have to follow `PropertiesChanged` for all of it. `InterfacesAdded` comes only once for each key, not when it is plugged in again.
+
+Accounts have no objects: KRunner gets them as results, and `AddCredential` returns the name that the key has for the new account.
 
 **Errors:** `SavePassword` and `ChangePassword` answer with a D-Bus error `pl.jkolo.yubikey.oath.Error.<Kind>` (see `OathError`), whose message is a translated text for the user.
 
-**Client proxy objects** (`src/shared/dbus/`):
+**Client proxy objects** (`src/shared/dbus/`, for the KCM):
 
 | Proxy | Responsibility | Key methods |
 |-------|----------------|-------------|
-| `OathManagerProxy` | singleton, ObjectManager | `devices()`, `getDevice()`, `getDeviceSession()`, `getAllCredentials()`; signals `deviceConnected/Disconnected`, `credentialsChanged` |
-| `OathDeviceProxy` | OATH application (hardware) | `credentials()`, `changePassword()`, `forget()`, `addCredential()`, `setName()`, `requiresPassword()` |
+| `OathManagerProxy` | singleton, ObjectManager | `devices()`, `getDevice()`, `getDeviceSession()`; signals `deviceConnected/Disconnected`, `devicePropertyChanged` |
+| `OathDeviceProxy` | OATH application (hardware) | `changePassword()`, `forget()`, `setName()`, `requiresPassword()` |
 | `OathDeviceSessionProxy` | connection state / daemon config | `state()`, `stateMessage()`, `hasValidPassword()`, `lastSeen()`, `isConnected()`, `savePassword()`; signals `stateChanged()`, `stateMessageChanged()` |
-| `OathCredentialProxy` | per-credential ops | `generateCode()`, `copyToClipboard()`, `typeCode()`, `deleteCredential()`; signals `codeGenerated()`, `deleted()` |
 
 Per-device state lives on the **session** proxy: `manager->getDeviceSession(id)->state()` (returns `DeviceState`). There is no bulk state-query method.
 
@@ -78,7 +80,6 @@ OathDeviceSessionProxy *session = manager->getDeviceSession(deviceId);
 
 if (device->requiresPassword())
     device->changePassword(oldPass, newPass);   // modifies the key
-device->addCredential(name, secret, ...);
 
 if (session->state() == DeviceState::Ready)
     session->savePassword(password, errorMessage);  // tries it, then saves it to KWallet
@@ -128,7 +129,8 @@ if (session->state() == DeviceState::Ready)
 
 | Component | Location | Role |
 |-----------|----------|------|
-| `OathRunner` | `src/krunner/oathrunner.{h,cpp}` | KRunner plugin entry; uses `OathManagerProxy` |
+| `RunnerService` | `src/daemon/runner/runner_service.{h,cpp}` | what KRunner calls, see below |
+| `KeyDialogs` | `src/daemon/ui/key_dialogs.{h,cpp}` | the windows for passwords, new accounts and deletions. They do what the user wants themselves |
 | `OathDeviceManager` | `src/daemon/oath/oath_device_manager.{h,cpp}` | multi-device, hot-plug, lifetime of devices (`DeviceLease`) |
 | `CardReaderMonitor` | `src/daemon/pcsc/card_reader_monitor.{h,cpp}` | thread that watches the readers; signals `cardInserted()`, `cardRemoved()`, `pcscServiceLost()` |
 | `CardConnection` | `src/daemon/pcsc/card_connection.{h,cpp}` | PC/SC context and handle of one card; gets a new connection after another application has reset the card; optional pause between commands |
@@ -158,9 +160,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 - **`PcscWorkerPool`** (`src/daemon/infrastructure/`): singleton thread pool (default 4) for all PC/SC ops; priority queue `Background < Normal < UserInteraction`. `PcscWorkerPool::instance().submit(deviceId, op, priority)`. (The pause between commands is in `CardConnection`, config `PcscRateLimitMs`.)
 - **`DeviceState`** (`src/shared/types/`): enum `Disconnected → Connecting → Authenticating → FetchingCredentials → Ready ↔ Error`; helpers `deviceStateToString()` and `isDeviceStateTransitional()`. The D-Bus property `State` has the type `y`.
 - **State machine:** `OathDevice::setState()` emits D-Bus `PropertiesChanged`; transitions happen on worker threads.
-- **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` generates and deletes in the background: `calculateCode()` returns a `CodeCalculation` with the signals `touchRequired()` and `finished()`, or the one that already runs for this account; `deleteCredentialAsync()` answers with `credentialDeleted()`. `addCredential()` waits for the key, so it is called in a worker. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool` or `QtConcurrent::run()`.
-- **Fire-and-forget D-Bus** (`Credential.xml`): methods `GenerateCode()` / `Delete()` are **NoReply**; results arrive via signals `CodeGenerated(string code, int64 validUntil, string error)` / `Deleted(bool success, string error)`. `OathCredentialProxy::generateCode()`/`deleteCredential()` issue these and cache codes to avoid redundant calls.
-- **KRunner filtering:** `OathRunner::match()` skips devices in transitional states and shows "X device(s) initializing" instead of stale data; only `Ready` devices contribute credentials.
+- **Services** (`src/daemon/services/`): `DeviceLifecycleService` is the device registry (`listDevices()`, `getDevice()`, `setDeviceName()`, `forgetDevice()`, `getDeviceLastSeen()`; signals `deviceConnected/Disconnected`). `CredentialService` works in the background: `calculateCode()` returns a `CodeCalculation` with the signals `touchRequired()` and `finished()`, or the one that already runs for this account; `addCredential()` and `deleteCredential()` return a `QFuture` and ask for a touch themselves if the key needs one. Also `PasswordService`, `OathService`. Off-thread execution goes through `PcscWorkerPool` or `QtConcurrent::run()`.
 
 ### Threads and Lifetime
 
@@ -175,11 +175,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 ### Domain Models
 
-**`OathCredential`** (`src/shared/types/oath_credential.{h,cpp}`) — rich domain model (Tell-Don't-Ask):
-- Data: `originalName`, `issuer`, `account`, `code`, `validUntil`, `requiresTouch`, `isTotp`, `deviceId`, `digits`, `period`, `algorithm` (`OathAlgorithm` enum class), `type` (`OathType` enum class).
-- Behavior: `getDisplayName(options)`, `getDisplayNameWithCode(...)`, `matches(name, deviceId)`.
-
-`CredentialFormatter` (`src/shared/formatting/`) is a namespace facade delegating to `OathCredential`. `CredentialFinder` (`src/shared/utils/`) wraps `OathCredential::matches()`.
+**`OathCredential`** (`src/shared/types/oath_credential.h`): an account as the key lists it, plain data. `OathCredentialData`: what it takes to add one. `accountLabel()` (`src/daemon/ui/account_label.h`) makes the name for the user from it, for results and notifications alike.
 
 ### UI Components (KCM)
 
@@ -197,6 +193,16 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 - **`SecureMemory::SecureString`** (`src/daemon/utils/secure_memory.h`): `OathDevice::m_password` (declared in `oath_device.h`) wipes memory on destruction. Read it with `password()`, which returns a copy, because another thread can set a new one at any time.
 - **Configurable rate limiting** (`CardConnection`): optional delay between APDUs (default 0). Set `PcscRateLimitMs=50` for flaky readers.
 - **Automatic PC/SC service recovery** (v2.4.0+): when `pcscd` stops, `CardReaderMonitor` emits `pcscServiceLost()` once, and `OathDeviceManager` disconnects all devices. The monitor then tries to get a new context every second and emits `cardInserted()` for every card it finds, so keys that stayed plugged in are connected to again. It waits in the same way if `pcscd` does not run yet when the daemon starts.
+
+### KRunner (`src/daemon/runner/`)
+
+`match_provider` is a pure function: query, keys and settings → results. `RunnerSearch` collects what it needs and waits for the keys if it has to. `RunnerService` is the D-Bus object.
+
+- **`Match()`** never asks KWallet, never writes to the database and never logs the query. It answers at once, except if a key is being read or if the settings want codes in the results: then it waits for a second at most. KRunner cannot refresh a result later, so what is missing then is left out. A new search of the same program ends its last one.
+- **Codes:** only calculated when the user chooses an account, or for the results if the settings say so. Never for the results if the account counts (HOTP), requires a touch, or if the key does not tell whether it does (`DeviceModel::tellsTouch()`).
+- **IDs of results** (`yubikey_<keyId>_<name>`, `add-oath-to-<publicId>`, `yubikey_password_error_<keyId>`) are in the usage statistics of KRunner, so never change them. The name of the runner, `krunner_yubikey`, is in its favorites.
+- **`Run()`** gets the activation token right before it, and with that a window of ours may take the focus. Typing starts 100 ms later at the earliest, because the window of KRunner has to close first.
+- **The `.desktop` file** needs `X-Plasma-API=DBus2`: without it KRunner takes it for a C++ plugin. With it, KRunner calls `Config()` when it starts, which starts the daemon long before the first search.
 
 ### Actions of the User (`src/daemon/actions/`)
 
@@ -226,13 +232,11 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 - **One device class, one session class for each dialect:** what differs between the brands is in `DeviceModel` (data) and in the sessions (commands), and nowhere else.
 - **Kinds of errors instead of texts:** everything below the D-Bus objects and dialogs returns an `OathError`. Only `errorText()` makes a translated text of it, so no code ever compares texts.
-- **Rich Domain Model:** behavior lives on `OathCredential` (Tell-Don't-Ask), not in utility classes.
-- **FormatOptionsBuilder:** fluent options — `FormatOptionsBuilder().withUsername().withDevice(name).withDeviceCount(count).onlyWhenMultipleDevices().build()`.
 
 ## i18n & Logging
 
-- **i18n:** KDE `i18n()` NOT Qt `tr()` — `i18n("text")`, `i18n("Device %1", name)`, `i18np("1 item", "%1 items", n)`. Catalogs in `po/<language>/yubikey_oath.po`; the Polish one is complete, also for the texts in `oath_config.ui`. After every change of a text run `scripts/messages.sh`, which updates the catalogs and prints what is missing. The domain comes from `TRANSLATION_DOMAIN` in `src/CMakeLists.txt`; never call `setApplicationDomain()` in the plugins, because KRunner and System Settings load them.
-- **Logging:** per-module Qt categories with a "Log" suffix to avoid name clashes (`OathDaemonLog`, `OathRunnerLog`, `TextInputLog`, …). Daemon categories share the `pl.jkolo.yubikey.oath.daemon.*` prefix; KRunner-process categories (`OathRunnerLog`, `MatchBuilderLog`, `ActionExecutorLog`; classes `ActionManager` and `MatchBuilder` in `src/krunner/`) use `pl.jkolo.yubikey.oath.runner.*`. Filter each process independently, e.g. `QT_LOGGING_RULES="pl.jkolo.yubikey.oath.runner.*=true"`.
+- **i18n:** KDE `i18n()` NOT Qt `tr()` — `i18n("text")`, `i18n("Device %1", name)`, `i18np("1 item", "%1 items", n)`. Catalogs in `po/<language>/yubikey_oath.po`; the Polish one is complete, also for the texts in `oath_config.ui`. After every change of a text run `scripts/messages.sh`, which updates the catalogs and prints what is missing. The domain comes from `TRANSLATION_DOMAIN` in `src/CMakeLists.txt`; never call `setApplicationDomain()` in the KCM, because KRunner and System Settings load it.
+- **Logging:** per-module Qt categories with a "Log" suffix to avoid name clashes (`OathDaemonLog`, `TextInputLog`, …). Categories of the daemon begin with `pl.jkolo.yubikey.oath.daemon.`, those of the proxies with `pl.jkolo.yubikey.oath.client.`. A log never contains codes, secrets, passwords, queries or activation tokens, and not even their length.
 
 ## Testing
 
@@ -242,7 +246,7 @@ D-Bus is available <100ms after start; all PC/SC work runs off the D-Bus thread,
 
 **Isolation:** every test links the object library `test_environment`. `tests/helpers/isolation.cpp` runs before `main()` and gives the test directories of its own, no screen, no keyboard, no message bus and no `pcscd`, and `tests/mocks/virtual_pcsc.cpp` contains its PC/SC functions. So `ctest` never touches the session, the wallet or the key of whoever runs it. A test that needs a message bus starts one with `PrivateSession` (`tests/helpers/private_session.h`).
 
-**Whole daemon in a test:** derive from `DaemonTest` (`tests/helpers/daemon_test.h`), as `test_oath_dbus_service` and `test_add_credential` do. Each test function starts with a running daemon; `connectKey({{.name = "GitHub:user"}})` plugs in an emulated key, `call()` sends D-Bus calls like a client, `m_notifications->open()` and `texts()` tell what the user sees and has seen, `m_wallet` and `m_kwin` stand in for KWallet and KWin, and `HeldAnswers` keeps back the answers of a key so that something can happen in the meantime.
+**Whole daemon in a test:** derive from `DaemonTest` (`tests/helpers/daemon_test.h`), as `test_oath_dbus_service` and `test_add_credential` do. Each test function starts with a running daemon; `connectKey({{.name = "GitHub:user"}})` plugs in an emulated key, `choose(account, action)` does what the user does in KRunner, `callRunner()` and `call()` send D-Bus calls like a client, `m_notifications->open()` and `texts()` tell what the user sees and has seen, `m_wallet` and `m_kwin` stand in for KWallet and KWin, and `HeldAnswers` keeps back the answers of a key so that something can happen in the meantime.
 
 **Finished daemon in a process of its own:** `DaemonProcess` (`tests/helpers/daemon_process.h`), with the module `tests/fakes/fake_pcsc.cpp` in place of `pcscd`. For start and end of the program (`test_daemon_process`) and for its clients (`test_yubikey_proxy`).
 
@@ -270,13 +274,13 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 
 **Config file:** `~/.config/yubikey-oathrc` (KConfig, group `General`). `src/shared/config/oath_settings.kcfg` describes every setting with its default, limits and meaning. KConfig generates the class `OathSettings` from it (`#include "oath_settings.h"`). The keys are in the files of the users, so never rename them.
 
-- **`LiveSettings`** (`src/shared/config/live_settings.h`) = `OathSettings` that follow the file. The daemon and the KRunner plugin use it. Every setting has a signal, for example `enableCredentialsCacheChanged()`. Values can change whenever the event loop runs, so give copies to workers.
+- **`LiveSettings`** (`src/shared/config/live_settings.h`) = `OathSettings` that follow the file. The daemon uses it. Every setting has a signal, for example `enableCredentialsCacheChanged()`. Values can change whenever the event loop runs, so give copies to workers.
 - **Settings module:** the widget `kcfg_<name>` in `oath_config.ui` shows the setting `<name>`; `KCModule::addConfig()` does the rest.
 - **Only in the file, not in the settings window:** `PersistPortalSession` and `PcscRateLimitMs` (0 = full speed, 50 if a reader reports communication errors).
 
 ## Dependencies
 
-**Runtime:** Qt 6.12 (Core, Gui, Widgets, DBus, Concurrent, Sql), KDE Frameworks 6.33 (Config, CoreAddons, GuiAddons, I18n, KCMUtils, Notifications, Runner, Wallet, WidgetsAddons, WindowSystem), PC/SC Lite, ZXing-C++.
+**Runtime:** Qt 6.12 (Core, Gui, Widgets, DBus, Concurrent, Sql), KDE Frameworks 6.33 (Config, CoreAddons, GuiAddons, I18n, KCMUtils, Notifications, Wallet, WidgetsAddons, WindowSystem), PC/SC Lite, ZXing-C++. KRunner itself is only linked by the tests (`test_krunner`).
 
 > `CMakeLists.txt` sets these minimum versions (`QT_MIN_VERSION`, `KF_MIN_VERSION`). What was deprecated up to them is not declared, so code that uses it does not compile.
 

@@ -7,158 +7,167 @@
 #include "../logging_categories.h"
 
 #include <kwallet.h>
-#include <QCoreApplication>
-#include <QDebug>
-#include <QDateTime>
-#include <QtConcurrent>
+
+#include <QMetaObject>
+#include <QObject>
+#include <QPromise>
+
+#include <memory>
+#include <set>
+#include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
 
-SecretStorage::SecretStorage(QObject *parent)
-    : QObject(parent)
+namespace {
+
+// Users have these names in their wallets, so they never change
+const QString FOLDER = QStringLiteral("YubiKey OATH Application");
+const QString RESTORE_TOKEN = QStringLiteral("yubikey_portal_restore_token");
+
+QString entryOf(const QString &deviceId)
 {
-    m_thread.setMaxThreadCount(1);
-    qCDebug(SecretStorageLog) << "Initialized";
+    return QStringLiteral("yubikey_") + deviceId;
+}
+
+} // namespace
+
+/**
+ * @brief The wallet as the thread sees it
+ *
+ * The KWallet library uses one D-Bus object for the whole process, so all calls of it have to come from this thread. The
+ * library also needs the event loop there, because it gets signals from KWallet.
+ */
+class SecretStorage::Wallet : public QObject
+{
+public:
+    SecureMemory::SecureString load(const QString &entry, Caller caller)
+    {
+        QString value;
+        if (!open(caller) || m_wallet->readPassword(entry, value) != 0) {
+            return {};
+        }
+        return SecureMemory::SecureString(std::move(value));
+    }
+
+    bool save(const QString &entry, const QString &value, Caller caller)
+    {
+        m_toRemove.erase(entry);
+        if (!open(caller) || m_wallet->writePassword(entry, value) != 0) {
+            qCWarning(SecretStorageLog) << "Could not store" << entry;
+            return false;
+        }
+        return true;
+    }
+
+    void remove(const QString &entry, Caller caller)
+    {
+        m_toRemove.insert(entry);
+        if (!open(caller)) {
+            qCWarning(SecretStorageLog) << "Could not remove" << entry << "yet";
+        }
+    }
+
+private:
+    /// Opens the wallet if it is not open, and removes what is still to be removed
+    bool open(Caller caller)
+    {
+        if (!isOpen() && !openAgain(caller)) {
+            return false;
+        }
+        for (const QString &entry : std::exchange(m_toRemove, {})) {
+            m_wallet->removeEntry(entry);  // which fails if there is none
+        }
+        return true;
+    }
+
+    /// KWallet can close the wallet at any time, and the library only learns about it later.
+    bool isOpen()
+    {
+        // createFolder() only does something if the folder is missing. The user can remove it at any time.
+        return m_wallet && m_wallet->createFolder(FOLDER) && m_wallet->setFolder(FOLDER);
+    }
+
+    bool openAgain(Caller caller)
+    {
+        using WalletOfUser = KWallet::Wallet;
+        m_wallet.reset();
+        if (m_isRefused && caller == Caller::Daemon && !WalletOfUser::isOpen(WalletOfUser::LocalWallet())) {
+            return false;
+        }
+        m_wallet.reset(WalletOfUser::openWallet(WalletOfUser::LocalWallet(), 0, WalletOfUser::Synchronous));
+        m_isRefused = !m_wallet;
+        if (!isOpen()) {
+            qCWarning(SecretStorageLog) << "Could not open the wallet";
+            return false;
+        }
+        return true;
+    }
+
+    std::unique_ptr<KWallet::Wallet> m_wallet;
+    bool m_isRefused = false;  ///< The user did not want to open the wallet when they were asked the last time
+    std::set<QString> m_toRemove;
+};
+
+SecretStorage::SecretStorage()
+    : m_wallet(new Wallet)
+{
+    m_thread.setObjectName(QStringLiteral("wallet"));
+    m_wallet->moveToThread(&m_thread);
+    QObject::connect(&m_thread, &QThread::finished, m_wallet, &QObject::deleteLater);
+    m_thread.start();
 }
 
 SecretStorage::~SecretStorage()
 {
-    m_thread.waitForDone();
-    if (m_wallet) {
-        delete m_wallet;
-        m_wallet = nullptr;
-    }
+    // Not directly, because that would leave out what the thread still has to do
+    QMetaObject::invokeMethod(m_wallet, [this] { m_thread.quit(); }, Qt::QueuedConnection);
+    m_thread.wait();
 }
 
-SecureMemory::SecureString SecretStorage::loadPasswordSync(const QString &deviceId)
+template<typename T>
+QFuture<T> SecretStorage::run(std::function<T(Wallet &)> function)
 {
-    qCDebug(SecretStorageLog) << "Loading password synchronously from KWallet for device:" << deviceId;
-
-    if (deviceId.isEmpty()) {
-        qCWarning(SecretStorageLog) << "Device ID is empty";
-        return {};
-    }
-
-    // Ensure wallet is open and folder is set
-    const QMutexLocker locker(&m_walletMutex);
-    if (!ensureWalletOpen()) {
-        qCWarning(SecretStorageLog) << "Could not open KWallet";
-        return {};
-    }
-
-    // Read password for this device
-    QString password;
-    const QString key = passwordKey(deviceId);
-    if (m_wallet->readPassword(key, password) == 0) {
-        qCDebug(SecretStorageLog) << "Password loaded from KWallet for key:" << key << ", empty:" << password.isEmpty();
-    } else {
-        qCDebug(SecretStorageLog) << "No password found in KWallet for key:" << key;
-        password = QString();
-    }
-
-    // Wrap in SecureString for automatic memory wiping
-    return SecureMemory::SecureString(std::move(password));
+    QPromise<T> promise;
+    promise.start();
+    QFuture<T> result = promise.future();
+    QMetaObject::invokeMethod(m_wallet, [wallet = m_wallet, function = std::move(function), promise = std::move(promise)] mutable {
+        promise.addResult(function(*wallet));
+        promise.finish();
+    }, Qt::QueuedConnection);
+    return result;
 }
 
-bool SecretStorage::savePassword(const QString &password, const QString &deviceId)
+QFuture<SecureMemory::SecureString> SecretStorage::loadPassword(const QString &deviceId, Caller caller)
 {
-    qCDebug(SecretStorageLog) << "Saving password to KWallet for device:" << deviceId;
-
-    if (deviceId.isEmpty()) {
-        qCWarning(SecretStorageLog) << "Device ID is empty, cannot save password";
-        return false;
-    }
-
-    // Ensure wallet is open and folder is set
-    const QMutexLocker locker(&m_walletMutex);
-    if (!ensureWalletOpen()) {
-        qCWarning(SecretStorageLog) << "Could not open wallet for saving";
-        return false;
-    }
-
-    // Write password with device-specific key
-    const QString key = passwordKey(deviceId);
-    if (m_wallet->writePassword(key, password) == 0) {
-        qCDebug(SecretStorageLog) << "Password saved to KWallet with key:" << key;
-        return true;
-    }
-
-    qCWarning(SecretStorageLog) << "Failed to save password to KWallet";
-    return false;
+    return run<SecureMemory::SecureString>([deviceId, caller](Wallet &wallet) { return wallet.load(entryOf(deviceId), caller); });
 }
 
-bool SecretStorage::ensureWalletOpen()
+QFuture<bool> SecretStorage::savePassword(const QString &deviceId, const QString &password, Caller caller)
 {
-    // createFolder() only does something if the folder is missing. The user can remove it at any time.
-    const auto selectFolder = [this] {
-        return m_wallet->createFolder(walletFolder()) && m_wallet->setFolder(walletFolder());
-    };
+    return run<bool>([deviceId, password, caller](Wallet &wallet) { return wallet.save(entryOf(deviceId), password, caller); });
+}
 
-    if (m_wallet) {
-        QCoreApplication::removePostedEvents(m_wallet, QEvent::MetaCall);  // Signals that it never gets, see below
-        if (selectFolder()) {
-            return true;
+void SecretStorage::removePassword(const QString &deviceId, Caller caller)
+{
+    QMetaObject::invokeMethod(m_wallet, [wallet = m_wallet, deviceId, caller] { wallet->remove(entryOf(deviceId), caller); },
+                              Qt::QueuedConnection);
+}
+
+QFuture<SecureMemory::SecureString> SecretStorage::loadRestoreToken(Caller caller)
+{
+    return run<SecureMemory::SecureString>([caller](Wallet &wallet) { return wallet.load(RESTORE_TOKEN, caller); });
+}
+
+void SecretStorage::saveRestoreToken(const QString &token, Caller caller)
+{
+    QMetaObject::invokeMethod(m_wallet, [wallet = m_wallet, token, caller] {
+        if (token.isEmpty()) {
+            wallet->remove(RESTORE_TOKEN, caller);
+        } else {
+            wallet->save(RESTORE_TOKEN, token, caller);
         }
-        // KWallet can close the wallet at any time (TASK-033). isOpen() cannot tell, because the
-        // KWallet library learns about it from an event.
-        qCDebug(SecretStorageLog) << "Wallet was closed - opening it again";
-        delete m_wallet;
-    }
-
-    using namespace KWallet;
-    m_wallet = Wallet::openWallet(Wallet::LocalWallet(), 0, Wallet::Synchronous);
-    if (!m_wallet || !m_wallet->isOpen()) {
-        qCWarning(SecretStorageLog) << "Could not open wallet";
-        return false;
-    }
-
-    // Events of the KWallet library would change the object in the thread that has opened the wallet,
-    // while another thread uses it. An object without a thread does not get its events.
-    m_wallet->moveToThread(nullptr);
-
-    if (!selectFolder()) {
-        qCWarning(SecretStorageLog) << "Failed to set wallet folder";
-        return false;
-    }
-
-    return true;
-}
-
-bool SecretStorage::removePassword(const QString &deviceId)
-{
-    qCDebug(SecretStorageLog) << "Removing password for device:" << deviceId;
-
-    const QMutexLocker locker(&m_walletMutex);
-    if (!ensureWalletOpen()) {
-        return false;
-    }
-
-    QString const key = passwordKey(deviceId);
-    int const result = m_wallet->removeEntry(key);
-
-    if (result != 0) {
-        qCWarning(SecretStorageLog) << "Failed to remove password for:" << deviceId;
-        return false;
-    }
-
-    qCDebug(SecretStorageLog) << "Password removed successfully for:" << deviceId;
-    return true;
-}
-
-QFuture<SecureMemory::SecureString> SecretStorage::loadRestoreToken()
-{
-    return QtConcurrent::run(&m_thread, [this] { return loadPasswordSync(QString::fromLatin1(PORTAL_TOKEN_KEY)); });
-}
-
-void SecretStorage::saveRestoreToken(const QString &token)
-{
-    m_thread.start([this, token] {
-        const QString key = QString::fromLatin1(PORTAL_TOKEN_KEY);
-        if (!(token.isEmpty() ? removePassword(key) : savePassword(token, key))) {
-            qCWarning(SecretStorageLog) << "Could not store the token of the portal";
-        }
-    });
+    }, Qt::QueuedConnection);
 }
 
 } // namespace Daemon

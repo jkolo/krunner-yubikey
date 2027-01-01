@@ -18,7 +18,7 @@ namespace Daemon {
 // Forward declarations
 class OathDeviceManager;
 class OathDatabase;
-class SecretStorage;
+class PasswordService;
 class OathDevice;
 
 /**
@@ -38,12 +38,12 @@ public:
      * @brief Construct DeviceLifecycleService
      * @param deviceManager Device manager for accessing YubiKey hardware
      * @param database Database for persisting device metadata
-     * @param secretStorage KWallet storage for loading passwords
+     * @param passwords Knows the passwords of the keys
      * @param parent Parent QObject
      */
     explicit DeviceLifecycleService(OathDeviceManager *deviceManager,
                                    OathDatabase *database,
-                                   SecretStorage *secretStorage,
+                                   PasswordService *passwords,
                                    QObject *parent = nullptr);
 
     ~DeviceLifecycleService() override = default;
@@ -177,7 +177,7 @@ private:
 
     OathDeviceManager *m_deviceManager;  // Not owned
     OathDatabase *m_database;            // Not owned
-    SecretStorage *m_secretStorage;         // Not owned
+    PasswordService *m_passwords;        // Not owned
 
     QMap<QString, qint64> m_lastForgetTimestamp;  ///< Debounce: timestamp of last forget per device
 };

@@ -4,17 +4,15 @@
  */
 
 #include "device_lifecycle_service.h"
+#include "password_service.h"
 #include "../oath/oath_device_manager.h"
 #include "../oath/oath_device.h"
 #include "../storage/oath_database.h"
-#include "../storage/secret_storage.h"
 #include "../logging_categories.h"
 #include "utils/device_name_formatter.h"
 #include "shared/types/device_model.h"
 
 #include <QSet>
-#include <QMetaObject>
-#include <QtConcurrent>
 
 #include <ranges>
 #include <utility>
@@ -53,16 +51,16 @@ bool isSameKey(const OathDatabase::DeviceRecord &record, const OathDatabase::Dev
 
 DeviceLifecycleService::DeviceLifecycleService(OathDeviceManager *deviceManager,
                                              OathDatabase *database,
-                                             SecretStorage *secretStorage,
+                                             PasswordService *passwords,
                                              QObject *parent)
     : QObject(parent)
     , m_deviceManager(deviceManager)
     , m_database(database)
-    , m_secretStorage(secretStorage)
+    , m_passwords(passwords)
 {
     Q_ASSERT(m_deviceManager);
     Q_ASSERT(m_database);
-    Q_ASSERT(m_secretStorage);
+    Q_ASSERT(m_passwords);
 
     qCDebug(OathDaemonLog) << "DeviceLifecycleService: Initialized";
 }
@@ -193,8 +191,7 @@ void DeviceLifecycleService::forgetDevice(const QString &deviceId)
 
     // IMPORTANT: Order matters to prevent race condition!
     // 1. Remove password from KWallet FIRST (before device is re-detected)
-    qCDebug(OathDaemonLog) << "DeviceLifecycleService: Removing password from KWallet";
-    m_secretStorage->removePassword(deviceId);
+    m_passwords->forgetPassword(deviceId, SecretStorage::Caller::User);
 
     // 2. Remove from database
     qCDebug(OathDaemonLog) << "DeviceLifecycleService: Removing device from database";
@@ -252,36 +249,8 @@ void DeviceLifecycleService::onDeviceConnected(const QString &deviceId)
     forgetOldIds(deviceId);
 
     if (device->requiresPassword()) {
-        qCDebug(OathDaemonLog) << "DeviceLifecycleService: Device requires password, loading ASYNCHRONOUSLY from KWallet:" << deviceId;
-
-        // Set device state to Authenticating (password loading phase)
         device->setState(Shared::DeviceState::Authenticating);
-
-        // Load password asynchronously to avoid blocking daemon startup. Hold an RAII
-        // lease so the device can't be freed while the (slow) KWallet load worker and
-        // its main-thread result handler run — a hot-unplug/Forget meanwhile would
-        // otherwise leave a dangling device pointer (TASK-021).
-        const auto lease = std::make_shared<DeviceLease>(m_deviceManager->acquireDevice(deviceId));
-        if (!*lease) {
-            qCWarning(OathDaemonLog) << "DeviceLifecycleService: Device gone before async password load:" << deviceId;
-            return;
-        }
-        OathDevice *dev = lease->get();
-        [[maybe_unused]] const auto future = QtConcurrent::run([this, deviceId, lease, dev] {
-            qCDebug(OathDaemonLog) << "[Worker] Loading password from KWallet for device:" << deviceId;
-
-            const QString password = m_secretStorage->loadPasswordSync(deviceId).data();
-
-            // Process result on main thread (lease keeps the device alive until then)
-            QMetaObject::invokeMethod(this, [deviceId, lease, dev, password] {
-                if (password.isEmpty()) {
-                    qCDebug(OathDaemonLog) << "DeviceLifecycleService: No password in KWallet for device:" << deviceId;
-                } else {
-                    dev->suggestPassword(password);
-                }
-                dev->updateCredentialCacheAsync();
-            }, Qt::QueuedConnection);
-        });
+        m_passwords->unlock(*device);
     } else {
         device->updateCredentialCacheAsync();
     }
@@ -318,10 +287,7 @@ void DeviceLifecycleService::forgetOldIds(const QString &deviceId)
         }
         qCInfo(OathDaemonLog) << "Device" << old.deviceId << "was reset. Its ID is now" << deviceId;
         if (old.requiresPassword) {
-            // In the background, because KWallet can ask the user to unlock the wallet. If they refuse, an unused password stays there.
-            [[maybe_unused]] const auto future = QtConcurrent::run([storage = m_secretStorage, oldId = old.deviceId] {
-                storage->removePassword(oldId);
-            });
+            m_passwords->forgetPassword(old.deviceId, SecretStorage::Caller::Daemon);
         }
         m_database->removeDevice(old.deviceId);
         clearDeviceFromMemory(old.deviceId);

@@ -8,89 +8,61 @@
 #include "../utils/secure_memory.h"
 
 #include <QFuture>
-#include <QMutex>
-#include <QObject>
 #include <QString>
-#include <QThreadPool>
+#include <QThread>
 
-// Forward declarations for KDE classes (must be outside namespace)
-namespace KWallet
-{
-class Wallet;
-}
+#include <functional>
 
 namespace YubiKeyOath {
 namespace Daemon {
 
 /**
- * @brief Manages secure secret storage using KWallet
+ * @brief Keeps the passwords of the keys and the token of the portal in KWallet
  *
- * Single Responsibility: Handle secret persistence in KWallet (passwords, tokens)
- *
- * The methods can be called in any thread. They wait for each other, also while KWallet asks the user to unlock it.
+ * Opening the wallet can take any length of time, because the user may have to enter its password. So a thread of its own
+ * does everything, one thing after the other. The methods only tell it what to do. They can be called in any thread.
  */
-class SecretStorage : public QObject
+class SecretStorage
 {
-    Q_OBJECT
-
 public:
-    explicit SecretStorage(QObject *parent = nullptr);
-    ~SecretStorage() override;
+    /// Who wants something from the wallet
+    enum class Caller {
+        User,    ///< The user has asked for something that needs it
+        Daemon,  ///< Nobody waits for it. If the user has refused to open the wallet, they are not asked again.
+    };
 
-    /**
-     * @brief Loads password from KWallet synchronously
-     * @param deviceId Unique device identifier (YubiKey device ID)
-     * @return SecureString with password (automatically wiped from memory on destruction)
-     *
-     * Returns SecureString that will automatically wipe password from memory
-     * when it goes out of scope. Empty SecureString if password not found.
-     */
-    SecureMemory::SecureString loadPasswordSync(const QString &deviceId);
+    SecretStorage();
+    /// Waits until everything is stored
+    ~SecretStorage();
+    Q_DISABLE_COPY_MOVE(SecretStorage)
 
-    /**
-     * @brief Saves password to KWallet
-     * @param password Password to save
-     * @param deviceId Unique device identifier (YubiKey device ID)
-     * @return true if successful
-     */
-    bool savePassword(const QString &password, const QString &deviceId);
+    /// @return The password, or an empty one if there is none or the wallet stays closed
+    [[nodiscard]] QFuture<SecureMemory::SecureString> loadPassword(const QString &deviceId, Caller caller);
 
-    /**
-     * @brief Removes password for device from KWallet
-     * @param deviceId Device ID to remove password for
-     * @return true if successful
-     */
-    bool removePassword(const QString &deviceId);
+    /// @return Whether KWallet has the password now
+    [[nodiscard]] QFuture<bool> savePassword(const QString &deviceId, const QString &password, Caller caller);
+
+    /// If the wallet stays closed, the password is removed as soon as it gets opened for something else.
+    void removePassword(const QString &deviceId, Caller caller);
 
     /**
      * @brief Loads the token with which the portal does not ask the user for permission again
-     *
-     * A thread of its own does it, because KWallet may have to ask the user for the password of the wallet.
-     *
-     * @return The token, empty if there is none
+     * @return The token, or an empty one if there is none or the wallet stays closed
      */
-    [[nodiscard]] QFuture<SecureMemory::SecureString> loadRestoreToken();
+    [[nodiscard]] QFuture<SecureMemory::SecureString> loadRestoreToken(Caller caller);
 
-    /// Saves the token for the next time, also in the other thread. An empty one is forgotten.
-    void saveRestoreToken(const QString &token);
+    /// @param token replaces the stored one. If it is empty, the stored one is removed.
+    void saveRestoreToken(const QString &token, Caller caller);
 
 private:
-    KWallet::Wallet *m_wallet = nullptr;
-    QMutex m_walletMutex;  // Protects m_wallet
+    class Wallet;
 
-    // Helper methods for constants (to avoid QStringLiteral macro issues)
-    static QString walletFolder() { return QStringLiteral("YubiKey OATH Application"); }
-    static QString passwordKey(const QString &deviceId) {
-        return QStringLiteral("yubikey_") + deviceId;
-    }
+    /// Lets the thread call this function after everything else that it has to do
+    template<typename T>
+    QFuture<T> run(std::function<T(Wallet &)> function);
 
-    // Portal restore token key (PortalKeyboard needs it to type without another question to the user)
-    static constexpr const char* PORTAL_TOKEN_KEY = "portal_restore_token";
-
-    /// Needs m_walletMutex locked
-    bool ensureWalletOpen();
-
-    QThreadPool m_thread;  ///< Has only one, so what comes later overwrites what was earlier
+    QThread m_thread;
+    Wallet *m_wallet;  ///< Lives in m_thread, which destroys it
 };
 
 } // namespace Daemon

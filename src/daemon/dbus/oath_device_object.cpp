@@ -6,9 +6,7 @@
 #include "oath_device_object.h"
 #include "services/credential_service.h"
 #include "services/oath_service.h"
-#include "services/password_service.h"
 #include "oath/oath_device.h"
-#include "../infrastructure/pcsc_worker_pool.h" // off-thread PC/SC for password ops (TASK-031)
 #include "../ui/error_text.h"
 #include "../ui/key_dialogs.h"
 #include "types/device_state.h"
@@ -245,23 +243,18 @@ void OathDeviceObject::setHasValidPassword(bool hasValidPassword)
 
 bool OathDeviceObject::SavePassword(const QString &password)
 {
-    return runPasswordOperation([service = m_service, deviceId = m_deviceId, password] {
-        return service->savePassword(deviceId, password);
-    });
+    return replyLater(m_service->savePassword(m_deviceId, password));
 }
 
 bool OathDeviceObject::ChangePassword(const QString &oldPassword, const QString &newPassword)
 {
-    return runPasswordOperation([service = m_service, deviceId = m_deviceId, oldPassword, newPassword] {
-        return service->changePassword(deviceId, oldPassword, newPassword);
-    });
+    return replyLater(m_service->changePassword(m_deviceId, oldPassword, newPassword));
 }
 
-bool OathDeviceObject::runPasswordOperation(const std::function<OathResult<void>()> &operation)
+bool OathDeviceObject::replyLater(QFuture<OathResult<void>> operation)
 {
     setDelayedReply(true);
-    PcscWorkerPool::instance().submit(PasswordService::queueOf(m_deviceId), [operation, request = message(), client = connection()] {
-        const OathResult<void> done = operation();
+    operation.then([request = message(), client = connection()](const OathResult<void> &done) {
         if (done) {
             client.send(request.createReply(true));
             return;
@@ -269,7 +262,7 @@ bool OathDeviceObject::runPasswordOperation(const std::function<OathResult<void>
         const QString text = done.error().kind == OathError::Kind::NotSupported
             ? i18n("The device does not support OATH passwords") : errorText(done.error());
         client.send(request.createErrorReply(errorName(done.error()), text));
-    }, PcscOperationPriority::UserInteraction);
+    });
     return {};  // ignored, because the reply is delayed
 }
 

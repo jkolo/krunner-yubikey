@@ -7,20 +7,35 @@
 #include <QDBusMessage>
 #include <QTest>
 #include <QTestEventLoop>
-#include <QThread>
-
-#include <memory>
 
 #include "daemon/storage/secret_storage.h"
 #include "fakes/fake_wallet.h"
 #include "helpers/private_session.h"
 
 using namespace YubiKeyOath::Daemon;
+using Caller = SecretStorage::Caller;
 
 namespace {
 
 const QString KEY_ID = QStringLiteral("1234567890abcdef");
+const QString ENTRY = QStringLiteral("yubikey_1234567890abcdef");
 const QString PASSWORD = QStringLiteral("a password that does not fit into the string object");
+
+QString resultOf(QFuture<SecureMemory::SecureString> secret)
+{
+    return QTest::qWaitFor([&secret] { return secret.isFinished(); }) ? secret.takeResult().data() : QStringLiteral("no answer");
+}
+
+QString load(SecretStorage &storage, const QString &keyId = KEY_ID, Caller caller = Caller::User)
+{
+    return resultOf(storage.loadPassword(keyId, caller));
+}
+
+bool save(SecretStorage &storage, const QString &keyId, const QString &password)
+{
+    const QFuture<bool> saved = storage.savePassword(keyId, password, Caller::User);
+    return QTest::qWaitFor([&saved] { return saved.isFinished(); }) && saved.result();
+}
 
 } // namespace
 
@@ -43,140 +58,139 @@ private Q_SLOTS:
     void init()
     {
         m_wallet->clear();
-        m_wallet->setPassword("yubikey_1234567890abcdef", PASSWORD);
+        m_wallet->setPassword(ENTRY, PASSWORD);
+        m_wallet->timesOpened = 0;
     }
 
     void testKeepsPasswordOfEachKey()
     {
+        const QString otherId = QStringLiteral("00000000218a715f");
         const QString other = QStringLiteral("pąśswörd 😀");
         SecretStorage storage;
 
-        QVERIFY(storage.savePassword(other, "00000000218a715f"));
+        QVERIFY(save(storage, otherId, other));
 
         // Older versions have written these entries, and the user can go back to them
         QCOMPARE(m_wallet->password("yubikey_00000000218a715f"), other);
-        QCOMPARE(storage.loadPasswordSync("00000000218a715f").data(), other);
-        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
+        QCOMPARE(load(storage, otherId), other);
+        QCOMPARE(load(storage), PASSWORD);
 
-        QVERIFY(storage.removePassword("00000000218a715f"));
+        storage.removePassword(otherId, Caller::User);
 
-        QCOMPARE(storage.loadPasswordSync("00000000218a715f").data(), QString());
-        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
-        QVERIFY(!storage.removePassword("00000000218a715f"));
+        QCOMPARE(load(storage, otherId), QString());
+        QCOMPARE(load(storage), PASSWORD);
     }
 
     void testKeepsRestoreToken()
     {
         SecretStorage storage;
-        QCOMPARE(restoreToken(storage), QString());
+        QCOMPARE(resultOf(storage.loadRestoreToken(Caller::User)), QString());
 
-        storage.saveRestoreToken("token");
+        storage.saveRestoreToken("token", Caller::User);
 
-        QCOMPARE(restoreToken(storage), QStringLiteral("token"));
+        QCOMPARE(resultOf(storage.loadRestoreToken(Caller::User)), QStringLiteral("token"));
         QCOMPARE(m_wallet->password("yubikey_portal_restore_token"), QStringLiteral("token"));
 
-        storage.saveRestoreToken(QString());
+        storage.saveRestoreToken(QString(), Caller::User);
 
-        QCOMPARE(restoreToken(storage), QString());
+        QCOMPARE(resultOf(storage.loadRestoreToken(Caller::User)), QString());
         QCOMPARE(m_wallet->password("yubikey_portal_restore_token"), QString());
     }
 
-    /// The KWallet library notices a closed wallet only in a thread with an event loop, which a worker does not have
-    void testOpensClosedWalletAgain_data()
+    void testOpensWalletOnce()
     {
-        QTest::addColumn<bool>("openedByWorker");
-        QTest::newRow("opened by the GUI thread") << false;
-        QTest::newRow("opened by a worker") << true;
+        SecretStorage storage;
+
+        const QFuture<SecureMemory::SecureString> first = storage.loadPassword(KEY_ID, Caller::Daemon);
+        const QFuture<SecureMemory::SecureString> second = storage.loadPassword(KEY_ID, Caller::User);
+
+        QCOMPARE(resultOf(first), PASSWORD);
+        QCOMPARE(resultOf(second), PASSWORD);
+        QCOMPARE(m_wallet->timesOpened.load(), 1);
     }
 
+    /// KWallet closes a wallet that nobody has used for a while. The user has never refused anything then.
     void testOpensClosedWalletAgain()
     {
-        QFETCH(const bool, openedByWorker);
         SecretStorage storage;
-        QString password;
-        const auto load = [&storage, &password] { password = storage.loadPasswordSync(KEY_ID).data(); };
-        if (openedByWorker) {
-            const std::unique_ptr<QThread> worker(QThread::create(load));
-            worker->start();
-            QVERIFY(worker->wait());
-        } else {
-            load();
-        }
-        QCOMPARE(password, PASSWORD);
+        QCOMPARE(load(storage), PASSWORD);
         closeWallet();
 
-        load();
+        QCOMPARE(load(storage, KEY_ID, Caller::Daemon), PASSWORD);
 
-        QCOMPARE(password, PASSWORD);
+        QCOMPARE(m_wallet->timesOpened.load(), 2);
     }
 
     /// The user can remove the folder in the wallet manager
     void testKeepsWalletOpenWithoutFolder()
     {
         SecretStorage storage;
-        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
-        m_wallet->timesOpened = 0;
+        QCOMPARE(load(storage), PASSWORD);
         m_wallet->clear();
 
-        QVERIFY(storage.loadPasswordSync(KEY_ID).isEmpty());
-        QVERIFY(storage.savePassword(PASSWORD, KEY_ID));
+        QCOMPARE(load(storage), QString());
+        QVERIFY(save(storage, KEY_ID, PASSWORD));
 
-        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
-        QCOMPARE(m_wallet->timesOpened.load(), 0);
+        QCOMPARE(load(storage), PASSWORD);
+        QCOMPARE(m_wallet->timesOpened.load(), 1);
     }
 
     /// The user closes the window that asks for the password of the wallet, and opens the wallet later
     void testDoesWithoutWallet()
     {
         SecretStorage storage;
-        m_wallet->validHandle = -1;
+        m_wallet->stayClosed();
+        QCOMPARE(load(storage, KEY_ID, Caller::Daemon), QString());
+        QCOMPARE(m_wallet->timesOpened.load(), 1);
 
-        QVERIFY(storage.loadPasswordSync(KEY_ID).isEmpty());
-        QVERIFY(!storage.savePassword(PASSWORD, KEY_ID));
+        QCOMPARE(load(storage, KEY_ID, Caller::Daemon), QString());
+        QCOMPARE(m_wallet->timesOpened.load(), 1);  // the user has said no already
+        QVERIFY(!save(storage, KEY_ID, "other"));
+        QCOMPARE(m_wallet->timesOpened.load(), 2);  // but this is what the user wants
 
-        m_wallet->validHandle = 1;
-        QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
+        m_wallet->openForOthers();
+        QCOMPARE(load(storage, KEY_ID, Caller::Daemon), PASSWORD);
     }
 
-    /// When a key with a password appears, a worker loads the password while the GUI thread checks whether there is one
-    void testThreadsOpenWalletOnce_data()
+    void testRemovesPasswordLater_data()
     {
-        QTest::addColumn<bool>("usedBefore");
-        QTest::newRow("first use") << false;
-        QTest::newRow("KWallet has closed the wallet") << true;
+        QTest::addColumn<bool>("isSavedAgain");
+        QTest::newRow("forgotten") << false;
+        QTest::newRow("forgotten and entered again") << true;
     }
 
-    void testThreadsOpenWalletOnce()
+    /// The wallet may be closed when the user forgets a key
+    void testRemovesPasswordLater()
     {
-        QFETCH(const bool, usedBefore);
+        QFETCH(const bool, isSavedAgain);
         SecretStorage storage;
-        m_wallet->timesOpened = 0;
-        if (usedBefore) {
-            QCOMPARE(storage.loadPasswordSync(KEY_ID).data(), PASSWORD);
-            closeWallet();
+        m_wallet->stayClosed();
+        storage.removePassword(KEY_ID, Caller::User);
+        QCOMPARE(load(storage), QString());
+        QCOMPARE(m_wallet->password(ENTRY), PASSWORD);
+
+        m_wallet->openForOthers();
+        if (isSavedAgain) {
+            QVERIFY(save(storage, KEY_ID, "other"));
         }
 
-        QString loadedByWorker;
-        const std::unique_ptr<QThread> worker(
-            QThread::create([&] { loadedByWorker = storage.loadPasswordSync(KEY_ID).data(); }));
-        worker->start();
-        const QString loaded = storage.loadPasswordSync(KEY_ID).data();
-        QVERIFY(worker->wait());
+        QCOMPARE(load(storage), isSavedAgain ? QStringLiteral("other") : QString());
+        QCOMPARE(m_wallet->password(ENTRY), isSavedAgain ? QStringLiteral("other") : QString());
+    }
 
-        QCOMPARE(loaded, PASSWORD);
-        QCOMPARE(loadedByWorker, PASSWORD);
-        QCOMPARE(m_wallet->timesOpened.load(), usedBefore ? 2 : 1);
+    void testStoresEverythingBeforeTheEnd()
+    {
+        {
+            SecretStorage storage;
+            storage.removePassword(KEY_ID, Caller::User);
+            storage.saveRestoreToken("token", Caller::User);
+        }
+
+        QCOMPARE(m_wallet->password(ENTRY), QString());
+        QCOMPARE(m_wallet->password("yubikey_portal_restore_token"), QStringLiteral("token"));
     }
 
 private:
-    /// Waits as the daemon does. takeResult() would not wait for its turn, but load the token in this thread at once.
-    static QString restoreToken(SecretStorage &storage)
-    {
-        QFuture<SecureMemory::SecureString> token = storage.loadRestoreToken();
-        return QTest::qWaitFor([&token] { return token.isFinished(); }) ? token.takeResult().data() : QStringLiteral("no answer");
-    }
-
-    /// KWallet does this with a wallet that nobody has used for a while
     void closeWallet()
     {
         QTestEventLoop closed;
@@ -187,7 +201,6 @@ private:
         QVERIFY(QDBusConnection(FakeWallet::SERVICE).send(signal));
         closed.enterLoop(5);
         QVERIFY(!closed.timeout());
-        QCoreApplication::processEvents();  // the KWallet library has to notice it as well
     }
 
     PrivateSession m_session;

@@ -30,11 +30,11 @@ OathService::OathService(QObject *parent)
     : QObject(parent)
     , m_deviceManager(std::make_unique<OathDeviceManager>(nullptr))
     , m_database(std::make_unique<OathDatabase>(nullptr))
-    , m_secretStorage(std::make_unique<SecretStorage>(nullptr))
+    , m_secretStorage(std::make_unique<SecretStorage>())
     , m_config(std::make_unique<LiveSettings>())
     , m_notifier(std::make_unique<Notifier>(*m_config))
-    , m_passwordService(std::make_unique<PasswordService>(m_deviceManager.get(), m_database.get(), m_secretStorage.get(), this))
-    , m_deviceLifecycleService(std::make_unique<DeviceLifecycleService>(m_deviceManager.get(), m_database.get(), m_secretStorage.get(), this))
+    , m_passwordService(std::make_unique<PasswordService>(*m_deviceManager, *m_database, *m_secretStorage))
+    , m_deviceLifecycleService(std::make_unique<DeviceLifecycleService>(m_deviceManager.get(), m_database.get(), m_passwordService.get(), this))
     , m_credentialService(std::make_unique<CredentialService>(m_deviceManager.get(), m_database.get(), m_config.get(), m_notifier.get(), this))
     , m_clipboard(std::make_unique<ClipboardManager>())
     , m_keyboard(std::make_unique<PortalKeyboard>(*m_secretStorage))
@@ -115,7 +115,7 @@ OathService::~OathService()
     m_actions.reset();
     m_notifier.reset();
     m_deviceManager->cleanup();  // Workers use the members, so they have to finish before any of those is destroyed
-    QCoreApplication::sendPostedEvents(m_database.get());  // What they have left to be stored
+    QCoreApplication::sendPostedEvents(m_passwordService.get());  // Passwords that a key has just accepted
 }
 
 ActionTools OathService::tools() const
@@ -158,14 +158,14 @@ QDateTime OathService::getDeviceLastSeen(const QString &deviceId) const
     return m_deviceLifecycleService->getDeviceLastSeen(deviceId);
 }
 
-OathResult<void> OathService::savePassword(const QString &deviceId, const QString &password)
+QFuture<OathResult<void>> OathService::savePassword(const QString &deviceId, const QString &password)
 {
     return m_passwordService->savePassword(deviceId, password);
 }
 
-OathResult<void> OathService::changePassword(const QString &deviceId,
-                                             const QString &oldPassword,
-                                             const QString &newPassword)
+QFuture<OathResult<void>> OathService::changePassword(const QString &deviceId,
+                                                      const QString &oldPassword,
+                                                      const QString &newPassword)
 {
     return m_passwordService->changePassword(deviceId, oldPassword, newPassword);
 }

@@ -83,7 +83,8 @@ void PortalKeyboard::openSession()
     m_state = State::Opening;
     forgetCanceledTexts();
     if (!m_isRestoreTokenKnown) {
-        m_secretStorage.loadRestoreToken().then(this, [this](SecureMemory::SecureString token) {
+        const auto caller = m_texts.empty() ? SecretStorage::Caller::Daemon : SecretStorage::Caller::User;
+        m_secretStorage.loadRestoreToken(caller).then(this, [this](SecureMemory::SecureString token) {
             m_restoreToken = std::move(token);
             m_isRestoreTokenKnown = true;
             openSession();
@@ -118,7 +119,7 @@ void PortalKeyboard::onOpened(const QString &restoreToken)
 {
     if (!restoreToken.isEmpty() && restoreToken != m_restoreToken.data()) {
         m_restoreToken = SecureMemory::SecureString(restoreToken);
-        m_secretStorage.saveRestoreToken(restoreToken);
+        m_secretStorage.saveRestoreToken(restoreToken, SecretStorage::Caller::Daemon);
     }
     m_state = State::Idle;
     advance();
@@ -147,7 +148,7 @@ void PortalKeyboard::onEnded(Problem problem)
     }
     if (problem == Problem::Refused && !m_restoreToken.isEmpty()) {
         m_restoreToken = SecureMemory::SecureString();
-        m_secretStorage.saveRestoreToken(QString());  // so that prepare() does not ask again after every login
+        m_secretStorage.saveRestoreToken(QString(), SecretStorage::Caller::Daemon);  // so that prepare() does not ask again after every login
     }
     for (Text &text : std::exchange(m_texts, {})) {
         text.promise.addResult(std::unexpected(problem));

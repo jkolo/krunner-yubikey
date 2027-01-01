@@ -11,9 +11,12 @@
 #include <QDBusPendingReply>
 #include <QScopeGuard>
 #include <QTest>
+#include <QThread>
 
 #include <functional>
 #include <memory>
+#include <stop_token>
+#include <thread>
 #include <tuple>
 
 #include <winscard.h>
@@ -303,9 +306,7 @@ private Q_SLOTS:
         QFETCH(const QString, interface);
         QFETCH(const QString, method);
         QFETCH(const QVariantList, arguments);
-        const int handle = m_wallet->validHandle;
-        const auto openWallet = qScopeGuard([this, handle] { m_wallet->validHandle = handle; });
-        m_wallet->validHandle = -1;
+        m_wallet->stayClosed();
         connectUnknownKey(PASSWORD);
         QCOMPARE(hasValidPassword(), false);
 
@@ -317,6 +318,88 @@ private Q_SLOTS:
         QTRY_VERIFY(hasAccount(ACCOUNT.name));
         copyCode();
         QTRY_COMPARE(QApplication::clipboard()->text(), FIRST_CODE);
+    }
+
+    /// Each window that asks for the password of the wallet needs an answer
+    void testAsksForWalletOnce()
+    {
+        const QString otherPath = QStringLiteral("/pl/jkolo/yubikey/oath/devices/dev_00000000000000ff");
+        const auto other = std::make_shared<VirtualYubiKey>(QStringLiteral("00000000000000ff"));
+        other->setPassword(PASSWORD);
+        m_wallet->stayClosed();
+        m_wallet->timesOpened = 0;
+
+        connectUnknownKey(PASSWORD);
+        VirtualPcsc::plugIn(QStringLiteral("other reader"), other);
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(otherPath));
+        QTRY_COMPARE(state(otherPath), DeviceState::Ready);
+        QTRY_COMPARE(property(DEVICE_SESSION, "HasValidPassword", otherPath).toBool(), false);
+        unplugKey();
+        plugInKey();
+        QTRY_COMPARE(state(), DeviceState::Ready);
+
+        QCOMPARE(m_wallet->timesOpened.load(), 1);
+
+        // Now it is the user who wants something
+        const QDBusPendingCall reply = call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {PASSWORD});
+        QTRY_VERIFY(reply.isFinished());
+        QCOMPARE(errorOf(reply), QStringLiteral("PasswordNotSaved"));
+        QCOMPARE(m_wallet->timesOpened.load(), 2);
+    }
+
+    /// Then nobody has to be asked
+    void testUsesWalletThatOtherProgramHasOpened()
+    {
+        m_wallet->setPassword(WALLET_ENTRY, PASSWORD);
+        m_wallet->stayClosed();
+        connectUnknownKey(PASSWORD);
+        QCOMPARE(hasValidPassword(), false);
+        unplugKey();
+        m_wallet->openForOthers();
+
+        plugInKey();
+
+        QTRY_VERIFY(hasAccount(ACCOUNT.name));
+        QCOMPARE(hasValidPassword(), true);
+    }
+
+    void testForgetsKeyWhileWalletIsLocked()
+    {
+        connectKey({ACCOUNT}, PASSWORD);
+        m_wallet->lock();
+        const std::jthread user([this](const std::stop_token &stopped) {
+            for (int i = 0; i < 300 && !stopped.stop_requested(); ++i) {
+                QThread::msleep(10);
+            }
+            m_wallet->unlock();
+        });
+
+        const QDBusPendingCall reply = call(DEVICE_PATH, DEVICE, "Forget", {});
+
+        QTRY_VERIFY(reply.isFinished());
+        QVERIFY(m_wallet->isLocked());
+        QVERIFY(!QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
+        m_wallet->unlock();
+        QTRY_COMPARE(m_wallet->password(WALLET_ENTRY), QString());
+    }
+
+    /// The user has wanted to get rid of the password, too
+    void testForgetsPasswordAsSoonAsWalletOpens()
+    {
+        connectKey({ACCOUNT}, PASSWORD);
+        m_wallet->stayClosed();
+        call(DEVICE_PATH, DEVICE, "Forget", {});
+        QTRY_VERIFY(!QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
+        VirtualPcsc::unplug(READER);
+        QTest::qWait(600);  // in which the daemon ignores this key
+        m_wallet->openForOthers();
+
+        plugInKey();
+
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(DEVICE_PATH));
+        QTRY_COMPARE(state(), DeviceState::Ready);
+        QCOMPARE(hasValidPassword(), false);
+        QCOMPARE(m_wallet->password(WALLET_ENTRY), QString());
     }
 
     void testKeepsPasswordEnteredMeanwhile_data()

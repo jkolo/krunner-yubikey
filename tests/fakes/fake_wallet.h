@@ -39,6 +39,15 @@ public:
         ++validHandle;
     }
     void unlock() { m_locked = false; }
+    [[nodiscard]] bool isLocked() const { return m_locked; }
+    /// From now on, the user closes the window that asks for the password of the wallet
+    void stayClosed() { validHandle = -1; }
+    /// The user has opened the wallet for another program
+    void openForOthers()
+    {
+        validHandle = 1;
+        m_isOpenForOthers = true;
+    }
     /// From now on, nothing can be stored any more
     void refuse() { m_refuses = true; }
 
@@ -53,10 +62,14 @@ public:
         m_passwords.insert(entry, password);
         m_folderExists = true;
     }
-    /// The folder with the passwords is gone, too
+    /// The folder with the passwords is gone, too. Everybody can open the wallet again.
     void clear()
     {
         const QMutexLocker locker(&m_mutex);
+        if (validHandle < 0) {
+            validHandle = 1;
+        }
+        m_isOpenForOthers = false;
         m_passwords.clear();
         m_folderExists = false;
         m_locked = false;
@@ -76,6 +89,7 @@ public Q_SLOTS:
         return validHandle;
     }
     bool isOpen(int handle) const { return handle > 0 && handle == validHandle; }
+    bool isOpen(const QString &) const { return m_isOpenForOthers; }
     int close(int, bool, const QString &) const { return 0; }
     bool hasFolder(int handle, const QString &, const QString &) const { return isOpen(handle) && m_folderExists; }
     bool createFolder(int handle, const QString &, const QString &)
@@ -107,4 +121,5 @@ private:
     std::atomic<bool> m_folderExists = false;
     std::atomic<bool> m_locked = false;
     std::atomic<bool> m_refuses = false;
+    std::atomic<bool> m_isOpenForOthers = false;
 };

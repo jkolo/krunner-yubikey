@@ -4,81 +4,103 @@
  */
 
 #include "password_service.h"
-#include "../oath/oath_device_manager.h"
-#include "../oath/oath_device.h"
-#include "../storage/oath_database.h"
-#include "../storage/secret_storage.h"
+#include "../infrastructure/pcsc_worker_pool.h"
 #include "../logging_categories.h"
+#include "../oath/oath_device.h"
+#include "../oath/oath_device_manager.h"
+#include "../storage/oath_database.h"
+
+#include <QPointer>
+#include <QPromise>
+
+#include <memory>
+#include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
 
-PasswordService::PasswordService(OathDeviceManager *deviceManager,
-                                OathDatabase *database,
-                                SecretStorage *secretStorage,
-                                QObject *parent)
+PasswordService::PasswordService(OathDeviceManager &deviceManager, OathDatabase &database, SecretStorage &secretStorage,
+                                 QObject *parent)
     : QObject(parent)
     , m_deviceManager(deviceManager)
     , m_database(database)
     , m_secretStorage(secretStorage)
 {
-    Q_ASSERT(m_deviceManager);
-    Q_ASSERT(m_database);
-    Q_ASSERT(m_secretStorage);
-
-    qCDebug(OathDaemonLog) << "PasswordService: Initialized";
 }
 
-OathResult<void> PasswordService::savePassword(const QString &deviceId, const QString &password)
+void PasswordService::unlock(OathDevice &device)
 {
-    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
-    if (!device) {
-        return std::unexpected(OathError{.kind = OathError::Kind::CardGone});
-    }
-    return device->authenticateWithPassword(password).and_then([&] {
-        return storePassword(*device.get(), password);
+    m_secretStorage.loadPassword(device.deviceId(), SecretStorage::Caller::Daemon)
+        .then(this, [this, device = QPointer(&device)](const SecureMemory::SecureString &password) {
+            if (!device || m_deviceManager.getDevice(device->deviceId()) != device) {
+                return;  // It was unplugged meanwhile
+            }
+            if (!password.isEmpty()) {
+                device->suggestPassword(password.data());
+            }
+            device->updateCredentialCacheAsync();
+        });
+}
+
+QFuture<OathResult<void>> PasswordService::savePassword(const QString &deviceId, const QString &password)
+{
+    return run(deviceId, password, [password](OathDevice &device) { return device.authenticateWithPassword(password); });
+}
+
+QFuture<OathResult<void>> PasswordService::changePassword(const QString &deviceId, const QString &oldPassword,
+                                                          const QString &newPassword)
+{
+    return run(deviceId, newPassword, [oldPassword, newPassword](OathDevice &device) {
+        return device.changePassword(oldPassword, newPassword);
     });
 }
 
-OathResult<void> PasswordService::changePassword(const QString &deviceId,
-                                                 const QString &oldPassword,
-                                                 const QString &newPassword)
+void PasswordService::forgetPassword(const QString &deviceId, SecretStorage::Caller caller)
 {
-    const DeviceLease device = m_deviceManager->acquireDevice(deviceId);
-    if (!device) {
-        return std::unexpected(OathError{.kind = OathError::Kind::CardGone});
-    }
-    return device->changePassword(oldPassword, newPassword).and_then([&] {
-        qCInfo(OathDaemonLog) << "PasswordService: Password changed on device" << deviceId;
-        return storePassword(*device.get(), newPassword);
-    });
+    ++m_timesForgotten[deviceId];
+    m_secretStorage.removePassword(deviceId, caller);
 }
 
-OathResult<void> PasswordService::storePassword(OathDevice &device, const QString &password)
+QFuture<OathResult<void>> PasswordService::run(const QString &deviceId, const QString &password,
+                                               std::function<OathResult<void>(OathDevice &)> operation)
 {
-    const QString deviceId = device.deviceId();
-    const bool requiresPassword = device.requiresPassword();
-    device.updateCredentialCacheAsync();  // first, because the wallet may have to ask the user
-    const bool isStored = requiresPassword ? m_secretStorage->savePassword(password, deviceId)
-                                           : m_secretStorage->removePassword(deviceId);
-    setRequiresPassword(deviceId, requiresPassword);
-
-    if (requiresPassword && !isStored) {
-        return std::unexpected(OathError{.kind = OathError::Kind::PasswordNotSaved});
-    }
-    return {};
-}
-
-void PasswordService::setRequiresPassword(const QString &deviceId, bool requiresPassword)
-{
-    QMetaObject::invokeMethod(m_database, [database = m_database, secretStorage = m_secretStorage, deviceId, requiresPassword] {
-        // If the database does not work, it does not have the device either
-        const bool isDatabaseWorking = database->setRequiresPassword(deviceId, requiresPassword);
-        if (requiresPassword && isDatabaseWorking && !database->hasDevice(deviceId)) {
-            qCDebug(OathDaemonLog) << "PasswordService: Device was forgotten in the meantime:" << deviceId;
-            secretStorage->removePassword(deviceId);
+    const auto promise = std::make_shared<QPromise<OathResult<void>>>();
+    promise->start();
+    const auto finish = [promise](const OathResult<void> &result) {
+        promise->addResult(result);
+        promise->finish();
+    };
+    const auto store = [this, deviceId, password, finish, timesForgotten = m_timesForgotten.value(deviceId)](bool isNeeded) {
+        m_database.setRequiresPassword(deviceId, isNeeded);
+        if (!isNeeded) {
+            m_secretStorage.removePassword(deviceId, SecretStorage::Caller::User);
+            finish({});
+        } else if (m_timesForgotten.value(deviceId) != timesForgotten) {
+            qCDebug(OathDaemonLog) << "Device was forgotten in the meantime:" << deviceId;
+            finish({});
+        } else {
+            // Without "this", so that the caller also gets an answer if the daemon has to stop now
+            m_secretStorage.savePassword(deviceId, password, SecretStorage::Caller::User).then([finish](bool isStored) {
+                finish(isStored ? OathResult<void>() : std::unexpected(OathError{.kind = OathError::Kind::PasswordNotSaved}));
+            });
         }
-    });
+    };
+    PcscWorkerPool::instance().submit(deviceId, [this, deviceId, operation = std::move(operation), finish, store] {
+        const DeviceLease device = m_deviceManager.acquireDevice(deviceId);
+        const OathResult<void> done = device ? operation(*device.get()) : std::unexpected(OathError{.kind = OathError::Kind::CardGone});
+        if (done) {
+            device->updateCredentialCacheAsync();
+        }
+        const bool requiresPassword = device && device->requiresPassword();
+        QMetaObject::invokeMethod(this, [finish, store, done, requiresPassword] {
+            if (done) {
+                store(requiresPassword);
+            } else {
+                finish(done);
+            }
+        }, Qt::QueuedConnection);
+    }, PcscOperationPriority::UserInteraction);
+    return promise->future();
 }
 
 } // namespace Daemon

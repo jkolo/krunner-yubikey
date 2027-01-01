@@ -9,10 +9,9 @@
 #include <QString>
 #include <QDBusConnection>
 #include <QDBusContext>
+#include <QFuture>
 #include <QMap>
 #include <QVariantMap>
-
-#include <functional>
 
 #include "oath_error.h"
 #include "types/yubikey_value_types.h"
@@ -182,8 +181,8 @@ public:
     [[nodiscard]] QMap<QString, QVariantMap> interfaces() const;
 
 private:
-    /// Replies to the current D-Bus call when the operation is over. It runs in a worker, because the key can take long.
-    bool runPasswordOperation(const std::function<OathResult<void>()> &operation);
+    /// Replies to the current D-Bus call when the password is changed or refused, also if this object is gone by then
+    bool replyLater(QFuture<OathResult<void>> operation);
 
     void setRequiresPassword(bool requiresPassword);
     void setHasValidPassword(bool hasValidPassword);

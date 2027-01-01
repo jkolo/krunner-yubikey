@@ -8,7 +8,6 @@
 #include "actions/notifier.h"
 #include "add_credential_dialog.h"
 #include "error_text.h"
-#include "infrastructure/pcsc_worker_pool.h"
 #include "oath/oath_device.h"
 #include "oath/oath_device_manager.h"
 #include "password_dialog.h"
@@ -144,18 +143,15 @@ void KeyDialogs::askForPassword(const QString &keyId, const QString &activationT
 
 void KeyDialogs::tryPassword(const QPointer<PasswordDialog> &dialog, const QString &keyId, const QString &password)
 {
-    PcscWorkerPool::instance().submit(PasswordService::queueOf(keyId), [this, dialog, keyId, password] {
-        const OathResult<void> saved = m_passwords.savePassword(keyId, password);
-        QMetaObject::invokeMethod(this, [this, dialog, keyId, saved] {
-            const bool isAccepted = saved || saved.error().kind == OathError::Kind::PasswordNotSaved;
-            if (isAccepted && !saved) {
-                m_tools.notifier->showProblem(m_tools.key(keyId).deviceName, errorText(saved.error()));
-            }
-            if (dialog) {
-                dialog->showResult(isAccepted ? OathResult<void>() : saved);
-            }
-        }, Qt::QueuedConnection);
-    }, PcscOperationPriority::UserInteraction);
+    m_passwords.savePassword(keyId, password).then(this, [this, dialog, keyId](const OathResult<void> &saved) {
+        const bool isAccepted = saved || saved.error().kind == OathError::Kind::PasswordNotSaved;
+        if (isAccepted && !saved) {
+            m_tools.notifier->showProblem(m_tools.key(keyId).deviceName, errorText(saved.error()));
+        }
+        if (dialog) {
+            dialog->showResult(isAccepted ? OathResult<void>() : saved);
+        }
+    });
 }
 
 void KeyDialogs::askToDelete(const QString &keyId, const QString &accountName, const QString &activationToken)

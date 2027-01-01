@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <QFuture>
 #include <QObject>
 #include <QString>
 #include <QList>
@@ -120,12 +121,12 @@ public:
     QDateTime getDeviceLastSeen(const QString &deviceId) const;
 
     /// Works like PasswordService::savePassword()
-    [[nodiscard]] OathResult<void> savePassword(const QString &deviceId, const QString &password);
+    [[nodiscard]] QFuture<OathResult<void>> savePassword(const QString &deviceId, const QString &password);
 
     /// Works like PasswordService::changePassword()
-    [[nodiscard]] OathResult<void> changePassword(const QString &deviceId,
-                                                  const QString &oldPassword,
-                                                  const QString &newPassword);
+    [[nodiscard]] QFuture<OathResult<void>> changePassword(const QString &deviceId,
+                                                           const QString &oldPassword,
+                                                           const QString &newPassword);
 
     /**
      * @brief Forgets device - removes from database and memory

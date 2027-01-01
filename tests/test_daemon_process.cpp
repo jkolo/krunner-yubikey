@@ -110,7 +110,7 @@ private Q_SLOTS:
     void testFinishesRequestBeforeItStops()
     {
         connectKey();
-        m_daemon->send("use");
+        QVERIFY(m_daemon->useKey());
         const QDBusPendingCall reply = DaemonProcess::addCredential("new");
         QVERIFY(m_daemon->waitsForKey());
 
@@ -127,7 +127,7 @@ private Q_SLOTS:
     void testStopsAlthoughOtherApplicationKeepsKey()
     {
         connectKey();
-        m_daemon->send("use");
+        QVERIFY(m_daemon->useKey());
         DaemonProcess::addCredential("new");
         QVERIFY(m_daemon->waitsForKey());
 
@@ -165,7 +165,7 @@ private Q_SLOTS:
         DaemonProcess::copyCode();
         QTRY_COMPARE(m_notifications->open().size(), 1);
         if (isKeyInUse) {
-            m_daemon->send("use");
+            QVERIFY(m_daemon->useKey());
             DaemonProcess::copyCode();
             QVERIFY(m_daemon->waitsForKey());
         }

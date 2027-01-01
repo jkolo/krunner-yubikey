@@ -24,6 +24,9 @@ namespace {
  *
  * KNotification forgets the wish if the desktop has not told the number of the notification yet, and never closes one
  * that the desktop has refused. Without another try, a request for a touch could stay on the screen for good.
+ *
+ * The first try is not made at once either: KNotification sends a change of the text only 100 ms later, and the desktop
+ * would take it for a new notification if that one was closed by then.
  */
 void closeNotification(KNotification *notification)
 {
@@ -31,30 +34,30 @@ void closeNotification(KNotification *notification)
         return;
     }
     auto *const retry = new QTimer(notification);
-    QObject::connect(retry, &QTimer::timeout, notification, [notification, triesLeft = 50] mutable {
+    QObject::connect(retry, &QTimer::timeout, notification, [notification, triesLeft = 30] mutable {
         if (--triesLeft == 0) {
             notification->deleteLater();
         } else {
             notification->close();
         }
     });
-    retry->start(100ms);
-    notification->close();
+    retry->start(150ms);
+}
+
+/// @param time 0 if there is no limit
+QDeadlineTimer endAfter(std::chrono::seconds time)
+{
+    return time == 0s ? QDeadlineTimer(QDeadlineTimer::Forever) : QDeadlineTimer(time);
 }
 
 } // namespace
 
-Countdown::Countdown(KNotification *notification, std::chrono::seconds time, std::chrono::milliseconds delay)
+Countdown::Countdown(KNotification *notification, std::chrono::seconds time)
     : m_notification(notification)
-    , m_end(time == 0s ? QDeadlineTimer(QDeadlineTimer::Forever) : QDeadlineTimer(time))
+    , m_end(endAfter(time))
 {
     m_timer.setTimerType(Qt::PreciseTimer);  // otherwise it can come too early and show the same second twice
     connect(&m_timer, &QTimer::timeout, this, &Countdown::update);
-    if (delay > 0ms) {
-        QTimer::singleShot(delay, this, &Countdown::show);
-    } else {
-        show();
-    }
 }
 
 void Countdown::show()
@@ -74,6 +77,12 @@ Countdown::~Countdown()
 void Countdown::setDetails(const QString &details)
 {
     m_details = details;
+    update();
+}
+
+void Countdown::restart(std::chrono::seconds time)
+{
+    m_end = endAfter(time);
     update();
 }
 
@@ -102,10 +111,7 @@ Notifier::Notifier(const OathSettings &settings, QObject *parent)
     connect(&m_codeTimer, &QTimer::timeout, this, &Notifier::updateCode);
 }
 
-Notifier::~Notifier()
-{
-    closeNotification(m_codeNotification);
-}
+Notifier::~Notifier() = default;  // The notifications are its children, and close when they are destroyed
 
 void Notifier::showCode(const QString &accountName, const GenerateCodeResult &code, const DeviceModel &model, std::chrono::seconds duration)
 {
@@ -118,7 +124,11 @@ void Notifier::showCode(const QString &accountName, const GenerateCodeResult &co
     const bool isNew = m_codeNotification.isNull();
     if (isNew) {
         m_codeNotification = create(QStringLiteral("yubikey-oath"), accountName, model.iconName(), true);
-        connect(m_codeNotification, &KNotification::closed, this, [this] { m_codeNotification.clear(); });
+        connect(m_codeNotification, &KNotification::closed, this, [this, notification = m_codeNotification.get()] {
+            if (m_codeNotification == notification) {  // The desktop can need some time to close the last one
+                m_codeNotification.clear();
+            }
+        });
     } else {
         m_codeNotification->setTitle(accountName);
         m_codeNotification->setIconName(model.iconName());
@@ -195,24 +205,31 @@ std::unique_ptr<Countdown> Notifier::countDown(const QString &event, const QStri
                                                std::chrono::seconds timeout, bool canCancel)
 {
     KNotification *const notification = m_settings.showNotifications() ? create(event, title, iconName, true) : nullptr;
-    KNotificationAction *const cancel = notification && canCancel ? notification->addAction(i18n("Cancel")) : nullptr;
+    const KNotificationAction *const cancel = notification && canCancel ? notification->addAction(i18n("Cancel")) : nullptr;
+
+    std::unique_ptr<Countdown> countdown(new Countdown(notification, timeout));
+    if (cancel) {
+        connect(cancel, &KNotificationAction::activated, countdown.get(), &Countdown::cancelled);
+    }
 
     // Plasma refuses a notification that repeats the last one within a second, and shows nothing at all then. That happens
     // if the user starts the same action twice, or takes the key away at once.
-    const auto delay = title == m_lastQuestion ? std::chrono::ceil<std::chrono::milliseconds>(m_noRepetition.remainingTimeAsDuration()) : 0ms;
-    m_lastQuestion = title;
-    m_noRepetition.setRemainingTime(delay + 1100ms);
-
-    std::unique_ptr<Countdown> countdown(new Countdown(notification, timeout, delay));
-    if (cancel) {
-        connect(cancel, &KNotificationAction::activated, countdown.get(), &Countdown::cancelled);
+    const auto show = [this, title, countdown = countdown.get()] {
+        m_lastQuestion = title;
+        m_noRepetition.setRemainingTime(1100ms);
+        countdown->show();
+    };
+    if (title == m_lastQuestion && !m_noRepetition.hasExpired()) {
+        QTimer::singleShot(std::chrono::ceil<std::chrono::milliseconds>(m_noRepetition.remainingTimeAsDuration()), countdown.get(), show);
+    } else {
+        show();
     }
     return countdown;
 }
 
 KNotification *Notifier::create(const QString &event, const QString &title, const QString &iconName, bool isPersistent)
 {
-    auto *const notification = new KNotification(event, isPersistent ? KNotification::Persistent : KNotification::CloseOnTimeout);
+    auto *const notification = new KNotification(event, isPersistent ? KNotification::Persistent : KNotification::CloseOnTimeout, this);
     notification->setComponentName(QStringLiteral("krunner_yubikey"));
     notification->setTitle(title);
     if (!iconName.isEmpty()) {

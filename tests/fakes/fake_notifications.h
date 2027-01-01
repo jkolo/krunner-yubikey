@@ -46,6 +46,7 @@ public:
     };
 
     std::atomic<int> msToAnswer = 0;  ///< until a program learns the number of its notification
+    std::atomic<int> msToClose = 0;
 
     [[nodiscard]] QList<Notification> open() const
     {
@@ -76,6 +77,7 @@ public:
         m_texts.clear();
         m_lastContent.clear();
         msToAnswer = 0;
+        msToClose = 0;
     }
 
 public Q_SLOTS:
@@ -114,7 +116,11 @@ public Q_SLOTS:
                          .icon = icon, .buttons = actions, .urgency = hints.value(QStringLiteral("urgency"), -1).toInt(), .isPersistent = timeout == 0};
         return notification->id;
     }
-    void CloseNotification(uint id) { close(id, 3); }
+    void CloseNotification(uint id)
+    {
+        QThread::msleep(msToClose);
+        close(id, 3);
+    }
     // NOLINTEND(readability-identifier-naming)
 
 private:

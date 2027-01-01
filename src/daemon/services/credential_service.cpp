@@ -74,7 +74,8 @@ CredentialService::CredentialService(OathDeviceManager *deviceManager,
     Q_ASSERT(m_config);
     Q_ASSERT(m_notifier);
 
-    connect(m_deviceManager, &OathDeviceManager::deviceDisconnected, this, &CredentialService::forgetCodes);
+    connect(m_deviceManager, &OathDeviceManager::deviceDisconnected, this, &CredentialService::forgetCalculations);
+    connect(m_deviceManager, &OathDeviceManager::deviceForgotten, this, &CredentialService::forgetCalculations);
     connect(m_deviceManager, &OathDeviceManager::credentialCacheFetchedForDevice, this, &CredentialService::forgetCodes);
     connect(this, &CredentialService::credentialsUpdated, this, &CredentialService::forgetCodes);
 
@@ -88,9 +89,27 @@ CredentialService::~CredentialService()
 
 void CredentialService::forgetCodes(const QString &deviceId)
 {
-    const auto isOfDevice = [&deviceId](const auto &entry) { return entry.key().first == deviceId; };
-    m_codes.removeIf(isOfDevice);
-    m_calculations.removeIf(isOfDevice);
+    m_codes.removeIf([&deviceId](const auto &entry) { return entry.key().first == deviceId; });
+    for (const auto &[id, calculation] : std::as_const(m_calculations).asKeyValueRange()) {
+        if (id.first == deviceId) {
+            calculation->m_isCurrent = false;
+        }
+    }
+}
+
+void CredentialService::forgetCalculations(const QString &deviceId)
+{
+    forgetCodes(deviceId);
+    m_calculations.removeIf([&deviceId](const auto &entry) { return entry.key().first == deviceId; });
+}
+
+void CredentialService::onTouchRequired(const QString &deviceId)
+{
+    for (const auto &[id, calculation] : std::as_const(m_calculations).asKeyValueRange()) {
+        if (id.first == deviceId && !calculation->isWaitingForTouch()) {
+            calculation->waitForTouch();
+        }
+    }
 }
 
 QList<OathCredential> CredentialService::getCredentials(const QString &deviceId)
@@ -246,11 +265,14 @@ AddCredentialResult CredentialService::addCredential(const QString &deviceId,
 std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString &deviceId, const QString &credentialName)
 {
     const CodeId id(deviceId, credentialName);
-    if (const std::shared_ptr<CodeCalculation> running = m_calculations.value(id)) {
+    if (const std::shared_ptr<CodeCalculation> running = m_calculations.value(id);
+        running && running->m_stage != CodeCalculation::Stage::GivenUp) {
+        ++running->m_interested;
         return running;
     }
 
-    const auto calculation = std::make_shared<CodeCalculation>();
+    auto calculation = std::make_shared<CodeCalculation>();
+    calculation->m_interested = 1;
     const auto finishLater = [this, calculation](const OathResult<GenerateCodeResult> &code) {
         QMetaObject::invokeMethod(this, [calculation, code] { calculation->finish(code); }, Qt::QueuedConnection);
     };
@@ -268,22 +290,31 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
     }
 
     m_calculations.insert(id, calculation);
-    [[maybe_unused]] const auto future = QtConcurrent::run([this, device = *std::move(device), calculation, id]() mutable {
+    connect(calculation.get(), &CodeCalculation::touchRequired, this, [this, deviceId] { onTouchRequired(deviceId); });
+    const auto isBlinking = [&deviceId](const auto &entry) { return entry.first.first == deviceId && entry.second->isWaitingForTouch(); };
+    if (std::ranges::any_of(std::as_const(m_calculations).asKeyValueRange(), isBlinking)) {
+        calculation->waitForTouch();
+    }
+    [[maybe_unused]] const auto future = QtConcurrent::run([this, device = *std::move(device), calculation, id] mutable {
         const auto onCalculation = [&calculation](const OathCredential &credential) {
+            if (!calculation->tryEnter(CodeCalculation::Stage::Begun)) {
+                return false;
+            }
             QMetaObject::invokeMethod(calculation.get(), [calculation = calculation.get(), credential] { calculation->begin(credential); },
                                       Qt::QueuedConnection);
+            return true;
         };
         const OathResult<GenerateCodeResult> code = device->generateCode(id.second, onCalculation);
-        if (!code) {
+        if (!code && code.error().kind != OathError::Kind::Cancelled) {
             qCWarning(OathDaemonLog) << "CredentialService: No code from device" << id.first << "-" << code.error();
         }
         // It has a timer, so it must not be destroyed in this thread
         QMetaObject::invokeMethod(this, [this, id, code, calculation = std::move(calculation)] {
-            if (m_calculations.value(id) == calculation) {  // or else forgetCodes() was called in the meantime
+            if (m_calculations.value(id) == calculation) {
                 m_calculations.remove(id);
-                if (code && code->validUntil > 0) {  // A HOTP code can be used only once
-                    m_codes.insert(id, *code);
-                }
+            }
+            if (calculation->m_isCurrent && code && code->validUntil > 0) {  // A HOTP code can be used only once
+                m_codes.insert(id, *code);
             }
             calculation->finish(code);
         }, Qt::QueuedConnection);

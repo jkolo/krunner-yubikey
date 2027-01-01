@@ -33,6 +33,8 @@ Q_SIGNALS:
     void finished(CodeRequest::Action action, const QString &deviceId, const QString &credentialName, const OathResult<void> &result);
 
 private:
+    void cancel(const QString &deviceId);
+
     ActionTools m_tools;
     std::map<QString, std::unique_ptr<CodeRequest>> m_requests;  ///< by device ID
 };

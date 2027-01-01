@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
@@ -44,38 +45,39 @@ std::chrono::seconds timeToUse(const GenerateCodeResult &code, const OathSetting
 
 } // namespace
 
-CodeRequest::CodeRequest(const ActionTools &tools, Action action, const QString &deviceId, const QString &credentialName)
+CodeRequest::CodeRequest(const ActionTools &tools, Action action, QString deviceId, QString credentialName)
     : m_tools(tools)
     , m_action(action)
-    , m_deviceId(deviceId)
-    , m_credentialName(credentialName)
+    , m_deviceId(std::move(deviceId))
+    , m_credentialName(std::move(credentialName))
 {
 }
 
 CodeRequest::~CodeRequest()
 {
     m_typing.cancel();
+    giveUpCalculation();
 }
 
 void CodeRequest::start()
 {
     // For the notifications, which can come when the key is gone
-    m_deviceName = DeviceNameFormatter::getDeviceDisplayName(m_deviceId, &m_tools.database);
-    if (const OathDevice *const device = m_tools.devices.getDevice(m_deviceId)) {
+    m_deviceName = DeviceNameFormatter::getDeviceDisplayName(m_deviceId, m_tools.database);
+    if (const OathDevice *const device = m_tools.devices->getDevice(m_deviceId)) {
         m_model = device->deviceModel();
-    } else if (const std::optional<OathDatabase::DeviceRecord> record = m_tools.database.getDevice(m_deviceId)) {
+    } else if (const std::optional<OathDatabase::DeviceRecord> record = m_tools.database->getDevice(m_deviceId)) {
         m_model = DeviceModel(record->deviceModel);
     }
     m_accountName = m_credentialName;
-    const QList<OathCredential> credentials = m_tools.credentials.getCredentials(m_deviceId);
+    const QList<OathCredential> credentials = m_tools.credentials->getCredentials(m_deviceId);
     const auto credential = std::ranges::find(credentials, m_credentialName, &OathCredential::originalName);
     if (credential != credentials.cend()) {
         // As in the results of KRunner
         m_accountName = credential->getDisplayName(FormatOptionsBuilder()
-            .withUsername(m_tools.settings.showUsername())
-            .withDevice(m_deviceName, m_tools.settings.showDeviceName())
-            .withDeviceCount(static_cast<int>(m_tools.devices.getConnectedDeviceIds().size()))
-            .onlyWhenMultipleDevices(m_tools.settings.showDeviceNameOnlyWhenMultiple())
+            .withUsername(m_tools.settings->showUsername())
+            .withDevice(m_deviceName, m_tools.settings->showDeviceName())
+            .withDeviceCount(static_cast<int>(m_tools.devices->getConnectedDeviceIds().size()))
+            .onlyWhenMultipleDevices(m_tools.settings->showDeviceNameOnlyWhenMultiple())
             .build());
     }
 
@@ -91,16 +93,33 @@ void CodeRequest::cancel()
 QObject *CodeRequest::enterState()
 {
     m_typing.cancel();
+    giveUpCalculation();
     m_countdown.reset();
+    m_limit.reset();
     m_scope = std::make_unique<QObject>();
     return m_scope.get();
+}
+
+void CodeRequest::limitState(std::chrono::milliseconds time, OathError::Kind error)
+{
+    m_limit = std::make_unique<QObject>();
+    if (time > 0ms) {
+        QTimer::singleShot(time, m_limit.get(), [this, error] { fail({.kind = error}); });
+    }
+}
+
+void CodeRequest::giveUpCalculation()
+{
+    if (const std::shared_ptr<CodeCalculation> calculation = std::exchange(m_calculation, nullptr)) {
+        calculation->giveUp();
+    }
 }
 
 void CodeRequest::calculate()
 {
     const QObject *const scope = enterState();
-    m_device = m_tools.devices.getDevice(m_deviceId);
-    m_calculation = m_tools.credentials.calculateCode(m_deviceId, m_credentialName);
+    m_device = m_tools.devices->getDevice(m_deviceId);
+    m_calculation = m_tools.credentials->calculateCode(m_deviceId, m_credentialName);
     connect(m_calculation.get(), &CodeCalculation::finished, scope, [this](const OathResult<GenerateCodeResult> &code) {
         if (code) {
             deliver(*code);
@@ -108,7 +127,15 @@ void CodeRequest::calculate()
             onNoCode(code.error());
         }
     });
+    connect(m_calculation.get(), &CodeCalculation::begun, scope, [this] {
+        m_keyDeadline.reset();
+        m_limit.reset();
+        if (!m_calculation->isWaitingForTouch()) {
+            m_countdown.reset();  // It was about another account
+        }
+    });
     connect(m_calculation.get(), &CodeCalculation::touchRequired, scope, [this] { waitForTouch(); });
+    limitState(m_tools.keyTimeout, OathError::Kind::CardBusy);
     if (m_calculation->isWaitingForTouch()) {
         waitForTouch();
     }
@@ -117,14 +144,14 @@ void CodeRequest::calculate()
 void CodeRequest::waitForTouch()
 {
     // Still in the scope of calculate(), because the code comes after the touch
-    const std::chrono::seconds timeout(m_tools.settings.touchTimeout());
-    m_countdown = m_tools.notifier.askForTouch(m_deviceName, m_model, timeout);
-    connect(m_countdown.get(), &Countdown::cancelled, m_scope.get(), [this] { cancel(); });
-    if (timeout > 0s) {
-        QTimer::singleShot(timeout, m_scope.get(), [this] {
-            fail({.kind = OathError::Kind::TouchTimeout});
-        });
+    const std::chrono::seconds timeout(m_tools.settings->touchTimeout());
+    limitState(timeout, OathError::Kind::TouchTimeout);
+    if (m_countdown) {
+        m_countdown->restart(timeout);  // The last touch was for another account
+        return;
     }
+    m_countdown = m_tools.notifier->askForTouch(m_deviceName, m_model, timeout);
+    connect(m_countdown.get(), &Countdown::cancelled, m_scope.get(), [this] { cancel(); });
 }
 
 void CodeRequest::onNoCode(const OathError &error)
@@ -138,20 +165,21 @@ void CodeRequest::onNoCode(const OathError &error)
 
 void CodeRequest::waitForKey(const OathError &reason)
 {
-    const OathDevice *const device = m_tools.devices.getDevice(m_deviceId);
+    if (!m_keyDeadline) {
+        m_keyDeadline.emplace(std::chrono::seconds(m_tools.settings->deviceReconnectTimeout()));
+    }
+    const QDeadlineTimer deadline = *m_keyDeadline;
+    const OathDevice *const device = m_tools.devices->getDevice(m_deviceId);
     const bool isUntried = device && (device != m_device || reason.kind == OathError::Kind::NotReady);
-    if (isUntried && device->state() >= DeviceState::Ready) {
+    if (isUntried && device->state() >= DeviceState::Ready && !deadline.hasExpired()) {
         calculate();  // The daemon has read the key before we were told that it was missing
         return;
     }
 
     const QObject *const scope = enterState();
-    if (!m_keyDeadline) {
-        m_keyDeadline.emplace(std::chrono::seconds(m_tools.settings.deviceReconnectTimeout()));
-    }
-    auto remaining = std::chrono::ceil<std::chrono::milliseconds>(m_keyDeadline->remainingTimeAsDuration());
+    auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline.remainingTimeAsDuration());
     if (!device) {
-        m_countdown = m_tools.notifier.askForKey(m_deviceName, m_model, std::chrono::ceil<std::chrono::seconds>(remaining));
+        m_countdown = m_tools.notifier->askForKey(m_deviceName, m_model, std::chrono::ceil<std::chrono::seconds>(remaining));
         connect(m_countdown.get(), &Countdown::cancelled, scope, [this] { cancel(); });
     } else if (!isUntried) {
         // Either the daemon is about to notice that the key is gone, or nothing is going to change
@@ -161,17 +189,17 @@ void CodeRequest::waitForKey(const OathError &reason)
         fail(reason, isMissing ? i18n("'%1' was not connected in time", m_deviceName) : errorText(reason));
     });
 
-    connect(&m_tools.devices, &OathDeviceManager::deviceConnected, scope, [this](const QString &deviceId) {
+    connect(m_tools.devices, &OathDeviceManager::deviceConnected, scope, [this](const QString &deviceId) {
         if (deviceId == m_deviceId) {
             waitForKey({.kind = OathError::Kind::NotReady});
         }
     });
-    connect(&m_tools.devices, &OathDeviceManager::deviceDisconnected, scope, [this](const QString &deviceId) {
+    connect(m_tools.devices, &OathDeviceManager::deviceDisconnected, scope, [this](const QString &deviceId) {
         if (deviceId == m_deviceId) {
             waitForKey({.kind = OathError::Kind::CardGone});
         }
     });
-    connect(&m_tools.devices, &OathDeviceManager::credentialCacheFetchedForDevice, scope,
+    connect(m_tools.devices, &OathDeviceManager::credentialCacheFetchedForDevice, scope,
             [this](const QString &deviceId, const OathResult<QList<OathCredential>> &credentials) {
         if (deviceId != m_deviceId) {
             return;
@@ -179,7 +207,7 @@ void CodeRequest::waitForKey(const OathError &reason)
         if (credentials) {
             calculate();
         } else {
-            m_device = m_tools.devices.getDevice(m_deviceId);
+            m_device = m_tools.devices->getDevice(m_deviceId);
             onNoCode(credentials.error());
         }
     });
@@ -192,26 +220,26 @@ void CodeRequest::deliver(const GenerateCodeResult &code)
         return;
     }
     copy(code);
-    m_tools.notifier.showCode(m_accountName, code, m_model, timeToUse(code, m_tools.settings));
+    m_tools.notifier->showCode(m_accountName, code, m_model, timeToUse(code, *m_tools.settings));
     finish({});
 }
 
 void CodeRequest::waitForModifierKeys(const GenerateCodeResult &code)
 {
-    if (m_tools.modifierKeys.pressed().isEmpty()) {
+    if (m_tools.modifierKeys->pressed().isEmpty()) {
         type(code);
         return;
     }
     const QObject *const scope = enterState();
-    connect(&m_tools.modifierKeys, &ModifierKeys::changed, scope, [this, code] {
-        if (m_tools.modifierKeys.pressed().isEmpty()) {
+    connect(m_tools.modifierKeys, &ModifierKeys::changed, scope, [this, code] {
+        if (m_tools.modifierKeys->pressed().isEmpty()) {
             type(code);
         } else {
             showPressedKeys();
         }
     });
     QTimer::singleShot(50ms, scope, [this] {  // Who has just pressed Shift+Enter releases Shift at once
-        m_countdown = m_tools.notifier.askToReleaseKeys(std::chrono::ceil<std::chrono::seconds>(m_tools.modifierKeysTimeout));
+        m_countdown = m_tools.notifier->askToReleaseKeys(std::chrono::ceil<std::chrono::seconds>(m_tools.modifierKeysTimeout));
         showPressedKeys();
     });
     QTimer::singleShot(m_tools.modifierKeysTimeout, scope, [this, code] { copyInstead(code, i18n("Modifier keys were held down for too long")); });
@@ -220,14 +248,14 @@ void CodeRequest::waitForModifierKeys(const GenerateCodeResult &code)
 void CodeRequest::showPressedKeys()
 {
     if (m_countdown) {
-        m_countdown->setDetails(i18n("Pressed keys: %1", m_tools.modifierKeys.pressedLabels().join(QStringLiteral(", "))));
+        m_countdown->setDetails(i18n("Pressed keys: %1", m_tools.modifierKeys->pressedLabels().join(QStringLiteral(", "))));
     }
 }
 
 void CodeRequest::type(const GenerateCodeResult &code)
 {
     QObject *const scope = enterState();
-    m_typing = m_tools.keyboard.type(code.code);
+    m_typing = m_tools.keyboard->type(code.code);
     m_typing.then(scope, [this, code](const PortalKeyboard::Result &result) {
         if (result) {
             finish({});
@@ -236,19 +264,19 @@ void CodeRequest::type(const GenerateCodeResult &code)
                                                                                  : i18n("The desktop could not type the code"));
         }
     });
-    QTimer::singleShot(m_tools.typingTimeout, scope, [this, code] { copyInstead(code, i18n("The desktop did not get permission in time")); });
+    QTimer::singleShot(m_tools.typingTimeout, scope, [this, code] { copyInstead(code, i18n("The desktop could not type the code in time")); });
 }
 
 void CodeRequest::copy(const GenerateCodeResult &code)
 {
-    m_tools.clipboard.copyToClipboard(code.code, static_cast<int>(timeToUse(code, m_tools.settings).count()));
+    m_tools.clipboard->copyToClipboard(code.code, static_cast<int>(timeToUse(code, *m_tools.settings).count()));
 }
 
 void CodeRequest::copyInstead(const GenerateCodeResult &code, const QString &reason)
 {
     qCWarning(ActionLog) << "CodeRequest: The code is copied instead of typed:" << reason;
     copy(code);
-    m_tools.notifier.showProblem(m_accountName, i18nc("%1 is why it could not be typed", "%1. The code is in the clipboard instead.", reason));
+    m_tools.notifier->showProblem(m_accountName, i18nc("%1 is why it could not be typed", "%1. The code is in the clipboard instead.", reason));
     finish({});
 }
 
@@ -260,14 +288,16 @@ void CodeRequest::fail(const OathError &error)
 void CodeRequest::fail(const OathError &error, const QString &text)
 {
     qCWarning(ActionLog) << "CodeRequest: No code from device" << m_deviceId << "-" << error;
-    m_tools.notifier.showProblem(m_accountName, text);
+    m_tools.notifier->showProblem(m_accountName, text);
     finish(std::unexpected(error));
 }
 
 void CodeRequest::finish(const OathResult<void> &result)
 {
     m_typing.cancel();
+    giveUpCalculation();
     m_countdown.reset();
+    m_limit.reset();
     m_scope.reset();
     Q_EMIT finished(result);
 }

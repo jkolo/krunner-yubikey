@@ -71,9 +71,9 @@ void DaemonProcess::send(const QByteArray &command)
     m_process.waitForBytesWritten();
 }
 
-bool DaemonProcess::waitsForKey()
+bool DaemonProcess::sendAndWait(const QByteArray &command)
 {
-    send("wait");
+    send(command);
     return QTest::qWaitFor([this] { return m_process.canReadLine(); }) && !m_process.readLine().isEmpty();
 }
 

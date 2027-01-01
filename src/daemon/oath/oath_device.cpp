@@ -247,7 +247,7 @@ std::invoke_result_t<Operation> OathDevice::withCard(const std::optional<QString
 
 OathResult<GenerateCodeResult> OathDevice::generateCode(const QString &name, const OnCalculation &onCalculation)
 {
-    return withCard(std::nullopt, [this, &name, &onCalculation] -> OathResult<GenerateCodeResult> {
+    OathResult<GenerateCodeResult> code = withCard(std::nullopt, [this, &name, &onCalculation] -> OathResult<GenerateCodeResult> {
         if (!hasReadCredentials()) {
             return std::unexpected(lastError().value_or(OathError{.kind = OathError::Kind::NotReady}));
         }
@@ -256,11 +256,15 @@ OathResult<GenerateCodeResult> OathDevice::generateCode(const QString &name, con
         if (credential == knownCredentials.end()) {
             return std::unexpected(OathError{.kind = OathError::Kind::NoSuchCredential});
         }
-        if (onCalculation) {
-            onCalculation(*credential);
+        if (onCalculation && !onCalculation(*credential)) {
+            return std::unexpected(OathError{.kind = OathError::Kind::Cancelled});
         }
         return m_session->calculateCode(*credential);
     });
+    if (!code && code.error().kind == OathError::Kind::NotReady) {
+        updateCredentialCacheAsync();  // Another program has removed the password that we did not know
+    }
+    return code;
 }
 
 OathResult<void> OathDevice::authenticateWithPassword(const QString &password)

@@ -110,7 +110,8 @@ public:
     /**
      * @brief Gets a code from the key, or the last one again if the user still has enough time for it
      *
-     * Returns at once. The key can take any length of time, because another application may use it.
+     * Returns at once. The key can take any length of time, because another application may use it. Who does not want to
+     * wait any longer calls CodeCalculation::giveUp().
      */
     [[nodiscard]] std::shared_ptr<CodeCalculation> calculateCode(const QString &deviceId, const QString &credentialName);
 
@@ -179,8 +180,12 @@ private:
                                      const QPointer<class AddCredentialDialog> &dialog,
                                      const std::stop_token &cancelled);
 
-    /// The next key with this ID and the next account with this name can have other secrets
+    /// The next account with this name can have another secret
     void forgetCodes(const QString &deviceId);
+    /// The same for all accounts, because the next key with this ID is connected to anew
+    void forgetCalculations(const QString &deviceId);
+    /// The key does nothing else until somebody touches it
+    void onTouchRequired(const QString &deviceId);
 
     using CodeId = std::pair<QString, QString>;  ///< ID of the device, name of the credential
 

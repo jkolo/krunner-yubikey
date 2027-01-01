@@ -125,8 +125,8 @@ msgstr "Pulpit nie zdołał wpisać kodu"
 
 #: src/daemon/actions/code_request.cpp
 #, kde-format
-msgid "The desktop did not get permission in time"
-msgstr "Pulpit nie dostał zgody na czas"
+msgid "The desktop could not type the code in time"
+msgstr "Pulpit nie zdążył wpisać kodu"
 
 #: src/daemon/actions/code_request.cpp
 #, kde-format

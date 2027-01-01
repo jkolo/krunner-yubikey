@@ -39,14 +39,14 @@ OathService::OathService(QObject *parent)
     , m_keyboard(std::make_unique<PortalKeyboard>(*m_secretStorage))
     , m_modifierKeys(std::make_unique<DesktopModifierKeys>())
     , m_actions(std::make_unique<ActionController>(ActionTools{
-          .devices = *m_deviceManager,
-          .credentials = *m_credentialService,
-          .database = *m_database,
-          .settings = *m_config,
-          .notifier = *m_notifier,
-          .clipboard = *m_clipboard,
-          .keyboard = *m_keyboard,
-          .modifierKeys = *m_modifierKeys,
+          .devices = m_deviceManager.get(),
+          .credentials = m_credentialService.get(),
+          .database = m_database.get(),
+          .settings = m_config.get(),
+          .notifier = m_notifier.get(),
+          .clipboard = m_clipboard.get(),
+          .keyboard = m_keyboard.get(),
+          .modifierKeys = m_modifierKeys.get(),
       }))
 {
     qCDebug(OathDaemonLog) << "OathService: Initializing";

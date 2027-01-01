@@ -43,8 +43,10 @@ public:
 
     /// Changes something for the key, see fake_pcsc.cpp
     void send(const QByteArray &command);
+    /// The key is in use by another application until send("release")
+    [[nodiscard]] bool useKey() { return sendAndWait("use"); }
     /// Another application uses the key. Waits until the daemon wants to use it, too.
-    [[nodiscard]] bool waitsForKey();
+    [[nodiscard]] bool waitsForKey() { return sendAndWait("wait"); }
 
     /// Asks the daemon to do something with that key, like another program
     static QDBusPendingCall call(const QString &interface, const QString &method, const QVariantList &arguments);
@@ -56,6 +58,9 @@ public:
     [[nodiscard]] static bool hasValidPassword();
 
 private:
+    /// @return Whether the module has answered
+    [[nodiscard]] bool sendAndWait(const QByteArray &command);
+
     QTemporaryDir m_data;
     QProcess m_process;
     QElapsedTimer m_stopRequested;

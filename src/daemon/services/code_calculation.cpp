@@ -6,14 +6,30 @@
 #include "code_calculation.h"
 
 #include <chrono>
+#include <tuple>
 
 namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
 using namespace std::chrono_literals;
 
+void CodeCalculation::giveUp()
+{
+    if (--m_interested == 0) {
+        std::ignore = tryEnter(Stage::GivenUp);
+    }
+}
+
+bool CodeCalculation::tryEnter(Stage stage)
+{
+    Stage expected = Stage::Waiting;
+    return m_stage.compare_exchange_strong(expected, stage);
+}
+
 void CodeCalculation::begin(const OathCredential &credential)
 {
+    m_isWaitingForTouch = credential.requiresTouch;
+    Q_EMIT begun();
     if (credential.requiresTouch) {
         waitForTouch();
     } else if (credential.type == OathType::HOTP) {

@@ -294,9 +294,14 @@ LONG transmit(SCARDHANDLE handle, const QByteArray &command, QByteArray &answer)
             return SCARD_E_NOT_TRANSACTED;
         }
     }
-    const QMutexLocker oneCommandAtATime(&cardMutex);
-    answer = connection->card->processApdu(command);
-    return SCARD_S_SUCCESS;
+    {
+        const QMutexLocker oneCommandAtATime(&cardMutex);
+        answer = connection->card->processApdu(command);
+    }
+    // The key can have waited for a touch for long, and somebody has taken it away instead
+    const QMutexLocker locker(&mutex);
+    const LONG error = checkCard(handle);
+    return error == SCARD_S_SUCCESS ? error : duringCall(error);
 }
 
 void endTransaction(const QString &readerName, SCARDHANDLE handle)

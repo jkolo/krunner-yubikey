@@ -299,11 +299,22 @@ private Q_SLOTS:
         QCOMPARE(m_notifications->open().first().title, "GitHub (user)");
     }
 
+    void testNotificationsEndWithDaemon_data()
+    {
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<QString>("event");
+        QTest::newRow("code") << COPY << "yubikey-oath";
+        QTest::newRow("why it was not typed") << TYPE << "problem";
+    }
+
     void testNotificationsEndWithDaemon()
     {
+        QFETCH(const QString, action);
+        QFETCH(const QString, event);
         connectKey({PLAIN});
-        act(COPY, PLAIN);
+        act(action, PLAIN);
         QTRY_COMPARE(m_notifications->open().size(), 1);
+        QCOMPARE(m_notifications->open().first().event, event);
 
         stopDaemon();
 
@@ -361,6 +372,112 @@ private Q_SLOTS:
 
         QTRY_VERIFY(!QApplication::clipboard()->text().isEmpty());
         QTRY_VERIFY(!prompt());
+    }
+
+    /// The key already blinks when the daemon has read all of its accounts
+    void testOneTouchIsEnoughIfKeyWasBeingRead()
+    {
+        rememberAccountsOfUnpluggedKey({WITH_TOUCH});
+        Finger finger(*m_key);
+        HeldAnswers accounts(QByteArray::fromHex("00a40001"));
+        plugInKey();
+        QTRY_COMPARE(accounts.count(), 1);
+        act(COPY, WITH_TOUCH);
+        QTest::qWait(100);
+        accounts.release();
+        QTRY_VERIFY(prompt());
+        m_notifications->click("Cancel");
+        QTRY_VERIFY(!prompt());
+
+        act(COPY, WITH_TOUCH);
+
+        QTRY_VERIFY(prompt());
+        finger.touch();
+        QTRY_COMPARE(QApplication::clipboard()->text(), CODE_WITH_TOUCH);
+        QCOMPARE(m_key->commands(0xA2).size(), 1);
+    }
+
+    /// The key waits for the first account until somebody touches it, so the user has to know
+    void testReplacedActionDoesNotUseKey()
+    {
+        connectKey({WITH_TOUCH, PLAIN, OTHER_WITH_TOUCH});
+        Finger finger(*m_key);
+        act(COPY, WITH_TOUCH);
+        QTRY_COMPARE(finger.timesAwaited(), 1);
+        act(COPY, PLAIN);
+        const QDBusPendingCall reply = act(COPY, OTHER_WITH_TOUCH);
+        QTRY_VERIFY(reply.isFinished());
+
+        QTRY_VERIFY(prompt());
+        QTest::qWait(1500);
+        QVERIFY(prompt());
+        finger.touch();
+        QTRY_COMPARE(finger.timesAwaited(), 2);
+        QVERIFY(prompt());
+        finger.touch();
+
+        QTRY_COMPARE(QApplication::clipboard()->text(), OTHER_CODE_WITH_TOUCH);
+        QTRY_VERIFY(!prompt());
+        QCOMPARE(m_key->account(PLAIN.name)->counter, 0U);
+    }
+
+    /// Nobody could read the accounts as long as the key was locked
+    void testWorksAfterAnotherProgramHasRemovedPassword()
+    {
+        rememberAccountsOfUnpluggedKey();
+        m_key->setPassword("unknown");
+        plugInKey();
+        QTRY_VERIFY(isReady());
+        m_key->setPassword({});
+
+        act(COPY, PLAIN);
+
+        QTRY_COMPARE(QApplication::clipboard()->text(), PLAIN_CODE);
+    }
+
+    void testForgetEndsAction_data()
+    {
+        QTest::addColumn<bool>("isPluggedIn");
+        QTest::newRow("waits for the key") << false;
+        QTest::newRow("waits for a touch") << true;
+    }
+
+    void testForgetEndsAction()
+    {
+        QFETCH(const bool, isPluggedIn);
+        rememberAccountsOfUnpluggedKey({WITH_TOUCH});
+        const Finger finger(*m_key);
+        if (isPluggedIn) {
+            plugInKey();
+            QTRY_VERIFY(isReady());
+        }
+        act(COPY, WITH_TOUCH);
+        QTRY_VERIFY(prompt());
+
+        call(DEVICE_PATH, DEVICE, "Forget", {});
+
+        QTRY_VERIFY(!prompt());
+        QTest::qWait(1500);
+        QCOMPARE(m_notifications->open().size(), 0);
+    }
+
+    /// Whoever takes the key away while it blinks gets the whole time again to plug it in
+    void testWaitsForKeyAsLongEachTime()
+    {
+        rememberAccountsOfUnpluggedKey({WITH_TOUCH});
+        Finger finger(*m_key);
+        act(COPY, WITH_TOUCH);
+        QTRY_VERIFY(prompt());
+        plugInKey();
+        QTRY_COMPARE(finger.timesAwaited(), 1);
+        QTest::qWait(5500);
+
+        unplugKey();
+        finger.stayAway();
+
+        QTRY_VERIFY(prompt() && prompt()->event == "reconnect");
+        QTest::qWait(1500);
+        QVERIFY(prompt());
     }
 
     /// Nothing would change if the user plugged it in once more
@@ -438,13 +555,13 @@ private Q_SLOTS:
     }
 
 private:
-    void rememberAccountsOfUnpluggedKey()
+    void rememberAccountsOfUnpluggedKey(const QList<VirtualAccount> &accounts = {PLAIN})
     {
         changeSettings([](OathSettings &settings) {
             settings.setEnableCredentialsCache(true);
             settings.setDeviceReconnectTimeout(5);  // the shortest one
         });
-        connectKey({PLAIN});
+        connectKey(accounts);
         OathDatabase database;
         QVERIFY(database.initialize());
         QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());

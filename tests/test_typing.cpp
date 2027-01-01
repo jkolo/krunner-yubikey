@@ -5,6 +5,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QScopeGuard>
 #include <QTest>
 #include <QTimer>
 
@@ -20,9 +21,11 @@
 #include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
 #include "daemon/storage/secret_storage.h"
+#include "daemon/ui/error_text.h"
 #include "fakes/fake_portal.h"
 #include "helpers/daemon_test.h"
 #include "mocks/fake_modifier_keys.h"
+#include "mocks/virtual_pcsc.h"
 #include "shared/config/live_settings.h"
 
 using namespace YubiKeyOath::Daemon;
@@ -40,6 +43,7 @@ const VirtualAccount ACCOUNT{.name = "GitHub:user", .type = OathType::HOTP};
 const VirtualAccount OTHER_ACCOUNT{.name = "Mail:user", .secret = "another secret 12345", .type = OathType::HOTP};
 
 struct Limits {
+    std::chrono::milliseconds keyTimeout = 20s;
     std::chrono::milliseconds modifierKeysTimeout = 15s;
     std::chrono::milliseconds typingTimeout = 30s;
 };
@@ -134,12 +138,29 @@ private Q_SLOTS:
         QCOMPARE(QApplication::clipboard()->text(), QString());
 
         QTRY_COMPARE(QApplication::clipboard()->text(), CODE);
-        QTRY_COMPARE(shownTexts(), QStringList("The desktop did not get permission in time. The code is in the clipboard instead."));
+        QTRY_COMPARE(shownTexts(), QStringList("The desktop could not type the code in time. The code is in the clipboard instead."));
         m_portal->decide(User::Permits);
 
         QTRY_COMPARE(m_portal->sessionsStarted, 1);
         QTest::qWait(200);
         QCOMPARE(m_portal->typed(), QString());
+    }
+
+    /// Whoever gets the code after a long time has the focus in another window
+    void testDoesNotWaitForeverForKeyInUse()
+    {
+        connectKey({ACCOUNT});
+        useOwnActions({.keyTimeout = 300ms});
+        VirtualPcsc::setCardsInUse(true);
+        const auto release = qScopeGuard([] { VirtualPcsc::setCardsInUse(false); });
+
+        m_actions->controller.start(Action::Type, KEY_ID, NAME);
+
+        QTRY_COMPARE(shownTexts(), QStringList{errorText({.kind = OathError::Kind::CardBusy})});
+        VirtualPcsc::setCardsInUse(false);
+        QTest::qWait(300);
+        QCOMPARE(m_portal->typed(), QString());
+        QCOMPARE(m_key->account(ACCOUNT.name)->counter, 0U);
     }
 
     void testWaitsUntilModifierKeysAreReleased()
@@ -212,14 +233,15 @@ private:
             : notifier(settings)
             , keyboard(storage)
             , credentials(*service.getCredentialService())
-            , controller({.devices = *service.getDeviceManager(),
-                          .credentials = credentials,
-                          .database = database,
-                          .settings = settings,
-                          .notifier = notifier,
-                          .clipboard = clipboard,
-                          .keyboard = keyboard,
-                          .modifierKeys = modifierKeys,
+            , controller({.devices = service.getDeviceManager(),
+                          .credentials = &credentials,
+                          .database = &database,
+                          .settings = &settings,
+                          .notifier = &notifier,
+                          .clipboard = &clipboard,
+                          .keyboard = &keyboard,
+                          .modifierKeys = &modifierKeys,
+                          .keyTimeout = limits.keyTimeout,
                           .modifierKeysTimeout = limits.modifierKeysTimeout,
                           .typingTimeout = limits.typingTimeout})
         {

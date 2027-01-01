@@ -42,6 +42,9 @@ public:
 
     /// Changes the text above the remaining time
     void setDetails(const QString &details);
+    /// Counts from the beginning again
+    /// @param time 0 if there is no limit
+    void restart(std::chrono::seconds time);
 
 Q_SIGNALS:
     /// The user has clicked "Cancel". Closing the notification in another way cancels nothing.
@@ -50,9 +53,8 @@ Q_SIGNALS:
 private:
     friend class Notifier;
     /// @param notification Not sent yet, or nullptr to show nothing
-    /// @param time 0 if there is no limit
-    /// @param delay How long to wait until the notification appears. The time already runs.
-    Countdown(KNotification *notification, std::chrono::seconds time, std::chrono::milliseconds delay);
+    /// @param time 0 if there is no limit. It already runs before show().
+    Countdown(KNotification *notification, std::chrono::seconds time);
 
     void show();
     void update();
@@ -76,7 +78,7 @@ class Notifier : public QObject
 public:
     /// @param settings has to outlive this object
     explicit Notifier(const Shared::OathSettings &settings, QObject *parent = nullptr);
-    ~Notifier() override;
+    ~Notifier() override;  ///< Closes all notifications
     Q_DISABLE_COPY_MOVE(Notifier)
 
     /// Shows a code that is in the clipboard now. There is only one such notification, so a new code replaces the last one.

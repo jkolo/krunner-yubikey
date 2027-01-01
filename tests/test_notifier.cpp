@@ -138,6 +138,34 @@ private Q_SLOTS:
         QCOMPARE(m_desktop->open().first().icon, "nitrokey-3a");
     }
 
+    /// The desktop tells only later that it has closed the last one
+    void testNextCodeEndsIfLastOneIsClosedLate()
+    {
+        m_desktop->msToClose = 400;
+        m_notifier->showCode(ACCOUNT, {.code = "755224"}, YUBIKEY_5C_NFC, 1s);
+        QTest::qWait(1200);
+        QCOMPARE(m_desktop->open().size(), 1);
+        m_notifier->showCode("Other:user", {.code = "287082"}, YUBIKEY_5C_NFC, 1s);
+        QTRY_VERIFY(m_desktop->texts().contains("287082 (copied)"));
+        QTRY_COMPARE(m_desktop->open().size(), 0);
+    }
+
+    /// KNotification sends a change only 100 ms later. If the desktop got it after the wish to close, it would show the
+    /// notification again, for good.
+    void testClosesNotificationThatHasJustChanged()
+    {
+        std::unique_ptr<Countdown> countdown = m_notifier->askForTouch("My key", YUBIKEY_5C_NFC, 10s);
+        QTRY_COMPARE(m_desktop->open().size(), 1);
+        m_desktop->msToClose = 200;
+
+        countdown->setDetails("changed");
+        countdown.reset();
+
+        QTRY_COMPARE(m_desktop->open().size(), 0);
+        QTest::qWait(500);
+        QCOMPARE(m_desktop->open().size(), 0);
+    }
+
     void testShowsNextCodeAfterUserHasClosedLastOne()
     {
         m_notifier->showCode(ACCOUNT, {.code = "755224"}, YUBIKEY_5C_NFC, 20s);

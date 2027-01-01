@@ -39,15 +39,18 @@ class OathDeviceManager;
 
 /// What an action works with
 struct ActionTools {
-    OathDeviceManager &devices;
-    CredentialService &credentials;
-    OathDatabase &database;
-    const Shared::OathSettings &settings;
-    Notifier &notifier;
-    ClipboardManager &clipboard;
-    PortalKeyboard &keyboard;
-    ModifierKeys &modifierKeys;
+    OathDeviceManager *devices = nullptr;
+    CredentialService *credentials = nullptr;
+    OathDatabase *database = nullptr;
+    const Shared::OathSettings *settings = nullptr;
+    Notifier *notifier = nullptr;
+    ClipboardManager *clipboard = nullptr;
+    PortalKeyboard *keyboard = nullptr;
+    ModifierKeys *modifierKeys = nullptr;
 
+    /// How long something else can keep the key busy. Later, nobody expects the code any more. Longer than a key waits for
+    /// a touch, because another application may be waiting for one.
+    std::chrono::milliseconds keyTimeout = std::chrono::seconds(20);
     /// How long the user can hold keys like Shift, which a typed code must not meet
     std::chrono::milliseconds modifierKeysTimeout = std::chrono::seconds(15);
     /// How long the desktop can take to type. It may be asking the user for permission.
@@ -71,7 +74,7 @@ public:
     };
 
     /// @param tools has to outlive this object
-    CodeRequest(const ActionTools &tools, Action action, const QString &deviceId, const QString &credentialName);
+    CodeRequest(const ActionTools &tools, Action action, QString deviceId, QString credentialName);
     ~CodeRequest() override;
     Q_DISABLE_COPY_MOVE(CodeRequest)
 
@@ -87,6 +90,11 @@ private:
     /// Ends the last state
     /// @return The scope of the new one, for its connections and timers
     [[nodiscard]] QObject *enterState();
+    /// Replaces the limit that the state has until now
+    /// @param time 0 if there is no limit
+    void limitState(std::chrono::milliseconds time, OathError::Kind error);
+    /// The code is of no use any more, unless it is already there
+    void giveUpCalculation();
 
     void calculate();
     void waitForTouch();
@@ -111,12 +119,13 @@ private:
     QString m_accountName;  ///< For the user
     QString m_deviceName;
     Shared::DeviceModel m_model;
-    std::optional<QDeadlineTimer> m_keyDeadline;  ///< Counts from when the key was missing first
+    std::optional<QDeadlineTimer> m_keyDeadline;  ///< Counts from when the key was missing first, until it is there again
     QPointer<const OathDevice> m_device;  ///< What was to calculate the code. Only to compare it with the one that is there now.
     std::shared_ptr<CodeCalculation> m_calculation;
     std::unique_ptr<Countdown> m_countdown;
     QFuture<PortalKeyboard::Result> m_typing;
     std::unique_ptr<QObject> m_scope;
+    std::unique_ptr<QObject> m_limit;  ///< Scope of the timer that ends the state
 };
 
 } // namespace Daemon

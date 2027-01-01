@@ -5,6 +5,8 @@
 
 #include "action_controller.h"
 
+#include "oath/oath_device_manager.h"
+
 #include <utility>
 
 namespace YubiKeyOath {
@@ -14,14 +16,19 @@ ActionController::ActionController(const ActionTools &tools, QObject *parent)
     : QObject(parent)
     , m_tools(tools)
 {
+    connect(m_tools.devices, &OathDeviceManager::deviceForgotten, this, &ActionController::cancel);
+}
+
+void ActionController::cancel(const QString &deviceId)
+{
+    if (const auto request = m_requests.find(deviceId); request != m_requests.end()) {
+        request->second->cancel();  // which removes it
+    }
 }
 
 void ActionController::start(CodeRequest::Action action, const QString &deviceId, const QString &credentialName)
 {
-    if (const auto last = m_requests.find(deviceId); last != m_requests.end()) {
-        last->second->cancel();  // which removes it
-    }
-
+    cancel(deviceId);
     auto newRequest = std::make_unique<CodeRequest>(m_tools, action, deviceId, credentialName);
     CodeRequest *const request = newRequest.get();
     m_requests.emplace(deviceId, std::move(newRequest));

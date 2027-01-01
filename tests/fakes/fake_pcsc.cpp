@@ -10,7 +10,7 @@
  *   plug in [<password>]  the same YubiKey every time, with the HOTP account "GitHub:user"
  *   unplug
  *   tell more             what the YubiKey is, which it has kept for itself until now: a 5C NFC with a serial number
- *   use                   another application has a transaction on the key
+ *   use                   another application has a transaction on the key. Answers with a line.
  *   release               the end of that transaction
  *   wait                  answers with a line as soon as the daemon wants to use the key, too
  */
@@ -45,6 +45,12 @@ namespace {
 
 const QString READER = QStringLiteral("Yubico YubiKey OTP+FIDO+CCID 00 00");
 
+void answer(const char *text)
+{
+    std::puts(text);
+    std::fflush(stdout);
+}
+
 void obeyStandardInput()
 {
     const auto key = std::make_shared<VirtualYubiKey>(QStringLiteral("1234567890abcdef"));
@@ -70,14 +76,14 @@ void obeyStandardInput()
             key->setManagementPages({QByteArray::fromHex("0102033f 020400bc614e 040103 0503050403 0d02033f")});
         } else if (command == QStringLiteral("use")) {
             VirtualPcsc::setCardsInUse(true);
+            answer("The key is in use");
         } else if (command == QStringLiteral("release")) {
             VirtualPcsc::setCardsInUse(false);
         } else if (command == QStringLiteral("wait")) {
             while (!VirtualPcsc::isCardAwaited()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
-            std::puts("The daemon waits for the key");
-            std::fflush(stdout);
+            answer("The daemon waits for the key");
         } else {
             qFatal("fake_pcsc does not know the command \"%s\"", qUtf8Printable(command));
         }

@@ -97,7 +97,8 @@ public:
     enum class IfExists : uint8_t { Overwrite, Refuse };
 
     // OATH operations
-    using OnCalculation = std::function<void(const OathCredential &credential)>;
+    /// @return Whether somebody still wants to have the code
+    using OnCalculation = std::function<bool(const OathCredential &credential)>;
     /**
      * @brief Calculates a code
      * @param onCalculation Called in the same thread right before the key gets its command, because the key does not

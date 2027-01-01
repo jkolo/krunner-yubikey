@@ -7,12 +7,12 @@
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
 
-Zakres: 98 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
+Zakres: 99 usterek w działaniu (A), 18 słabych miejsc w budowie programu (B), 14 w budowaniu, testach
 i dokumentacji (C), 11 możliwości nowszych wersji (D). A52–A60 znalazły się dopiero w etapie 1: A52–A55 przy pisaniu
 emulatora kluczy według ich specyfikacji i kodu źródłowego, A56 przy próbach z prawdziwym `pcscd`, A57 przy A44,
 A58–A60 przy recenzji. A61–A64 pochodzą z etapu 2, z nowych testów, a A65 z recenzji tego etapu. A66 była w dzienniku
 usługi po pierwszym sprawdzeniu z kluczem. A67–A75 znalazły się w etapie 3, przy pisaniu protokołu od nowa,
-a A76–A90 przy jego recenzjach. A91 i A92 znalazły się w testach etapu 4, a A93–A98 przy jego recenzji.
+a A76–A90 przy jego recenzjach. A91 i A92 znalazły się w testach etapu 4, a A93–A98 przy jego recenzji. A99 zgłosił użytkownik przy trzecim sprawdzeniu.
 
 ## Decyzje właściciela
 
@@ -29,8 +29,8 @@ a A76–A90 przy jego recenzjach. A91 i A92 znalazły się w testach etapu 4, a 
 | 0 | Zapis gotowych poprawek, środowisko testów, rejestr | zrobiony 2026-12-22 |
 | 1 | Najgroźniejsze błędy | zrobiony 2026-12-22 |
 | 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzony z YubiKeyem |
-| 3 | Protokół, błędy, modele | zrobiony 2026-12-23, niesprawdzony z prawdziwym kluczem: punkty drugiego sprawdzenia przechodzą do trzeciego (YubiKey i Nitrokey) |
-| 4 | Akcje, powiadomienia, wpisywanie | zrobiony 2027-01-01, czeka na sprawdzenie z YubiKeyem i Nitrokeyem |
+| 3 | Protokół, błędy, modele | zrobiony 2026-12-23, sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem (aplikacja sekretów 4.14.0) |
+| 4 | Akcje, powiadomienia, wpisywanie | zrobiony i sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem; poprawka A99 czeka na powtórne sprawdzenie |
 | 5 | Wyniki w KRunnerze | otwarty |
 | 6 | Okno ustawień | otwarty |
 | 7 | Klucze i wątki | otwarty |
@@ -148,6 +148,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 | A96 | Sesja portalu: odnowiona po cichym zakończeniu starej bywa przez nią zamykana, przygotowana na zapas nie odnawia się wcale, a anulowany tekst wpisuje się do końca albo wywołuje pytanie o zgodę | `daemon/input/portal_keyboard.cpp` | średnia | recenzja etapu 4, test | 4 | naprawione: `test_portal_keyboard` (`testSessionEnds`, `testPreparedSessionEnds`, `testCanceledTextIsNotTypedToTheEnd`, `testDoesNotAskForCanceledText`) |
 | A97 | Powiadomienie zostaje na ekranie na stałe: o problemie, gdy daemon skończy pracę; o kodzie, gdy pulpit zamyka poprzednie z opóźnieniem; każde, gdy jego treść zmieni się tuż przed zamknięciem | `daemon/actions/notifier.cpp` | średnia | recenzja etapu 4, test, źródła KNotification | 4 | naprawione: `test_actions` (`testNotificationsEndWithDaemon`), `test_notifier` (`testNextCodeEndsIfLastOneIsClosedLate`, `testClosesNotificationThatHasJustChanged`) |
 | A98 | „Zapomnij” nie kończy akcji, która czeka na ten klucz. Czas na podłączenie klucza nie liczy się od nowa, gdy klucz już raz wrócił | `daemon/actions/action_controller.cpp`, `code_request.cpp` | niska | recenzja etapu 4, test | 4 | naprawione: `test_actions` (`testForgetEndsAction`, `testWaitsForKeyAsLongEachTime`) |
+| A99 | Odliczanie do dotknięcia pokazuje czas z ustawień (do 60 s), ale klucz sam rezygnuje po około 15 s (YubiKey 5.4.3: 14,4 s), więc dłuższy czas nic nie daje, a przy wartości 0 („bez limitu”) też kończy klucz | `daemon/actions/code_request.cpp`, `config/oath_config.ui` | średnia | trzecie sprawdzenie, dziennik, test | 4 | naprawione: klucz dostaje polecenie jeszcze raz, dopóki do końca odliczania zostały co najmniej 3 s; opis wartości 0 mówi, że decyduje klucz. `test_actions` (`testAsksKeyAgainThatHasGivenUp`, `testDoesNotAskKeyAgainShortlyBeforeEnd`) |
 
 ### B. Budowa programu
 

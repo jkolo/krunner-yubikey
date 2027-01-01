@@ -149,7 +149,7 @@ Uses `SCARD_SHARE_SHARED` with **per-operation exclusive transactions** (RAII), 
 
 **Transaction scope:** one transaction per operation: `OathDevice::withCard()` takes `m_cardMutex` → begins the transaction → SELECT, which has to tell the ID of this device → password (`YkOathSession::unlock()`) → operation → ends the transaction. Sessions only send commands and know nothing of transactions.
 
-**Touch timing:** the key keeps the worker thread waiting until somebody touches it. So `OathDevice::generateCode()` calls its callback right **before** the command, and `CodeCalculation` tells the main thread that the user is needed. An account that counts (HOTP) is different: a YubiKey does not tell that it requires a touch, so the request comes if there is no answer after 500 ms, as in `ykman`. Without a touch, the key gives up after about 15 seconds.
+**Touch timing:** the key keeps the worker thread waiting until somebody touches it. So `OathDevice::generateCode()` calls its callback right **before** the command, and `CodeCalculation` tells the main thread that the user is needed. An account that counts (HOTP) is different: a YubiKey does not tell that it requires a touch, so the request comes if there is no answer after 500 ms, as in `ykman`. Without a touch, the key gives up after about 15 seconds (`TouchTimeout`). If the limit of the user is longer, `CodeRequest` asks it again in the same state, so the countdown goes on. Not in the last 3 seconds, because nothing can stop a key that waits.
 
 ### Async Architecture
 

@@ -124,6 +124,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **QR codes with unusual names**: a percent sign or a plus was read in the wrong way.
 - **"Cancel" in the request for a touch did not cancel**: the code still got into the clipboard after the touch.
 - **The time limit for a touch** did not work for accounts that were started in KRunner.
+- **Keys gave up before the time limit for a touch**: a YubiKey only waits for about 15 seconds, whatever the settings say. The
+  daemon now asks it again until your own limit is over. With the value 0, the key still decides, and the settings say so.
 - **No message when something went wrong**: nobody told you that the key had not been touched, that it needs a password, or that a
   code could not be typed. Now a notification names the reason, and that the code is in the clipboard instead.
 - **Daemon frozen for up to 15 seconds** while you held Shift, Ctrl or Alt, and for up to 30 seconds while the desktop asked for the

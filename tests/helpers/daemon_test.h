@@ -87,6 +87,11 @@ protected:
     static QDBusMessage message(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments);
     /// Sends the call from another connection, like a client of the daemon
     static QDBusPendingCall call(const QString &path, const QString &interface, const QString &method, const QVariantList &arguments);
+    /// Calls the daemon like KRunner
+    static QDBusPendingCall callRunner(const QString &method, const QVariantList &arguments = {});
+    /// The user chooses this account in KRunner
+    /// @param action "copy", "type", "delete", or nothing for the primary one
+    static QDBusPendingCall choose(const QByteArray &account, const QString &action = {}, const QString &keyId = KEY_ID);
     /// @return Value of a property as clients see it
     static QVariant property(const QString &interface, const QString &name, const QString &path = DEVICE_PATH);
     static YubiKeyOath::Shared::DeviceState state(const QString &path = DEVICE_PATH);

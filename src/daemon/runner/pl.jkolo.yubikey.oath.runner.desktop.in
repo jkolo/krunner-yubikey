@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2024 YubiKey KRunner Plugin Contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=Plasma/Runner
+Name=YubiKey OATH
+Comment=YubiKey OATH TOTP/HOTP codes integration for KRunner
+Comment[pl]=Integracja kodów OATH TOTP/HOTP z YubiKey dla KRunner
+Icon=security-high
+
+# KRunner knows the runner by this name, also in the favorites of the user
+X-KDE-PluginInfo-Name=krunner_yubikey
+X-KDE-PluginInfo-Author=Jerzy Kołosowski
+X-KDE-PluginInfo-Website=https://github.com/jkolo/yubikey-oath-krunner
+X-KDE-PluginInfo-Version=@PROJECT_VERSION@
+X-KDE-PluginInfo-License=GPL-3.0-or-later
+X-KDE-PluginInfo-EnabledByDefault=true
+X-KDE-ConfigModule=kcm_krunner_yubikey
+
+# With DBus2, KRunner calls the daemon when it starts itself. So the keys are read long before the first search.
+X-Plasma-API=DBus2
+X-Plasma-DBusRunner-Service=pl.jkolo.yubikey.oath.daemon
+X-Plasma-DBusRunner-Path=/pl/jkolo/yubikey/oath/runner
+X-Plasma-Runner-Min-Letter-Count=2
+X-Plasma-Runner-Unique-Results=true

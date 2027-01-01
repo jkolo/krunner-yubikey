@@ -56,6 +56,7 @@ ecm_add_tests(
     test_device_lifecycle_service.cpp
     test_device_model.cpp
     test_flexible_display_strategy.cpp
+    test_match_provider.cpp
     test_modifier_keys.cpp
     test_oath_database.cpp
     test_oath_device.cpp
@@ -85,6 +86,7 @@ ecm_add_tests(
     test_oath_dbus_service.cpp
     test_password.cpp
     test_portal_keyboard.cpp
+    test_runner_service.cpp
     test_secret_storage.cpp
     test_typing.cpp
     LINK_LIBRARIES test_environment daemon_test test_mocks
@@ -111,6 +113,17 @@ add_dependencies(daemon_process yubikey-oath-daemon fake_pcsc)
 
 ecm_add_test(test_daemon_process.cpp
     LINK_LIBRARIES test_environment daemon_process test_fakes
+)
+
+# The same with the framework KRunner, as if the user was searching
+ecm_add_test(test_krunner.cpp
+    LINK_LIBRARIES test_environment daemon_process test_fakes KF6::Runner
+)
+target_compile_definitions(test_krunner PRIVATE
+    KRUNNER_DBUS_RUNNER_TESTING=1
+    KRUNNER_TEST_DBUS_EXECUTABLE=""  # DaemonProcess starts it
+    KRUNNER_TEST_DESKTOP_FILE="${CMAKE_BINARY_DIR}/src/daemon/pl.jkolo.yubikey.oath.runner.desktop"
+    PROJECT_VERSION="${PROJECT_VERSION}"
 )
 
 # Checks with the real pcscd and the real KWallet. They need more than ctest can expect, see TEST_IMPLEMENTATION.md.

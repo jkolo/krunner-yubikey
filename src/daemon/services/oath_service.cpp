@@ -38,16 +38,7 @@ OathService::OathService(QObject *parent)
     , m_clipboard(std::make_unique<ClipboardManager>())
     , m_keyboard(std::make_unique<PortalKeyboard>(*m_secretStorage))
     , m_modifierKeys(std::make_unique<DesktopModifierKeys>())
-    , m_actions(std::make_unique<ActionController>(ActionTools{
-          .devices = m_deviceManager.get(),
-          .credentials = m_credentialService.get(),
-          .database = m_database.get(),
-          .settings = m_config.get(),
-          .notifier = m_notifier.get(),
-          .clipboard = m_clipboard.get(),
-          .keyboard = m_keyboard.get(),
-          .modifierKeys = m_modifierKeys.get(),
-      }))
+    , m_actions(std::make_unique<ActionController>(tools()))
 {
     qCDebug(OathDaemonLog) << "OathService: Initializing";
 
@@ -126,6 +117,20 @@ OathService::~OathService()
     m_notifier.reset();
     m_deviceManager->cleanup();  // Workers use the members, so they have to finish before any of those is destroyed
     QCoreApplication::sendPostedEvents(m_database.get());  // What they have left to be stored
+}
+
+ActionTools OathService::tools() const
+{
+    return {
+        .devices = m_deviceManager.get(),
+        .credentials = m_credentialService.get(),
+        .database = m_database.get(),
+        .settings = m_config.get(),
+        .notifier = m_notifier.get(),
+        .clipboard = m_clipboard.get(),
+        .keyboard = m_keyboard.get(),
+        .modifierKeys = m_modifierKeys.get(),
+    };
 }
 
 QList<DeviceInfo> OathService::listDevices()

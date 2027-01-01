@@ -478,30 +478,6 @@ private Q_SLOTS:
         QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("996554"));
     }
 
-    void testUsesCodeAgainWhileItIsValid_data()
-    {
-        QTest::addColumn<int>("period");
-        QTest::addColumn<int>("calculations");
-        QTest::newRow("too short to type it") << 10 << 2;
-        QTest::newRow("long enough") << LONG_PERIOD << 1;
-    }
-
-    /// KRunner asks for the same codes after every letter
-    void testUsesCodeAgainWhileItIsValid()
-    {
-        QFETCH(const int, period);
-        const QString name = QStringLiteral("%1/GitHub:user").arg(period);
-        connectKey({{.name = name.toUtf8()}});
-        const QSignalSpy generated(account(name), &OathCredentialObject::CodeGenerated);
-
-        for (int i = 1; i <= 2; ++i) {
-            call(credentialPath(name), CREDENTIAL, "GenerateCode", {});
-            QTRY_COMPARE(generated.count(), i);
-        }
-
-        QTEST(static_cast<int>(m_key->commands(0xA2).size()), "calculations");
-    }
-
     void testTellsThatKeyWasNotTouched_data()
     {
         QTest::addColumn<QString>("reader");

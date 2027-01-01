@@ -11,6 +11,8 @@ qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/pl.jkolo.yubikey.oath.DeviceSession.xml
     dbus/oath_device_object.h YubiKeyOath::Daemon::OathDeviceObject)
 qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/pl.jkolo.yubikey.oath.Credential.xml
     dbus/oath_credential_object.h YubiKeyOath::Daemon::OathCredentialObject)
+qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/org.kde.krunner1.xml
+    runner/runner_service.h YubiKeyOath::Daemon::RunnerService)
 
 # The whole daemon except main(). Whoever links it chooses where the PC/SC functions come from: the
 # daemon uses libpcsclite, the tests use virtual card readers and cannot reach a real key.
@@ -41,6 +43,9 @@ add_library(yubikey_oath_core STATIC
     oath_error.cpp
     pcsc/card_connection.cpp
     pcsc/card_reader_monitor.cpp
+    runner/match_provider.cpp
+    runner/runner_search.cpp
+    runner/runner_service.cpp
     services/code_calculation.cpp
     services/credential_service.cpp
     services/device_lifecycle_service.cpp
@@ -49,6 +54,7 @@ add_library(yubikey_oath_core STATIC
     storage/oath_database.cpp
     storage/secret_storage.cpp
     storage/transaction_guard.cpp
+    ui/account_label.cpp
     ui/add_credential_dialog.cpp
     ui/error_text.cpp
     ui/processing_overlay.cpp
@@ -84,6 +90,8 @@ add_executable(yubikey-oath-daemon main.cpp)
 target_link_libraries(yubikey-oath-daemon PRIVATE yubikey_oath_core KF6::CoreAddons PkgConfig::PCSCLITE)
 
 install(TARGETS yubikey-oath-daemon ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+configure_file(runner/pl.jkolo.yubikey.oath.runner.desktop.in pl.jkolo.yubikey.oath.runner.desktop @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/pl.jkolo.yubikey.oath.runner.desktop DESTINATION ${KDE_INSTALL_DATADIR}/krunner/dbusplugins)
 install(FILES krunner_yubikey.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
 install(FILES pl.jkolo.yubikey.oath.daemon.service DESTINATION ${KDE_INSTALL_DBUSSERVICEDIR})
 install(FILES app-pl.jkolo.yubikey.oath.daemon.service DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})

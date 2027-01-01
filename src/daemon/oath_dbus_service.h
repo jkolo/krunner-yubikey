@@ -15,6 +15,7 @@ namespace YubiKeyOath {
 namespace Daemon {
     class OathService;
     class OathManagerObject;
+    class RunnerService;
 }
 }
 
@@ -65,7 +66,9 @@ private:
     static void registerDBusTypes();
 
     std::unique_ptr<OathService> m_service;
-    std::unique_ptr<OathManagerObject> m_manager;  // Declared last: its destructor uses the service
+    // Declared last, because they use the service
+    std::unique_ptr<OathManagerObject> m_manager;
+    std::unique_ptr<RunnerService> m_runner;
 };
 
 } // namespace Daemon

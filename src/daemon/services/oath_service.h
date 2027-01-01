@@ -10,6 +10,7 @@
 #include <QList>
 #include <QDateTime>
 #include <memory>
+#include "../actions/code_request.h"
 #include "../oath_error.h"
 #include "types/yubikey_value_types.h"
 #include "types/oath_credential.h"
@@ -107,6 +108,8 @@ public:
      */
     CredentialService* getCredentialService() const;
 
+    /// @return What the actions of the user need. It is valid as long as this service.
+    [[nodiscard]] ActionTools tools() const;
     /// @return What copies and types codes (not owned)
     ActionController *actions() const { return m_actions.get(); }
 

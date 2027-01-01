@@ -200,6 +200,11 @@ bool DeviceModel::supportsTouch(const Version &firmware) const
     return m_code == NITROKEY_3 || firmware >= Version(4, 2, 6);
 }
 
+bool DeviceModel::tellsTouch(const Version &firmware) const
+{
+    return m_code != NITROKEY_3 || firmware >= Version(4, 11, 0);  // firmware 1.5 of the whole key
+}
+
 bool DeviceModel::supportsSha512(const Version &firmware) const
 {
     const bool isYubiKey4Fips = firmware.major() == 4 && firmware.minor() == 4;

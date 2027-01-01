@@ -154,9 +154,12 @@ public:
      */
     void removeDevice(const QString &deviceId);
 
+    /// @return What D-Bus clients know a device by: its serial number, or "dev_" and its ID if it does not tell any
+    static QString publicId(const QString &deviceId, quint32 serialNumber);
+
 private:
     /**
-     * @brief Builds D-Bus object path for device
+     * @brief Builds D-Bus object path for device, which ends with its publicId()
      * @param deviceId Device ID (used as fallback if serialNumber == 0)
      * @param serialNumber Serial number (preferred for path if > 0)
      * @return /pl/jkolo/yubikey/oath/devices/<serialNumber> or

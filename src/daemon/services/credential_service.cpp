@@ -276,9 +276,8 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
     const auto finishLater = [this, calculation](const OathResult<GenerateCodeResult> &code) {
         QMetaObject::invokeMethod(this, [calculation, code] { calculation->finish(code); }, Qt::QueuedConnection);
     };
-    constexpr qint64 MIN_REMAINING = 15;  // seconds in which the user can still use the code
-    if (const auto last = m_codes.constFind(id);
-        last != m_codes.cend() && last->validUntil - QDateTime::currentSecsSinceEpoch() > MIN_REMAINING) {
+    // Until it expires, the key would only calculate the same code again
+    if (const auto last = m_codes.constFind(id); last != m_codes.cend() && last->validUntil > QDateTime::currentSecsSinceEpoch()) {
         finishLater(*last);
         return calculation;
     }

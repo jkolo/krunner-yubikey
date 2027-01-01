@@ -352,17 +352,14 @@ namespace Daemon {
             qCInfo(OathDaemonLog) << "YubiKeyManagerObject: Device removed successfully:" << deviceId;
         }
 
+        QString OathManagerObject::publicId(const QString& deviceId, quint32 serialNumber)
+        {
+            return serialNumber > 0 ? QString::number(serialNumber) : QStringLiteral("dev_") + deviceId;
+        }
+
         QString OathManagerObject::devicePath(const QString& deviceId, quint32 serialNumber)
         {
-            if (serialNumber > 0)
-            {
-                // Use decimal serialNumber if available
-                return QString::fromLatin1("/pl/jkolo/yubikey/oath/devices/%1")
-                    .arg(serialNumber);
-            }
-
-            // Fallback: use deviceId with "dev_" prefix to distinguish from serial numbers
-            return QString::fromLatin1("/pl/jkolo/yubikey/oath/devices/dev_%1").arg(deviceId);
+            return QStringLiteral("/pl/jkolo/yubikey/oath/devices/") + publicId(deviceId, serialNumber);
         }
     } // namespace Daemon
 } // namespace YubiKeyOath

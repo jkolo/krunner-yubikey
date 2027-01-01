@@ -165,6 +165,16 @@ QDBusPendingCall DaemonTest::call(const QString &path, const QString &interface,
     return QDBusConnection("client").asyncCall(message(path, interface, method, arguments));
 }
 
+QDBusPendingCall DaemonTest::callRunner(const QString &method, const QVariantList &arguments)
+{
+    return call(QStringLiteral("/pl/jkolo/yubikey/oath/runner"), QStringLiteral("org.kde.krunner1"), method, arguments);
+}
+
+QDBusPendingCall DaemonTest::choose(const QByteArray &account, const QString &action, const QString &keyId)
+{
+    return callRunner(QStringLiteral("Run"), {QStringLiteral("yubikey_%1_%2").arg(keyId, QString::fromUtf8(account)), action});
+}
+
 QVariant DaemonTest::property(const QString &interface, const QString &name, const QString &path)
 {
     const QDBusPendingReply<QDBusVariant> value = call(path, PROPERTIES, "Get", {interface, name});

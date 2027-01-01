@@ -6,7 +6,6 @@
 #include "code_request.h"
 
 #include "clipboard/clipboard_manager.h"
-#include "formatting/credential_formatter.h"
 #include "input/modifier_keys.h"
 #include "logging_categories.h"
 #include "notifier.h"
@@ -16,6 +15,7 @@
 #include "services/code_calculation.h"
 #include "services/credential_service.h"
 #include "storage/oath_database.h"
+#include "ui/account_label.h"
 #include "ui/error_text.h"
 #include "utils/device_name_formatter.h"
 
@@ -73,12 +73,7 @@ void CodeRequest::start()
     const auto credential = std::ranges::find(credentials, m_credentialName, &OathCredential::originalName);
     if (credential != credentials.cend()) {
         // As in the results of KRunner
-        m_accountName = credential->getDisplayName(FormatOptionsBuilder()
-            .withUsername(m_tools.settings->showUsername())
-            .withDevice(m_deviceName, m_tools.settings->showDeviceName())
-            .withDeviceCount(static_cast<int>(m_tools.devices->getConnectedDeviceIds().size()))
-            .onlyWhenMultipleDevices(m_tools.settings->showDeviceNameOnlyWhenMultiple())
-            .build());
+        m_accountName = accountLabel(*credential, {}, m_deviceName, m_tools.devices->getConnectedDeviceIds().size(), *m_tools.settings);
     }
 
     // If the key is missing, this tells it, so nothing has to be checked before

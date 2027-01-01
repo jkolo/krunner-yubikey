@@ -108,7 +108,7 @@ public:
                                               bool requireTouch);
 
     /**
-     * @brief Gets a code from the key, or the last one again if the user still has enough time for it
+     * @brief Gets a code from the key, or the last one again until it expires
      *
      * Returns at once. The key can take any length of time, because another application may use it. Who does not want to
      * wait any longer calls CodeCalculation::giveUp().

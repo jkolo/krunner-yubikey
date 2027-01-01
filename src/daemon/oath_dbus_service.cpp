@@ -7,6 +7,7 @@
 #include "services/oath_service.h"
 #include "oath/oath_device_manager.h"
 #include "dbus/oath_manager_object.h"
+#include "runner/runner_service.h"
 #include "logging_categories.h"
 
 #include <QDebug>
@@ -56,6 +57,8 @@ OathDBusService::OathDBusService(QObject *parent)
     } else {
         qCInfo(OathDaemonLog) << "OathDBusService: Manager object registered successfully";
     }
+
+    m_runner = std::make_unique<RunnerService>(m_service->tools(), *m_service->actions(), connection);
 
     // NOTE: Device lifecycle signals are connected in YubiKeyManagerObject constructor
     // - deviceConnected -> addDevice (creates D-Bus objects for devices)

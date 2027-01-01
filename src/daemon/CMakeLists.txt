@@ -17,7 +17,6 @@ qt_add_dbus_adaptor(ADAPTOR_SOURCES dbus/org.kde.krunner1.xml
 add_library(yubikey_oath_core STATIC
     ${ADAPTOR_SOURCES}
     actions/action_controller.cpp
-    actions/action_tools.cpp
     actions/code_request.cpp
     actions/notifier.cpp
     clipboard/clipboard_manager.cpp
@@ -45,19 +44,16 @@ add_library(yubikey_oath_core STATIC
     runner/runner_service.cpp
     services/code_calculation.cpp
     services/credential_service.cpp
-    services/device_lifecycle_service.cpp
-    services/oath_service.cpp
+    services/device_registry.cpp
     services/password_service.cpp
     storage/oath_database.cpp
     storage/secret_storage.cpp
-    storage/transaction_guard.cpp
     ui/account_label.cpp
     ui/add_credential_dialog.cpp
     ui/error_text.cpp
     ui/key_dialogs.cpp
     ui/password_dialog.cpp
     ui/processing_overlay.cpp
-    utils/device_name_formatter.cpp
     utils/otpauth_uri_parser.cpp
     utils/qr_code_parser.cpp
     utils/screenshot_capturer.cpp

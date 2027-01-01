@@ -9,10 +9,12 @@
 #include <QString>
 #include <QDBusConnection>
 #include <QDBusContext>
+#include <QDateTime>
 #include <QFuture>
 #include <QMap>
 #include <QVariantMap>
 
+#include "actions/action_tools.h"
 #include "oath_error.h"
 #include "types/yubikey_value_types.h"
 #include "shared/types/device_model.h"
@@ -22,7 +24,7 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 // Forward declarations
-class OathService;
+class KeyDialogs;
 
 /**
  * @brief Device D-Bus object for individual YubiKey
@@ -75,15 +77,13 @@ public:
      * @brief Constructs Device object
      * @param deviceId Device ID (hex string)
      * @param objectPath D-Bus object path (e.g., /pl/jkolo/yubikey/oath/devices/20252879)
-     * @param service Pointer to OathService
-     * @param connection D-Bus connection
-     * @param parent Parent QObject
+     * @param tools and @p dialogs have to outlive this object
      */
     explicit OathDeviceObject(QString deviceId,
                                QString objectPath,
-                               OathService *service,
-                               QDBusConnection connection,
-                               QObject *parent = nullptr);
+                               const ActionTools &tools,
+                               KeyDialogs &dialogs,
+                               QDBusConnection connection);
     ~OathDeviceObject() override;
 
     /**
@@ -192,13 +192,14 @@ private:
     [[nodiscard]] QVariantMap details() const;
 
     /// To be called before the state changes, because clients then look at the time, too
-    void tellLastSeen();
+    void setLastSeen(const QDateTime &time);
 
     /// Clients ignore the change of a property if it comes with the wrong interface
     void emitPropertiesChanged(const char *interface, const QVariantMap &properties);
 
     QString m_deviceId;                                 ///< Device ID
-    OathService *m_service;                          ///< Business logic service (not owned)
+    const ActionTools m_tools;
+    KeyDialogs &m_dialogs;
     QDBusConnection m_connection;                       ///< D-Bus connection
     QString m_objectPath;                               ///< Our object path
     QString m_id;                                       ///< Public ID (last segment of path: serialNumber or dev_<deviceId>)
@@ -206,6 +207,7 @@ private:
 
     // Cached properties
     QString m_name;
+    QDateTime m_lastSeen;
     quint8 m_state{0x00};  // DeviceState::Disconnected
     QString m_stateMessage;
     bool m_requiresPassword = false;

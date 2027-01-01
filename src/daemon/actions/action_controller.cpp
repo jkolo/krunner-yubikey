@@ -5,7 +5,7 @@
 
 #include "action_controller.h"
 
-#include "oath/oath_device_manager.h"
+#include "services/device_registry.h"
 
 #include <utility>
 
@@ -16,7 +16,7 @@ ActionController::ActionController(const ActionTools &tools, QObject *parent)
     : QObject(parent)
     , m_tools(tools)
 {
-    connect(m_tools.devices, &OathDeviceManager::deviceForgotten, this, &ActionController::cancel);
+    connect(m_tools.registry, &DeviceRegistry::deviceForgotten, this, &ActionController::cancel);
 }
 
 void ActionController::cancel(const QString &deviceId)

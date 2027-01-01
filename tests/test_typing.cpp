@@ -19,8 +19,7 @@
 #include "daemon/input/portal_keyboard.h"
 #include "daemon/services/code_calculation.h"
 #include "daemon/services/credential_service.h"
-#include "daemon/services/oath_service.h"
-#include "daemon/storage/oath_database.h"
+#include "daemon/services/device_registry.h"
 #include "daemon/storage/secret_storage.h"
 #include "daemon/ui/error_text.h"
 #include "fakes/fake_portal.h"
@@ -247,13 +246,13 @@ private Q_SLOTS:
 private:
     /// Like those of the daemon, but the test holds the modifier keys
     struct OwnActions {
-        OwnActions(OathService &service, const Limits &limits)
+        OwnActions(const ActionTools &tools, const Limits &limits)
             : notifier(settings)
             , keyboard(storage)
-            , credentials(*service.getCredentialService())
-            , controller({.devices = service.getDeviceManager(),
+            , credentials(*tools.credentials)
+            , controller({.devices = tools.devices,
+                          .registry = tools.registry,
                           .credentials = &credentials,
-                          .database = &database,
                           .settings = &settings,
                           .notifier = &notifier,
                           .clipboard = &clipboard,
@@ -270,7 +269,6 @@ private:
         std::shared_ptr<CodeCalculation> calculation() { return credentials.calculateCode(KEY_ID, NAME); }
 
         LiveSettings settings;
-        OathDatabase database;
         SecretStorage storage;
         Notifier notifier;
         ClipboardManager clipboard;
@@ -282,8 +280,7 @@ private:
 
     void useOwnActions(const Limits &limits = {})
     {
-        m_actions = std::make_unique<OwnActions>(*service(), limits);
-        QVERIFY(m_actions->database.initialize());
+        m_actions = std::make_unique<OwnActions>(tools(), limits);
     }
 
     QStringList shownTexts() const

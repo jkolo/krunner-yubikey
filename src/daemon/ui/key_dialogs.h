@@ -39,8 +39,8 @@ class KeyDialogs : public QObject
     Q_OBJECT
 
 public:
-    /// @param tools and @p passwords have to outlive this object, but their workers must not
-    KeyDialogs(const ActionTools &tools, PasswordService &passwords);
+    /// @param tools have to outlive this object, but their workers must not
+    explicit KeyDialogs(const ActionTools &tools);
     ~KeyDialogs() override;
     Q_DISABLE_COPY_MOVE(KeyDialogs)
 
@@ -63,7 +63,6 @@ private:
     void tryPassword(const QPointer<PasswordDialog> &dialog, const QString &keyId, const QString &password);
 
     const ActionTools m_tools;
-    PasswordService &m_passwords;
     std::map<Question, QDialog *> m_dialogs;  ///< They delete themselves when they are closed
 };
 

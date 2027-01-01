@@ -12,6 +12,7 @@
 #include "oath_settings.h"
 #include "services/code_calculation.h"
 #include "services/credential_service.h"
+#include "services/device_registry.h"
 
 #include <QTimer>
 
@@ -26,16 +27,16 @@ using namespace std::chrono_literals;
 QList<RunnerKey> knownKeys(const ActionTools &tools)
 {
     QList<RunnerKey> keys;
-    const QList<DeviceInfo> infos = tools.keys();
+    const QList<DeviceInfo> infos = tools.registry->devices();
     for (const DeviceInfo &info : infos) {
         keys << RunnerKey{
-            .id = info._internalDeviceId,
-            .publicId = OathManagerObject::publicId(info._internalDeviceId, info.serialNumber),
+            .id = info.deviceId,
+            .publicId = OathManagerObject::publicId(info.deviceId, info.serialNumber),
             .name = info.deviceName,
             .model = info.model,
             .state = info.state,
             .isLocked = info.isConnected() && !info.hasValidPassword,
-            .accounts = tools.credentials->getCredentials(info._internalDeviceId),
+            .accounts = tools.credentials->getCredentials(info.deviceId),
         };
     }
     return keys;

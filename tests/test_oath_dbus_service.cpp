@@ -30,7 +30,6 @@
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath_error.h"
 #include "daemon/services/credential_service.h"
-#include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
 #include "helpers/daemon_test.h"
 #include "helpers/log_capture.h"
@@ -122,7 +121,7 @@ private Q_SLOTS:
     {
         connectKey();
         OathDatabase database;
-        QVERIFY(database.initialize());
+        QVERIFY(database.isOpen());
         QVERIFY(database.setRequiresPassword(KEY_ID, true));
         HeldAnswers answers;
         call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {"password"});  // the key has none, which is what gets stored
@@ -134,7 +133,7 @@ private Q_SLOTS:
 
         stopDaemon();
 
-        QVERIFY(!database.getDevice(KEY_ID)->requiresPassword);
+        QVERIFY(!database.device(KEY_ID)->requiresPassword);
     }
 
     void testAnswersWhileKeyIsBusy_data()
@@ -181,7 +180,7 @@ private Q_SLOTS:
         HeldAnswers::stop();
 
         connectKey();
-        const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT);
+        const auto deleted = tools().credentials->deleteCredential(KEY_ID, ACCOUNT);
 
         QTRY_VERIFY(deleted.isFinished());
         QCOMPARE(outcome(deleted.result()), "success");
@@ -195,7 +194,7 @@ private Q_SLOTS:
         connectKey();
         const OathCredentialData account{.name = "new", .secret = "JBSWY3DPEHPK3PXP"};
         const auto add = [this, &account] {
-            return service()->getCredentialService()->addCredential(KEY_ID, account, OathDevice::IfExists::Refuse);
+            return tools().credentials->addCredential(KEY_ID, account, OathDevice::IfExists::Refuse);
         };
 
         const QFuture<OathResult<QString>> first = add();
@@ -258,7 +257,7 @@ private Q_SLOTS:
         connectKey();
         const QPointer<OathDevice> key = device();
         HeldAnswers answers;
-        request(*service()->getCredentialService());
+        request(*tools().credentials);
         QTRY_COMPARE(answers.count(), 1);
 
         unplugKey();
@@ -274,7 +273,7 @@ private Q_SLOTS:
     {
         connectKey({{.name = "GitHub:user"}}, "password");
         HeldAnswers answers(QByteArray::fromHex("0002"));
-        const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT);
+        const auto deleted = tools().credentials->deleteCredential(KEY_ID, ACCOUNT);
         QTRY_COMPARE(answers.count(), 1);
         unplugKey();
         m_wallet->lock();
@@ -298,7 +297,7 @@ private Q_SLOTS:
         unplugKey();
 
         QCOMPARE(outcome(calculateCode("GitHub:user")), "CardGone");
-        const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT);
+        const auto deleted = tools().credentials->deleteCredential(KEY_ID, ACCOUNT);
         QTRY_VERIFY(deleted.isFinished());
         QCOMPARE(outcome(deleted.result()), "CardGone");
     }
@@ -366,8 +365,8 @@ private Q_SLOTS:
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
         connectKey({{.name = "GitHub:user", .type = OathType::HOTP}});
         OathDatabase database;
-        QVERIFY(database.initialize());
-        QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
+        QVERIFY(database.isOpen());
+        QTRY_VERIFY(!database.credentials(KEY_ID).isEmpty());
         unplugKey();
 
         const QDBusPendingCall reply = choose("GitHub:user", "copy");
@@ -391,8 +390,8 @@ private Q_SLOTS:
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
         connectKey();
         OathDatabase database;
-        QVERIFY(database.initialize());
-        QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
+        QVERIFY(database.isOpen());
+        QTRY_VERIFY(!database.credentials(KEY_ID).isEmpty());
 
         if (!running) {
             stopDaemon();
@@ -402,7 +401,7 @@ private Q_SLOTS:
             startDaemon();
         }
 
-        QVERIFY(database.getCredentials(KEY_ID).isEmpty());
+        QVERIFY(database.credentials(KEY_ID).isEmpty());
     }
 
     void testHidesAccountsOfUnpluggedKeyWhenCacheIsSwitchedOff()
@@ -434,10 +433,10 @@ private Q_SLOTS:
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
         connectKey({{.name = "GitHub:user"}});
         OathDatabase database;
-        QVERIFY(database.initialize());
+        QVERIFY(database.isOpen());
         const auto remembered = [&database] {
             QStringList names;
-            for (const OathCredential &account : database.getCredentials(KEY_ID)) {
+            for (const OathCredential &account : database.credentials(KEY_ID)) {
                 names.append(account.originalName);
             }
             return names;
@@ -686,7 +685,7 @@ private:
     /// Without the question whether the user is sure
     void deleteAccount(const QByteArray &name) const
     {
-        const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, QString::fromUtf8(name));
+        const auto deleted = tools().credentials->deleteCredential(KEY_ID, QString::fromUtf8(name));
         QTRY_VERIFY(deleted.isFinished());
         QCOMPARE(outcome(deleted.result()), "success");
     }

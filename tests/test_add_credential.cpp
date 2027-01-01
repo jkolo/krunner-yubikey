@@ -24,7 +24,6 @@
 #include <optional>
 
 #include "daemon/oath/oath_device_manager.h"
-#include "daemon/services/oath_service.h"
 #include "daemon/ui/add_credential_dialog.h"
 #include "helpers/daemon_test.h"
 #include "mocks/finger.h"
@@ -188,7 +187,7 @@ private Q_SLOTS:
             QTRY_COMPARE(accounts.count(), 1);
         }
 
-        Q_EMIT service()->getDeviceManager()->credentialCacheFetchedForDevice(KEY_ID, {});
+        Q_EMIT tools().devices->credentialCacheFetchedForDevice(KEY_ID, {});
 
         accounts.release();
         if (!pluggedInAgain) {
@@ -463,7 +462,7 @@ private Q_SLOTS:
     {
         const QString neoId = QStringLiteral("0000000000000001");
         VirtualPcsc::plugIn(QStringLiteral("Other reader"), std::make_shared<VirtualYubiKey>(neoId, Version(0, 2, 1)));
-        QTRY_VERIFY(service()->getDevice(neoId));
+        QTRY_VERIFY(tools().devices->getDevice(neoId));
         connectKey({});
 
         call(DEVICE_PATH, DEVICE, "AddCredential", {NAME, "", "", "", 0, 0, 0, true});

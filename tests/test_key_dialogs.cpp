@@ -21,7 +21,7 @@
 
 #include <winscard.h>
 
-#include "daemon/services/oath_service.h"
+#include "daemon/services/device_registry.h"
 #include "helpers/daemon_test.h"
 #include "mocks/finger.h"
 #include "mocks/virtual_nitrokey.h"
@@ -118,7 +118,7 @@ class TestKeyDialogs : public DaemonTest
         return nitrokey;
     }
     /// @return ID that the daemon has for the only key
-    QString onlyKey() const { return service()->listDevices().first()._internalDeviceId; }
+    QString onlyKey() const { return tools().registry->devices().first().deviceId; }
 
 private Q_SLOTS:
     void testAcceptsOnlyRightPassword()

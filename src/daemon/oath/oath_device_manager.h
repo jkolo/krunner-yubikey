@@ -86,25 +86,13 @@ class OathDeviceManager : public QObject
     Q_OBJECT
 
 public:
-    /**
-     * @brief Constructs OathDeviceManager instance
-     * @param parent Parent QObject
-     */
-    explicit OathDeviceManager(QObject *parent = nullptr);
+    /// @param settings tell how long to pause between two commands. They have to outlive this object.
+    explicit OathDeviceManager(const Shared::OathSettings &settings);
 
     /**
      * @brief Destructor. Calls cleanup().
      */
     ~OathDeviceManager() override;
-
-    /**
-     * @brief Sets the settings that devices need
-     * @param config Settings (not owned, must outlive manager)
-     *
-     * Used for the pause between two commands.
-     * Must be called before startMonitoring() for settings to apply.
-     */
-    void setConfiguration(const Shared::OathSettings *config);
 
     // Device lifecycle management
     /**
@@ -164,11 +152,7 @@ public:
      */
     void releaseDevice(const OathDevice *device);
 
-    /**
-     * @brief Drops a key as if nobody had ever seen it
-     *
-     * Others know keys from the database as well, so deviceForgotten() also comes if the key is not connected.
-     */
+    /// Drops a key as if nobody had ever seen it. DeviceRegistry::deviceForgotten() tells the others.
     void forgetDevice(const QString &deviceId);
 
     /// Connects to a key that is still in a reader, for example after forgetDevice()
@@ -189,12 +173,6 @@ Q_SIGNALS:
      * @param deviceId Device ID of the disconnected YubiKey
      */
     void deviceDisconnected(const QString &deviceId);
-
-    /**
-     * @brief Emitted when a YubiKey device is forgotten (removed from config)
-     * @param deviceId Device ID of the forgotten YubiKey
-     */
-    void deviceForgotten(const QString &deviceId);
 
     /**
      * @brief Emitted when asynchronous credential cache fetching completes for specific device
@@ -228,8 +206,8 @@ private:
     void onCredentialsRead(OathDevice &device, const OathResult<QList<OathCredential>> &credentials);
     /// Waits longer each time
     void tryAgainLater(Card &card, std::function<void()> attempt);
-    /// @return see OathDevice::setRateLimitMs()
-    [[nodiscard]] int rateLimitMs() const;
+    /// For readers that make mistakes at full speed
+    void applyRateLimit();
     void disconnectDevice(const QString &deviceId);
 
     /// @return False if there is no such device
@@ -238,7 +216,7 @@ private:
 
     // Member variables
     CardReaderMonitor *m_readerMonitor;
-    const Shared::OathSettings *m_config = nullptr;  ///< Not owned
+    const Shared::OathSettings &m_settings;
     bool m_isStarting = true;  ///< The monitor has not told yet which cards are there
 
     std::map<QString, Card> m_cards;  ///< by the name of the reader

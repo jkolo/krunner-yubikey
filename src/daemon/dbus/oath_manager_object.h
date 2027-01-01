@@ -5,7 +5,9 @@
 
 #pragma once
 
+#include "actions/action_tools.h"
 #include "shared/types/managed_objects.h"
+#include "shared/types/yubikey_value_types.h"
 
 #include <QDBusConnection>
 #include <QMap>
@@ -17,7 +19,7 @@ namespace YubiKeyOath {
 namespace Daemon {
 
 class OathDeviceObject;
-class OathService;
+class KeyDialogs;
 
 /**
  * @brief Root of our D-Bus objects, which tells clients what keys there are
@@ -36,12 +38,10 @@ class OathManagerObject : public QObject
     Q_PROPERTY(quint32 ApiVersion READ apiVersion CONSTANT)
 
 public:
-    /// @param service has to outlive this object
-    OathManagerObject(OathService *service, QDBusConnection connection, QObject *parent = nullptr);
+    /// @param tools and @p dialogs have to outlive this object
+    OathManagerObject(const ActionTools &tools, KeyDialogs &dialogs, QDBusConnection connection);
     ~OathManagerObject() override;
     Q_DISABLE_COPY_MOVE(OathManagerObject)
-
-    bool registerObject();
 
     QString version() const;
     /// See the XML file
@@ -58,13 +58,14 @@ Q_SIGNALS:
     void InterfacesRemoved(const QDBusObjectPath &object_path, const QStringList &interfaces);
 
 private:
+    void addDevice(const Shared::DeviceInfo &info);
     void onDeviceConnected(const QString &deviceId);
     void onDeviceDisconnected(const QString &deviceId);
     void removeDevice(const QString &deviceId);
 
-    OathService *m_service;  // Not owned
+    const ActionTools m_tools;
+    KeyDialogs &m_dialogs;
     QDBusConnection m_connection;
-    bool m_registered = false;
     QMap<QString, OathDeviceObject *> m_devices;  ///< by device ID. They are children of this object.
 };
 

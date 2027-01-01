@@ -11,7 +11,7 @@
 #include "../storage/oath_database.h"
 #include "oath_settings.h"
 #include "../logging_categories.h"
-#include "utils/device_name_formatter.h"
+#include "device_registry.h"
 
 #include <QMetaObject>
 #include <QPromise>
@@ -45,30 +45,44 @@ constexpr std::chrono::seconds TOUCH_TIME(15);
 
 } // namespace
 
-CredentialService::CredentialService(OathDeviceManager *deviceManager,
-                                   OathDatabase *database,
-                                   const Shared::OathSettings *config,
-                                   Notifier *notifier,
-                                   QObject *parent)
-    : QObject(parent)
-    , m_deviceManager(deviceManager)
+CredentialService::CredentialService(OathDeviceManager &devices, DeviceRegistry &registry, OathDatabase &database,
+                                     const OathSettings &settings, Notifier &notifier)
+    : m_devices(devices)
+    , m_registry(registry)
     , m_database(database)
-    , m_config(config)
+    , m_settings(settings)
     , m_notifier(notifier)
 {
-    Q_ASSERT(m_deviceManager);
-    Q_ASSERT(m_database);
-    Q_ASSERT(m_config);
-    Q_ASSERT(m_notifier);
-
-    connect(m_deviceManager, &OathDeviceManager::deviceDisconnected, this, &CredentialService::forgetCalculations);
-    connect(m_deviceManager, &OathDeviceManager::deviceForgotten, this, &CredentialService::forgetCalculations);
-    connect(m_deviceManager, &OathDeviceManager::credentialCacheFetchedForDevice, this, &CredentialService::forgetCodes);
-
-    qCDebug(OathDaemonLog) << "CredentialService: Initialized with code cache";
+    connect(&m_devices, &OathDeviceManager::deviceDisconnected, this, &CredentialService::forgetCalculations);
+    connect(&m_registry, &DeviceRegistry::deviceForgotten, this, &CredentialService::forgetCalculations);
+    connect(&m_devices, &OathDeviceManager::credentialCacheFetchedForDevice, this, &CredentialService::onCredentialsRead);
+    connect(&m_settings, &OathSettings::enableCredentialsCacheChanged, this, &CredentialService::applyCacheSetting);
+    applyCacheSetting();  // The user can also switch the cache off while the daemon does not run
 }
 
 CredentialService::~CredentialService() = default;
+
+void CredentialService::onCredentialsRead(const QString &deviceId, const OathResult<QList<OathCredential>> &credentials)
+{
+    forgetCodes(deviceId);
+    if (credentials && m_settings.enableCredentialsCache()) {
+        m_database.saveCredentials(deviceId, *credentials);
+    }
+}
+
+void CredentialService::applyCacheSetting()
+{
+    if (!m_settings.enableCredentialsCache()) {
+        m_database.removeCredentials();
+        return;
+    }
+    const QStringList deviceIds = m_devices.getConnectedDeviceIds();
+    for (const QString &deviceId : deviceIds) {
+        if (const OathDevice *const device = m_devices.getDevice(deviceId); device && device->hasReadCredentials()) {
+            m_database.saveCredentials(deviceId, device->credentials());
+        }
+    }
+}
 
 void CredentialService::forgetCodes(const QString &deviceId)
 {
@@ -97,11 +111,11 @@ void CredentialService::onTouchRequired(const QString &deviceId)
 
 QList<OathCredential> CredentialService::getCredentials(const QString &deviceId)
 {
-    const OathDevice *const device = m_deviceManager->getDevice(deviceId);
+    const OathDevice *const device = m_devices.getDevice(deviceId);
     if (device && device->hasReadCredentials()) {
         return device->credentials();
     }
-    return m_config->enableCredentialsCache() ? m_database->getCredentials(deviceId) : QList<OathCredential>();
+    return m_settings.enableCredentialsCache() ? m_database.credentials(deviceId) : QList<OathCredential>();
 }
 
 QFuture<OathResult<QString>> CredentialService::addCredential(const QString &deviceId, OathCredentialData account,
@@ -127,7 +141,7 @@ QFuture<OathResult<void>> CredentialService::deleteCredential(const QString &dev
 
 QFuture<OathResult<void>> CredentialService::changeAccounts(const QString &deviceId, const Change &change)
 {
-    OathResult<DeviceLease> device = acquireDevice(*m_deviceManager, deviceId);
+    OathResult<DeviceLease> device = acquireDevice(m_devices, deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "CredentialService: Cannot use device" << deviceId << "-" << device.error();
         return QtFuture::makeReadyValueFuture(OathResult<void>(std::unexpected(device.error())));
@@ -136,9 +150,9 @@ QFuture<OathResult<void>> CredentialService::changeAccounts(const QString &devic
     // Only the main thread may use what is inside
     const auto question = std::make_shared<std::unique_ptr<Countdown>>();
     const auto askForTouch = [this, question, model = (*device)->deviceModel(),
-                              name = DeviceNameFormatter::getDeviceDisplayName(deviceId, m_database)] {
+                              name = m_registry.device(deviceId).deviceName] {
         QMetaObject::invokeMethod(this, [this, question, model, name] {
-            *question = m_notifier->askForTouch(name, model, TOUCH_TIME, false);  // nothing can stop the key any more
+            *question = m_notifier.askForTouch(name, model, TOUCH_TIME, false);  // nothing can stop the key any more
         }, Qt::QueuedConnection);
     };
     QPromise<OathResult<void>> promise;
@@ -149,7 +163,7 @@ QFuture<OathResult<void>> CredentialService::changeAccounts(const QString &devic
                                               promise = std::move(promise)] mutable {
         const OathResult<void> changed = change(*device.get(), askForTouch);
         if (changed) {
-            m_deviceManager->readCredentials(*device.get());
+            m_devices.readCredentials(*device.get());
         } else {
             qCWarning(OathDaemonLog) << "CredentialService: Could not change the accounts of" << deviceId << "-" << changed.error();
         }
@@ -185,7 +199,7 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
         finishLater(*last);
         return calculation;
     }
-    OathResult<DeviceLease> device = acquireDevice(*m_deviceManager, deviceId);
+    OathResult<DeviceLease> device = acquireDevice(m_devices, deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "CredentialService: Cannot use device" << deviceId << "-" << device.error();
         finishLater(std::unexpected(device.error()));
@@ -216,7 +230,7 @@ std::shared_ptr<CodeCalculation> CredentialService::calculateCode(const QString 
             qCWarning(OathDaemonLog) << "CredentialService: No code from device" << id.first << "-" << code.error();
         }
         if (!code && code.error().kind == OathError::Kind::NotReady) {
-            m_deviceManager->readCredentials(*device.get());  // Another program has removed the password that we did not know
+            m_devices.readCredentials(*device.get());  // Another program has removed the password that we did not know
         }
         // It has a timer, so it must not be destroyed in this thread
         QMetaObject::invokeMethod(this, [this, id, code, calculation = std::move(calculation)] {

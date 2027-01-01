@@ -143,7 +143,7 @@ void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
     } else {
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Received devices list:" << devices.size();
         for (const auto &deviceInfo : devices) {
-            m_deviceCombo->addItem(deviceInfo.deviceName, deviceInfo._internalDeviceId);
+            m_deviceCombo->addItem(deviceInfo.deviceName, deviceInfo.deviceId);
         }
 
         connect(m_deviceCombo, &QComboBox::currentIndexChanged, this, &AddCredentialDialog::onDeviceChanged);

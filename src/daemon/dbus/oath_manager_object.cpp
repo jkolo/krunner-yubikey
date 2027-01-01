@@ -8,28 +8,43 @@
 #include "logging_categories.h"
 #include "manageradaptor.h"  // generated from the XML file
 #include "oath_device_object.h"
-#include "services/oath_service.h"
+#include "services/device_registry.h"
 #include "yubikey_oath_version.h"
+
+#include <QDBusMetaType>
 
 #include <memory>
 #include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
+using namespace YubiKeyOath::Shared;
 
 namespace {
 const QString MANAGER_PATH = QStringLiteral("/pl/jkolo/yubikey/oath");
 }
 
-OathManagerObject::OathManagerObject(OathService *service, QDBusConnection connection, QObject *parent)
-    : QObject(parent)
-    , m_service(service)
+OathManagerObject::OathManagerObject(const ActionTools &tools, KeyDialogs &dialogs, QDBusConnection connection)
+    : m_tools(tools)
+    , m_dialogs(dialogs)
     , m_connection(std::move(connection))
 {
+    qDBusRegisterMetaType<AddCredentialResult>();
+    qDBusRegisterMetaType<InterfacePropertiesMap>();
+    qDBusRegisterMetaType<ManagedObjectMap>();
+
     new ManagerAdaptor(this);
-    connect(m_service, &OathService::deviceConnected, this, &OathManagerObject::onDeviceConnected);
-    connect(m_service, &OathService::deviceDisconnected, this, &OathManagerObject::onDeviceDisconnected);
-    connect(m_service, &OathService::deviceForgotten, this, &OathManagerObject::removeDevice);
+    if (!m_connection.registerObject(MANAGER_PATH, this, QDBusConnection::ExportAdaptors | QDBusConnection::ExportAllSlots
+                                                             | QDBusConnection::ExportAllSignals)) {
+        qCCritical(OathDaemonLog) << "OathManagerObject: Could not register" << MANAGER_PATH << "-" << m_connection.lastError().message();
+    }
+    connect(m_tools.registry, &DeviceRegistry::deviceConnected, this, &OathManagerObject::onDeviceConnected);
+    connect(m_tools.registry, &DeviceRegistry::deviceDisconnected, this, &OathManagerObject::onDeviceDisconnected);
+    connect(m_tools.registry, &DeviceRegistry::deviceForgotten, this, &OathManagerObject::removeDevice);
+    const QList<DeviceInfo> devices = m_tools.registry->devices();
+    for (const DeviceInfo &device : devices) {
+        addDevice(device);
+    }
 }
 
 OathManagerObject::~OathManagerObject()
@@ -38,19 +53,7 @@ OathManagerObject::~OathManagerObject()
     for (const QString &deviceId : deviceIds) {
         removeDevice(deviceId);
     }
-    if (m_registered) {
-        m_connection.unregisterObject(MANAGER_PATH);
-    }
-}
-
-bool OathManagerObject::registerObject()
-{
-    m_registered = m_connection.registerObject(MANAGER_PATH, this, QDBusConnection::ExportAdaptors | QDBusConnection::ExportAllSlots
-                                                                       | QDBusConnection::ExportAllSignals);
-    if (!m_registered) {
-        qCCritical(OathDaemonLog) << "OathManagerObject: Could not register" << MANAGER_PATH << "-" << m_connection.lastError().message();
-    }
-    return m_registered;
+    m_connection.unregisterObject(MANAGER_PATH);
 }
 
 QString OathManagerObject::version() const
@@ -72,20 +75,25 @@ ManagedObjectMap OathManagerObject::GetManagedObjects()
     return objects;
 }
 
-void OathManagerObject::onDeviceConnected(const QString &deviceId)
+void OathManagerObject::addDevice(const DeviceInfo &info)
 {
-    if (OathDeviceObject *const known = m_devices.value(deviceId)) {
-        known->connectToDevice();
-        return;
-    }
-    const QString path = MANAGER_PATH + QStringLiteral("/devices/") + publicId(deviceId, m_service->deviceInfo(deviceId).serialNumber);
-    auto device = std::make_unique<OathDeviceObject>(deviceId, path, m_service, m_connection);
+    const QString path = MANAGER_PATH + QStringLiteral("/devices/") + publicId(info.deviceId, info.serialNumber);
+    auto device = std::make_unique<OathDeviceObject>(info.deviceId, path, m_tools, m_dialogs, m_connection);
     if (!device->registerObject()) {
         return;
     }
     Q_EMIT InterfacesAdded(QDBusObjectPath(path), device->interfaces());
     device->setParent(this);
-    m_devices.insert(deviceId, device.release());
+    m_devices.insert(info.deviceId, device.release());
+}
+
+void OathManagerObject::onDeviceConnected(const QString &deviceId)
+{
+    if (OathDeviceObject *const known = m_devices.value(deviceId)) {
+        known->connectToDevice();
+    } else {
+        addDevice(m_tools.registry->device(deviceId));
+    }
 }
 
 void OathManagerObject::onDeviceDisconnected(const QString &deviceId)

@@ -588,8 +588,8 @@ private:
         });
         connectKey(accounts);
         OathDatabase database;
-        QVERIFY(database.initialize());
-        QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
+        QVERIFY(database.isOpen());
+        QTRY_VERIFY(!database.credentials(KEY_ID).isEmpty());
         unplugKey();
     }
 

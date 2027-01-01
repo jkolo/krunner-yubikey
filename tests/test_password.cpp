@@ -23,7 +23,7 @@
 
 #include "daemon/oath/oath_device.h"
 #include "daemon/services/credential_service.h"
-#include "daemon/services/oath_service.h"
+#include "daemon/services/device_registry.h"
 #include "daemon/storage/oath_database.h"
 #include "daemon/ui/error_text.h"
 #include "helpers/daemon_test.h"
@@ -374,7 +374,7 @@ private Q_SLOTS:
             m_wallet->unlock();
         });
         bool isForgotten = false;
-        connect(service(), &OathService::deviceForgotten, this, [&isForgotten] { isForgotten = true; });
+        connect(tools().registry, &DeviceRegistry::deviceForgotten, this, [&isForgotten] { isForgotten = true; });
 
         const QDBusPendingCall reply = call(DEVICE_PATH, DEVICE, "Forget", {});
 
@@ -393,7 +393,7 @@ private Q_SLOTS:
         connectKey({ACCOUNT}, PASSWORD);
         m_wallet->stayClosed();
         bool isForgotten = false;
-        connect(service(), &OathService::deviceForgotten, this, [&isForgotten] { isForgotten = true; });
+        connect(tools().registry, &DeviceRegistry::deviceForgotten, this, [&isForgotten] { isForgotten = true; });
         call(DEVICE_PATH, DEVICE, "Forget", {});
         QTRY_VERIFY(isForgotten);
         unplugKey();
@@ -508,7 +508,7 @@ private Q_SLOTS:
         QFETCH(const QString, password);
         connectKey({ACCOUNT}, password);
         HeldAnswers list(CALCULATE_ALL);
-        std::ignore = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT_NAME);
+        std::ignore = tools().credentials->deleteCredential(KEY_ID, ACCOUNT_NAME);
         QTRY_COMPARE(list.count(), 1);
         QTest::qWait(50);  // until the daemon knows that the account was deleted
 
@@ -532,8 +532,8 @@ private Q_SLOTS:
         changeSettings([](OathSettings &settings) { settings.setEnableCredentialsCache(true); });
         connectKey({ACCOUNT}, PASSWORD);
         OathDatabase database;
-        QVERIFY(database.initialize());
-        QTRY_VERIFY(!database.getCredentials(KEY_ID).isEmpty());
+        QVERIFY(database.isOpen());
+        QTRY_VERIFY(!database.credentials(KEY_ID).isEmpty());
         unplugKey();
         VirtualPcsc::setAnswerHook([answer](const QByteArray &command, QByteArray &answerOfKey) {
             if (command.startsWith(CALCULATE_ALL)) {
@@ -546,7 +546,7 @@ private Q_SLOTS:
         QTRY_COMPARE(state(), DeviceState::Error);
         QVERIFY(!property(DEVICE_SESSION, "StateMessage").toString().isEmpty());
         QCOMPARE(hasValidPassword(), true);
-        QVERIFY(!database.getCredentials(KEY_ID).isEmpty());
+        QVERIFY(!database.credentials(KEY_ID).isEmpty());
 
         VirtualPcsc::setAnswerHook({});
         const QDBusPendingCall reply = call(DEVICE_PATH, DEVICE_SESSION, "SavePassword", {PASSWORD});  // reads the list again
@@ -565,7 +565,7 @@ private Q_SLOTS:
         });
         QTest::newRow("calculate a code") << Request([this] { return errorText(calculateCode(ACCOUNT.name).error()); });
         QTest::newRow("delete an account") << Request([this] {
-            const auto deleted = service()->getCredentialService()->deleteCredential(KEY_ID, ACCOUNT_NAME);
+            const auto deleted = tools().credentials->deleteCredential(KEY_ID, ACCOUNT_NAME);
             return QTest::qWaitFor([&deleted] { return deleted.isFinished(); }) ? errorText(deleted.result().error()) : QString();
         });
     }

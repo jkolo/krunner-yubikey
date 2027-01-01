@@ -20,6 +20,7 @@
 #include "fakes/fake_notifications.h"
 #include "fakes/fake_wallet.h"
 #include "helpers/private_session.h"
+#include "daemon/actions/action_tools.h"
 #include "daemon/oath_error.h"
 #include "mocks/virtual_yubikey.h"
 #include "oath_settings.h"
@@ -29,7 +30,6 @@
 namespace YubiKeyOath::Daemon {
 class OathDBusService;
 class OathDevice;
-class OathService;
 }
 
 /**
@@ -69,7 +69,7 @@ protected:
     void stopDaemon();
     /// As if the file could not be opened
     void restartWithoutDatabase();
-    [[nodiscard]] YubiKeyOath::Daemon::OathService *service() const;
+    [[nodiscard]] YubiKeyOath::Daemon::ActionTools tools() const;
     /// @return nullptr if the key is not plugged in
     [[nodiscard]] YubiKeyOath::Daemon::OathDevice *device() const;
 

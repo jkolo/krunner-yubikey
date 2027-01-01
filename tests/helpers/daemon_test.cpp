@@ -19,10 +19,10 @@
 #include <algorithm>
 
 #include "daemon/oath/oath_device.h"
+#include "daemon/oath/oath_device_manager.h"
 #include "daemon/oath_dbus_service.h"
 #include "daemon/services/code_calculation.h"
 #include "daemon/services/credential_service.h"
-#include "daemon/services/oath_service.h"
 #include "daemon/storage/oath_database.h"
 #include "mocks/virtual_pcsc.h"
 #include "shared/config/live_settings.h"
@@ -64,8 +64,8 @@ void DaemonTest::init()
     m_kwin->setScreen({});
     QFile::remove(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/yubikey-oathrc");
     OathDatabase database;
-    QVERIFY(database.initialize());
-    const auto keys = database.getAllDevices();
+    QVERIFY(database.isOpen());
+    const auto keys = database.devices();
     for (const auto &key : keys) {
         QVERIFY(database.removeDevice(key.deviceId));
     }
@@ -116,14 +116,14 @@ void DaemonTest::restartWithoutDatabase()
     startDaemon();
 }
 
-OathService *DaemonTest::service() const
+ActionTools DaemonTest::tools() const
 {
-    return m_daemon->findChild<OathService *>();
+    return m_daemon->tools();
 }
 
 OathDevice *DaemonTest::device() const
 {
-    return service()->getDevice(KEY_ID);
+    return tools().devices->getDevice(KEY_ID);
 }
 
 void DaemonTest::connectKey(const QList<VirtualAccount> &accounts, const QString &password)
@@ -167,13 +167,13 @@ qsizetype DaemonTest::writes() const
 
 bool DaemonTest::hasAccount(const QByteArray &name, const QString &keyId) const
 {
-    const QList<OathCredential> accounts = service()->getCredentialService()->getCredentials(keyId);
+    const QList<OathCredential> accounts = tools().credentials->getCredentials(keyId);
     return std::ranges::contains(accounts, QString::fromUtf8(name), &OathCredential::originalName);
 }
 
 OathResult<GenerateCodeResult> DaemonTest::calculateCode(const QByteArray &account, const QString &keyId) const
 {
-    const auto calculation = service()->getCredentialService()->calculateCode(keyId, QString::fromUtf8(account));
+    const auto calculation = tools().credentials->calculateCode(keyId, QString::fromUtf8(account));
     QSignalSpy finished(calculation.get(), &CodeCalculation::finished);
     if (!finished.wait()) {
         qWarning("No answer from the key");

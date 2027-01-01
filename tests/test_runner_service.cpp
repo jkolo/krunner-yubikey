@@ -14,8 +14,8 @@
 #include <memory>
 
 #include "daemon/infrastructure/pcsc_worker_pool.h"
+#include "daemon/oath/oath_device_manager.h"
 #include "daemon/runner/runner_service.h"
-#include "daemon/services/oath_service.h"
 #include "fakes/fake_portal.h"
 #include "helpers/daemon_test.h"
 #include "mocks/fake_window_system.h"
@@ -427,7 +427,7 @@ private Q_SLOTS:
 
         VirtualPcsc::takeCard(READER);
         VirtualPcsc::placeCard(READER, m_key);
-        QTRY_VERIFY(!service()->getDevice(firstKey));
+        QTRY_VERIFY(!tools().devices->getDevice(firstKey));
         answers.release();
 
         QTRY_VERIFY(reply.isFinished());

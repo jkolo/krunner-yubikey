@@ -29,6 +29,7 @@ namespace Daemon {
 
 // Forward declarations
 class CodeCalculation;
+class DeviceRegistry;
 class Notifier;
 class OathDatabase;
 class OathDeviceManager;
@@ -41,27 +42,16 @@ class OathDeviceManager;
  * - Generating TOTP/HOTP codes
  * - Adding new credentials
  * - Deleting credentials from devices
- *
- * Extracted from OathService to follow Single Responsibility Principle.
+ * - Remembering the accounts of keys that are not plugged in, if the user wants that
  */
 class CredentialService : public QObject
 {
     Q_OBJECT
 
 public:
-    /**
-     * @brief Construct CredentialService
-     * @param deviceManager Device manager for accessing YubiKey hardware
-     * @param database Database for credential caching
-     * @param config Configuration for the cache
-     * @param notifier Asks the user to touch a key
-     * @param parent Parent QObject
-     */
-    explicit CredentialService(OathDeviceManager *deviceManager,
-                              OathDatabase *database,
-                              const Shared::OathSettings *config,
-                              Notifier *notifier,
-                              QObject *parent = nullptr);
+    /// The others have to outlive this object, except for the notifier once nobody starts anything new
+    CredentialService(OathDeviceManager &devices, DeviceRegistry &registry, OathDatabase &database, const Shared::OathSettings &settings,
+                      Notifier &notifier);
 
     ~CredentialService() override;
 
@@ -98,6 +88,10 @@ private:
     /// Runs in a worker
     QFuture<OathResult<void>> changeAccounts(const QString &deviceId, const Change &change);
 
+    void onCredentialsRead(const QString &deviceId, const OathResult<QList<Shared::OathCredential>> &credentials);
+    /// Stores the accounts of all keys that are plugged in, or deletes those of all keys
+    void applyCacheSetting();
+
     /// The next account with this name can have another secret
     void forgetCodes(const QString &deviceId);
     /// The same for all accounts, because the next key with this ID is connected to anew
@@ -107,10 +101,11 @@ private:
 
     using CodeId = std::pair<QString, QString>;  ///< ID of the device, name of the credential
 
-    OathDeviceManager *m_deviceManager;  // Not owned
-    OathDatabase *m_database;            // Not owned
-    const Shared::OathSettings *m_config;          // Not owned
-    Notifier *m_notifier;                // Not owned
+    OathDeviceManager &m_devices;
+    DeviceRegistry &m_registry;
+    OathDatabase &m_database;
+    const Shared::OathSettings &m_settings;
+    Notifier &m_notifier;
 
     QHash<CodeId, Shared::GenerateCodeResult> m_codes;  ///< The last ones, as long as they can be used again
     QHash<CodeId, std::shared_ptr<CodeCalculation>> m_calculations;  ///< Those that others can still join

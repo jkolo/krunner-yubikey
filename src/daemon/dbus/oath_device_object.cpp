@@ -5,8 +5,10 @@
 
 #include "oath_device_object.h"
 #include "services/credential_service.h"
-#include "services/oath_service.h"
+#include "services/device_registry.h"
+#include "services/password_service.h"
 #include "oath/oath_device.h"
+#include "oath/oath_device_manager.h"
 #include "../ui/error_text.h"
 #include "../ui/key_dialogs.h"
 #include "types/device_state.h"
@@ -30,12 +32,12 @@ static const QString ERROR = QStringLiteral("Error");
 
 OathDeviceObject::OathDeviceObject(QString deviceId,
                                          QString objectPath,
-                                         OathService *service,
-                                         QDBusConnection connection,
-                                         QObject *parent)
-    : QObject(parent)
-    , m_deviceId(std::move(deviceId))
-    , m_service(service)
+                                         const ActionTools &tools,
+                                         KeyDialogs &dialogs,
+                                         QDBusConnection connection)
+    : m_deviceId(std::move(deviceId))
+    , m_tools(tools)
+    , m_dialogs(dialogs)
     , m_connection(std::move(connection))
     , m_objectPath(std::move(objectPath))
     , m_id(m_objectPath.section(QLatin1Char('/'), -1))  // Extract last segment of path
@@ -49,12 +51,13 @@ OathDeviceObject::OathDeviceObject(QString deviceId,
     new DeviceSessionAdaptor(this);
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: DeviceAdaptor and DeviceSessionAdaptor created";
 
-    const Shared::DeviceInfo info = m_service->deviceInfo(m_deviceId);
+    const Shared::DeviceInfo info = m_tools.registry->device(m_deviceId);
     m_requiresPassword = info.requiresPassword;
     m_hasValidPassword = info.hasValidPassword;
     setDetails(info);
+    setLastSeen(info.lastSeen);
 
-    if (m_service->getDevice(m_deviceId)) {
+    if (info.isConnected()) {
         connectToDevice();
     }
 }
@@ -176,11 +179,7 @@ QStringList OathDeviceObject::capabilitiesList() const
 
 qint64 OathDeviceObject::lastSeen() const
 {
-    const QDateTime lastSeenDateTime = m_service->getDeviceLastSeen(m_deviceId);
-    if (lastSeenDateTime.isValid()) {
-        return lastSeenDateTime.toMSecsSinceEpoch();
-    }
-    return 0; // Return 0 if device not in database or invalid timestamp
+    return m_lastSeen.isValid() ? m_lastSeen.toMSecsSinceEpoch() : 0;
 }
 
 void OathDeviceObject::setName(const QString &name)
@@ -189,7 +188,7 @@ void OathDeviceObject::setName(const QString &name)
     if (newName == m_name) {
         return;
     }
-    if (!m_service->setDeviceName(m_deviceId, newName)) {
+    if (!m_tools.registry->rename(m_deviceId, newName)) {
         qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Failed to set name for device:" << m_deviceId;
         return;
     }
@@ -243,12 +242,12 @@ void OathDeviceObject::setHasValidPassword(bool hasValidPassword)
 
 bool OathDeviceObject::SavePassword(const QString &password)
 {
-    return replyLater(m_service->savePassword(m_deviceId, password));
+    return replyLater(m_tools.passwords->savePassword(m_deviceId, password));
 }
 
 bool OathDeviceObject::ChangePassword(const QString &oldPassword, const QString &newPassword)
 {
-    return replyLater(m_service->changePassword(m_deviceId, oldPassword, newPassword));
+    return replyLater(m_tools.passwords->changePassword(m_deviceId, oldPassword, newPassword));
 }
 
 bool OathDeviceObject::replyLater(QFuture<OathResult<void>> operation)
@@ -270,9 +269,9 @@ void OathDeviceObject::Forget()
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Forget device:" << m_deviceId;
 
-    m_service->forgetDevice(m_deviceId);
+    m_tools.registry->forget(m_deviceId);
 
-    // OathManagerObject removes this object when the service tells that the device is forgotten
+    // OathManagerObject has deleted this object by now
 }
 
 Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
@@ -301,7 +300,7 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
         .requireTouch = requireTouch,
     };
     if (name.isEmpty() || secret.isEmpty()) {
-        m_service->dialogs()->addAccount(m_deviceId, account, QString());
+        m_dialogs.addAccount(m_deviceId, account, QString());
         return {.status = QStringLiteral("Interactive"), .message = i18n("Showing credential dialog")};
     }
     if (const QString problem = account.validate(); !problem.isEmpty()) {
@@ -309,7 +308,7 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
     }
 
     setDelayedReply(true);
-    m_service->getCredentialService()->addCredential(m_deviceId, account, OathDevice::IfExists::Overwrite)
+    m_tools.credentials->addCredential(m_deviceId, account, OathDevice::IfExists::Overwrite)
         .then([request = message(), client = connection()](const OathResult<QString> &added) {
             const AddCredentialResult result = added ? AddCredentialResult(QStringLiteral("Success"), *added)
                                                      : AddCredentialResult(ERROR, errorText(added.error()));
@@ -322,7 +321,7 @@ void OathDeviceObject::connectToDevice()
 {
     qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Connecting to device:" << m_deviceId;
 
-    const auto *device = m_service->getDevice(m_deviceId);
+    const auto *device = m_tools.devices->getDevice(m_deviceId);
     if (!device) {
         qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Device not available:" << m_deviceId;
         // Set disconnected state
@@ -330,8 +329,9 @@ void OathDeviceObject::connectToDevice()
         return;
     }
 
-    setDetails(m_service->deviceInfo(m_deviceId));
-    tellLastSeen();
+    const Shared::DeviceInfo info = m_tools.registry->device(m_deviceId);
+    setDetails(info);
+    setLastSeen(info.lastSeen);
 
     // Disconnect any previous connections to avoid duplicates
     // (Qt's connect with lambda creates new connection each time)
@@ -339,7 +339,7 @@ void OathDeviceObject::connectToDevice()
 
     const auto update = [this, device] {
         // The signals come from a worker, so the key can be unplugged by now
-        if (m_service->getDevice(m_deviceId) == device) {
+        if (m_tools.devices->getDevice(m_deviceId) == device) {
             const std::optional<OathError> error = device->lastError();
             setRequiresPassword(device->requiresPassword());
             setHasValidPassword(device->hasValidPassword());
@@ -356,14 +356,17 @@ void OathDeviceObject::connectToDevice()
 
 void OathDeviceObject::disconnectFromDevice()
 {
-    tellLastSeen();
+    setLastSeen(m_tools.registry->device(m_deviceId).lastSeen);
     setState(static_cast<quint8>(Shared::DeviceState::Disconnected), QString());
     setHasValidPassword(true);  // It can be another one when the device comes back
 }
 
-void OathDeviceObject::tellLastSeen()
+void OathDeviceObject::setLastSeen(const QDateTime &time)
 {
-    emitPropertiesChanged(DEVICE_SESSION_INTERFACE, {{QStringLiteral("LastSeen"), lastSeen()}});
+    if (m_lastSeen != time) {
+        m_lastSeen = time;
+        emitPropertiesChanged(DEVICE_SESSION_INTERFACE, {{QStringLiteral("LastSeen"), lastSeen()}});
+    }
 }
 
 QVariantMap OathDeviceObject::details() const

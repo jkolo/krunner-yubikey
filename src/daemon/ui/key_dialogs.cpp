@@ -12,6 +12,7 @@
 #include "oath/oath_device_manager.h"
 #include "password_dialog.h"
 #include "services/credential_service.h"
+#include "services/device_registry.h"
 #include "services/password_service.h"
 
 #include <KLocalizedString>
@@ -48,9 +49,8 @@ std::optional<OathError> whyAccountIsMissing(const OathDevice *key)
 
 } // namespace
 
-KeyDialogs::KeyDialogs(const ActionTools &tools, PasswordService &passwords)
+KeyDialogs::KeyDialogs(const ActionTools &tools)
     : m_tools(tools)
-    , m_passwords(passwords)
 {
 }
 
@@ -90,7 +90,7 @@ void KeyDialogs::addAccount(const QString &keyId, const OathCredentialData &acco
     if (raise(question, activationToken)) {
         return;
     }
-    auto *const dialog = new AddCredentialDialog(account, m_tools.keys(), keyId);
+    auto *const dialog = new AddCredentialDialog(account, m_tools.registry->devices(), keyId);
 
     std::stop_source closing;
     connect(dialog, &AddCredentialDialog::credentialReadyToSave, this,
@@ -134,7 +134,7 @@ void KeyDialogs::askForPassword(const QString &keyId, const QString &activationT
     if (raise(question, activationToken)) {
         return;
     }
-    const DeviceInfo key = m_tools.key(keyId);
+    const DeviceInfo key = m_tools.registry->device(keyId);
     auto *const dialog = new PasswordDialog(key.deviceName);
     dialog->setIcon(QIcon::fromTheme(key.model.iconName()));
     connect(dialog, &PasswordDialog::entered, this, [this, dialog, keyId](const QString &password) { tryPassword(dialog, keyId, password); });
@@ -143,10 +143,10 @@ void KeyDialogs::askForPassword(const QString &keyId, const QString &activationT
 
 void KeyDialogs::tryPassword(const QPointer<PasswordDialog> &dialog, const QString &keyId, const QString &password)
 {
-    m_passwords.savePassword(keyId, password).then(this, [this, dialog, keyId](const OathResult<void> &saved) {
+    m_tools.passwords->savePassword(keyId, password).then(this, [this, dialog, keyId](const OathResult<void> &saved) {
         const bool isAccepted = saved || saved.error().kind == OathError::Kind::PasswordNotSaved;
         if (isAccepted && !saved) {
-            m_tools.notifier->showProblem(m_tools.key(keyId).deviceName, errorText(saved.error()));
+            m_tools.notifier->showProblem(m_tools.registry->device(keyId).deviceName, errorText(saved.error()));
         }
         if (dialog) {
             dialog->showResult(isAccepted ? OathResult<void>() : saved);
@@ -166,7 +166,7 @@ void KeyDialogs::askToDelete(const QString &keyId, const QString &accountName, c
             return;
         }
     }
-    const DeviceInfo key = m_tools.key(keyId);
+    const DeviceInfo key = m_tools.registry->device(keyId);
     QString text = i18n("<p>Delete '%1' from '%2'?</p><p>This action cannot be undone.</p>", accountName.toHtmlEscaped(),
                         key.deviceName.toHtmlEscaped());
     if (key.model.needsTouchToDelete(key.firmwareVersion)) {

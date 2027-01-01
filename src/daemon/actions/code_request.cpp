@@ -14,6 +14,7 @@
 #include "oath_settings.h"
 #include "services/code_calculation.h"
 #include "services/credential_service.h"
+#include "services/device_registry.h"
 #include "ui/account_label.h"
 #include "ui/error_text.h"
 
@@ -61,7 +62,7 @@ void CodeRequest::start()
 {
     m_focusDeadline.setRemainingTime(m_tools.focusDelay);
     // For the notifications, which can come when the key is gone
-    const DeviceInfo key = m_tools.key(m_deviceId);
+    const DeviceInfo key = m_tools.registry->device(m_deviceId);
     m_deviceName = key.deviceName;
     m_model = key.model;
     m_accountName = m_credentialName;

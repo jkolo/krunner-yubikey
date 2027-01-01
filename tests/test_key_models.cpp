@@ -21,7 +21,7 @@
 
 #include "daemon/oath/oath_device.h"
 #include "daemon/oath/oath_device_manager.h"
-#include "daemon/services/oath_service.h"
+#include "daemon/services/device_registry.h"
 #include "daemon/storage/oath_database.h"
 #include "helpers/daemon_test.h"
 #include "mocks/virtual_nitrokey.h"
@@ -195,7 +195,7 @@ private Q_SLOTS:
             const bool isReady = QTest::qWaitFor([&] { return state(pathOf(id, 0)) == DeviceState::Ready; });
             const QString name = propertyOf(pathOf(id, 0), "Name").toString();
             VirtualPcsc::unplug(READER);
-            return isReady && QTest::qWaitFor([&] { return !service()->getDevice(id); }) ? name : QString();
+            return isReady && QTest::qWaitFor([&] { return !tools().devices->getDevice(id); }) ? name : QString();
         };
 
         for (int i = 0; i < 2; ++i) {
@@ -347,7 +347,7 @@ private Q_SLOTS:
         if (isPluggedIn) {
             key->resetOath(newId);
             VirtualPcsc::resetCard(READER, VirtualPcsc::Reset::PowerCut);
-            service()->getDeviceManager()->readCredentials(*service()->getDevice(KEY_ID));
+            tools().devices->readCredentials(*tools().devices->getDevice(KEY_ID));
         } else {
             VirtualPcsc::unplug(READER);
             QTRY_COMPARE(state(path), DeviceState::Disconnected);
@@ -358,8 +358,8 @@ private Q_SLOTS:
         QTRY_COMPARE(propertyOf(path, "RequiresPassword").toBool(), false);
         QTRY_COMPARE(state(path), DeviceState::Ready);
         QCOMPARE(propertyOf(path, "Name").toString(), newName);
-        QVERIFY(service()->getDevice(newId));
-        QCOMPARE(service()->listDevices().size(), 1);
+        QVERIFY(tools().devices->getDevice(newId));
+        QCOMPARE(tools().registry->devices().size(), 1);
         QTRY_COMPARE(m_wallet->password(QStringLiteral("yubikey_") + KEY_ID), QString());
     }
 
@@ -401,9 +401,9 @@ private Q_SLOTS:
         const QString path = pathOf(id, SERIAL_NUMBER);
         QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
 
-        const QList<DeviceInfo> keys = service()->listDevices();
+        const QList<DeviceInfo> keys = tools().registry->devices();
         QCOMPARE(keys.size(), 1);
-        QCOMPARE(keys.first()._internalDeviceId, id);
+        QCOMPARE(keys.first().deviceId, id);
         QCOMPARE(propertyOf(path, "Name").toString(), newName);
         QTRY_COMPARE(m_wallet->password(oldEntry), QString());
 
@@ -424,7 +424,7 @@ private Q_SLOTS:
         const QString path = pathOf(KEY_ID, SERIAL_NUMBER);
         QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
 
-        QCOMPARE(service()->listDevices().size(), 1);
+        QCOMPARE(tools().registry->devices().size(), 1);
         QCOMPARE(propertyOf(path, "Name").toString(), "Work");
     }
 
@@ -452,7 +452,7 @@ private Q_SLOTS:
         addRecord(KEY_ID, "Work", 0x01000AFF, serialNumber);
         startDaemon();
         QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(pathOf(OTHER_ID, otherSerialNumber)));
-        QCOMPARE(service()->listDevices().size(), 2);
+        QCOMPARE(tools().registry->devices().size(), 2);
 
         const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
         if (serialNumber != 0) {
@@ -460,8 +460,8 @@ private Q_SLOTS:
         }
         VirtualPcsc::plugIn(READER, key);
 
-        QTRY_VERIFY(service()->getDevice(KEY_ID) && service()->getDevice(KEY_ID)->state() == DeviceState::Ready);
-        QCOMPARE(service()->listDevices().size(), 2);
+        QTRY_VERIFY(tools().devices->getDevice(KEY_ID) && tools().devices->getDevice(KEY_ID)->state() == DeviceState::Ready);
+        QCOMPARE(tools().registry->devices().size(), 2);
         QCOMPARE(m_wallet->password(otherEntry), "password");
     }
 
@@ -474,14 +474,14 @@ private Q_SLOTS:
         startDaemon();
         const QString path = pathOf(KEY_ID, 0);
         QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
-        QCOMPARE(service()->listDevices().size(), 2);
+        QCOMPARE(tools().registry->devices().size(), 2);
 
         const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
         key->setManagementPages({YUBIKEY_5C_NFC});
         VirtualPcsc::plugIn(READER, key);
 
         QTRY_COMPARE(state(path), DeviceState::Ready);
-        QCOMPARE(service()->listDevices().size(), 1);
+        QCOMPARE(tools().registry->devices().size(), 1);
         QCOMPARE(propertyOf(path, "Name").toString(), "Work");
         QVERIFY(!QDBusConnection::sessionBus().objectRegisteredAt(pathOf(OTHER_ID, SERIAL_NUMBER)));
     }
@@ -536,6 +536,7 @@ private Q_SLOTS:
         VirtualPcsc::plugIn(READER, std::make_shared<VirtualYubiKey>(KEY_ID));
         QTRY_COMPARE(state(path), DeviceState::Ready);
         QCOMPARE(timesTold(), 1);
+        QTest::qWait(1000);  // The database has whole seconds
         VirtualPcsc::unplug(READER);
         QTRY_COMPARE(state(path), DeviceState::Disconnected);
 
@@ -568,9 +569,10 @@ private:
     static void addRecord(const QString &id, const QString &name, quint32 modelCode, quint32 serialNumber, bool requiresPassword = false)
     {
         OathDatabase database;
-        QVERIFY(database.initialize());
-        QVERIFY(database.addDevice(id, name, requiresPassword));
-        QVERIFY(database.updateDeviceInfo(id, Version(5, 1, 2), modelCode, serialNumber, 0));
+        QVERIFY(database.isOpen());
+        QVERIFY(database.save({.deviceId = id, .deviceName = name, .requiresPassword = requiresPassword,
+                               .lastSeen = QDateTime::currentDateTime(), .firmwareVersion = Version(5, 1, 2), .deviceModel = modelCode,
+                               .serialNumber = serialNumber}));
     }
 
     static void setLastSeen(const QString &id, const QString &time)

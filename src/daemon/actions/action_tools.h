@@ -5,12 +5,7 @@
 
 #pragma once
 
-#include <QList>
-#include <QString>
-
 #include <chrono>
-
-#include "types/yubikey_value_types.h"
 
 namespace YubiKeyOath {
 namespace Shared {
@@ -21,22 +16,19 @@ namespace Daemon {
 
 class ClipboardManager;
 class CredentialService;
+class DeviceRegistry;
 class ModifierKeys;
 class Notifier;
-class OathDatabase;
 class OathDeviceManager;
+class PasswordService;
 class PortalKeyboard;
 
-/// What an action works with
+/// The parts of the daemon that do what the user wants. Actions, windows, searches and D-Bus objects work with them.
 struct ActionTools {
-    /// @return All keys that the daemon remembers or that are plugged in
-    [[nodiscard]] QList<Shared::DeviceInfo> keys() const;
-    /// @return What is known of this key, even if that is nothing but a name made from its ID
-    [[nodiscard]] Shared::DeviceInfo key(const QString &keyId) const;
-
     OathDeviceManager *devices = nullptr;
+    DeviceRegistry *registry = nullptr;
+    PasswordService *passwords = nullptr;
     CredentialService *credentials = nullptr;
-    OathDatabase *database = nullptr;
     const Shared::OathSettings *settings = nullptr;
     Notifier *notifier = nullptr;
     ClipboardManager *clipboard = nullptr;

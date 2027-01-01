@@ -3,464 +3,336 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <QtTest>
-#include <QTemporaryDir>
-#include <QFileInfo>
-#include <QFile>
 #include "daemon/storage/oath_database.h"
-#include "types/oath_credential.h"
-#include "types/oath_credential_data.h"
-#include "utils/version.h"
+
+#include <QDir>
+#include <QFile>
+#include <QScopeGuard>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStandardPaths>
+#include <QTest>
+
+#include <functional>
+#include <memory>
+
+#include "shared/types/oath_credential.h"
 
 using namespace YubiKeyOath::Daemon;
 using namespace YubiKeyOath::Shared;
 
-/**
- * @brief Testable OathDatabase that uses temporary directory
- */
-class TestableOathDatabase : public OathDatabase
+namespace {
+
+const QString KEY_ID = QStringLiteral("1234567890abcdef");
+const QString OTHER_ID = QStringLiteral("fedcba0987654321");
+
+QString databaseFile()
 {
-public:
-    explicit TestableOathDatabase(const QString &tempPath, QObject *parent = nullptr,
-                                  const QString &fileName = QStringLiteral("test_devices.db"))
-        : OathDatabase(parent)
-        , m_tempPath(tempPath)
-        , m_fileName(fileName)
-    {}
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/krunner-yubikey/devices.db";
+}
 
-protected:
-    QString getDatabasePath() const override {
-        return m_tempPath + QLatin1Char('/') + m_fileName;
+OathDatabase::DeviceRecord key(const QString &id, const QString &name = QStringLiteral("My key"))
+{
+    return {.deviceId = id, .deviceName = name, .lastSeen = QDateTime(QDate(2026, 12, 24), QTime(18, 30))};
+}
+
+OathCredential account(const QString &name)
+{
+    return {.originalName = name};
+}
+
+QStringList namesOf(const QList<OathCredential> &accounts)
+{
+    QStringList names;
+    for (const OathCredential &account : accounts) {
+        names << account.originalName;
     }
+    return names;
+}
 
-private:
-    QString m_tempPath;
-    QString m_fileName;
-};
+} // namespace
 
-/**
- * @brief Test suite for OathDatabase
- *
- * Tests SQLite operations for device and credential storage:
- * - Database initialization and schema creation
- * - Device CRUD operations
- * - Credential caching
- * - Schema migration
- */
 class TestOathDatabase : public QObject
 {
     Q_OBJECT
 
 private Q_SLOTS:
-    void initTestCase()
-    {
-        qDebug() << "";
-        qDebug() << "========================================";
-        qDebug() << "Test: OathDatabase";
-        qDebug() << "========================================";
-
-        // Create temporary directory for test database
-        m_tempDir = new QTemporaryDir();
-        QVERIFY(m_tempDir->isValid());
-        qDebug() << "Using temp directory:" << m_tempDir->path();
-    }
-
-    void init()
-    {
-        // Create fresh database for each test
-        m_db = new TestableOathDatabase(m_tempDir->path(), this);
-        QVERIFY(m_db->initialize());
-    }
+    void init() { open(); }
 
     void cleanup()
     {
-        delete m_db;
-        m_db = nullptr;
+        m_database.reset();
+        QVERIFY(QDir(QFileInfo(databaseFile()).path()).removeRecursively());
+    }
 
-        // Delete database file to ensure test isolation
-        QString dbPath = m_tempDir->path() + QStringLiteral("/test_devices.db");
-        if (QFile::exists(dbPath)) {
-            QFile::remove(dbPath);
+    void testRemembersKeys()
+    {
+        const OathDatabase::DeviceRecord stored{
+            .deviceId = KEY_ID,
+            .deviceName = "Klucz do pracy",
+            .requiresPassword = true,
+            .lastSeen = QDateTime(QDate(2026, 12, 24), QTime(18, 30)),
+            .firmwareVersion = Version(5, 4, 3),
+            .deviceModel = 0x83000000,
+            .serialNumber = 4'000'000'000,
+            .formFactor = 3,
+        };
+        QVERIFY(m_database->save(stored));
+
+        open();
+
+        const std::optional<OathDatabase::DeviceRecord> known = m_database->device(KEY_ID);
+        QVERIFY(known);
+        QCOMPARE(known->deviceId, KEY_ID);
+        QCOMPARE(known->deviceName, stored.deviceName);
+        QCOMPARE(known->requiresPassword, true);
+        QCOMPARE(known->lastSeen, stored.lastSeen);
+        QCOMPARE(known->firmwareVersion, stored.firmwareVersion);
+        QCOMPARE(known->deviceModel, stored.deviceModel);
+        QCOMPARE(known->serialNumber, stored.serialNumber);
+        QCOMPARE(known->formFactor, stored.formFactor);
+        QVERIFY(!m_database->device(OTHER_ID));
+    }
+
+    /// DeviceRegistry relies on the order to find out which of two records is the newer one
+    void testKeepsPlaceAndAccountsOfChangedKey()
+    {
+        QVERIFY(m_database->save(key(OTHER_ID)));
+        QVERIFY(m_database->saveCredentials(OTHER_ID, {account("GitHub:user")}));
+        QVERIFY(m_database->save(key(KEY_ID)));
+
+        QVERIFY(m_database->save(key(OTHER_ID, "New name")));
+
+        const QList<OathDatabase::DeviceRecord> keys = m_database->devices();
+        QCOMPARE(keys.size(), 2);
+        QCOMPARE(keys.at(0).deviceId, OTHER_ID);
+        QCOMPARE(keys.at(0).deviceName, "New name");
+        QCOMPARE(keys.at(1).deviceId, KEY_ID);
+        QCOMPARE(namesOf(m_database->credentials(OTHER_ID)), QStringList("GitHub:user"));
+    }
+
+    void testRemembersWhetherKeyRequiresPassword()
+    {
+        QVERIFY(m_database->save(key(KEY_ID)));
+
+        QVERIFY(m_database->setRequiresPassword(KEY_ID, true));
+        QVERIFY(m_database->setRequiresPassword(OTHER_ID, true));
+
+        QCOMPARE(m_database->device(KEY_ID)->requiresPassword, true);
+        QVERIFY(!m_database->device(OTHER_ID));
+    }
+
+    void testRemembersAccounts()
+    {
+        QVERIFY(m_database->save(key(KEY_ID)));
+        const QList<OathCredential> stored{
+            {.originalName = "60/Bank:user", .issuer = "Bank", .account = "user", .requiresTouch = true, .digits = 8, .period = 60,
+             .algorithm = OathAlgorithm::SHA256},
+            {.originalName = "counter", .account = "counter", .isTotp = false, .type = OathType::HOTP},
+        };
+        QVERIFY(m_database->saveCredentials(KEY_ID, stored));
+
+        open();
+
+        const QList<OathCredential> known = m_database->credentials(KEY_ID);
+        QCOMPARE(known.size(), stored.size());
+        for (qsizetype i = 0; i < known.size(); ++i) {
+            QCOMPARE(known.at(i).originalName, stored.at(i).originalName);
+            QCOMPARE(known.at(i).issuer, stored.at(i).issuer);
+            QCOMPARE(known.at(i).account, stored.at(i).account);
+            QCOMPARE(known.at(i).requiresTouch, stored.at(i).requiresTouch);
+            QCOMPARE(known.at(i).isTotp, stored.at(i).isTotp);
+            QCOMPARE(known.at(i).deviceId, KEY_ID);
+            QCOMPARE(known.at(i).digits, stored.at(i).digits);
+            QCOMPARE(known.at(i).period, stored.at(i).period);
+            QCOMPARE(known.at(i).algorithm, stored.at(i).algorithm);
+            QCOMPARE(known.at(i).type, stored.at(i).type);
         }
     }
 
-    void cleanupTestCase()
+    void testReplacesAccounts()
     {
-        delete m_tempDir;
-        m_tempDir = nullptr;
+        QVERIFY(m_database->save(key(KEY_ID)));
+        QVERIFY(m_database->saveCredentials(KEY_ID, {account("old"), account("both")}));
 
-        qDebug() << "";
-        qDebug() << "========================================";
-        qDebug() << "OathDatabase tests complete";
-        qDebug() << "========================================";
-        qDebug() << "";
-        qDebug() << "✓ All test cases implemented and passing";
-        qDebug() << "✓ Test coverage: CRUD operations, credentials cache, schema migration";
-        qDebug() << "";
-        qDebug() << "Target: 95% coverage for data integrity ✓";
-        qDebug() << "";
+        QVERIFY(m_database->saveCredentials(KEY_ID, {account("both"), account("new")}));
+
+        QCOMPARE(namesOf(m_database->credentials(KEY_ID)), QStringList({"both", "new"}));
     }
 
-    // ========== Test Cases ==========
-
-    void testInitialize()
+    void testKeepsOldAccountsIfNewOnesCannotBeStored()
     {
-        qDebug() << "\n--- Test: initialize() ---";
+        QVERIFY(m_database->save(key(KEY_ID)));
+        QVERIFY(m_database->saveCredentials(KEY_ID, {account("old")}));
 
-        // Verify database file was created
-        QString dbPath = m_tempDir->path() + QStringLiteral("/test_devices.db");
-        QVERIFY(QFileInfo::exists(dbPath));
+        QVERIFY(!m_database->saveCredentials(KEY_ID, {account("new"), account("new")}));
 
-        qDebug() << "✓ Database file created";
+        QCOMPARE(namesOf(m_database->credentials(KEY_ID)), QStringList("old"));
+        QVERIFY(m_database->saveCredentials(KEY_ID, {account("new")}));  // No transaction is left open
     }
 
-    void testConcurrentInstances_NoConnectionCollision()
+    void testStoresNoAccountsOfUnknownKey()
     {
-        qDebug() << "\n--- Test: two coexisting instances (TASK-044) ---";
-
-        // Two separate databases, each with its own file path.
-        auto *db1 = new TestableOathDatabase(m_tempDir->path(), this, QStringLiteral("concurrent_a.db"));
-        auto *db2 = new TestableOathDatabase(m_tempDir->path(), this, QStringLiteral("concurrent_b.db"));
-        QVERIFY(db1->initialize());
-        QVERIFY(db2->initialize());
-
-        // With a hardcoded shared connection name, db2's addDatabase() would
-        // replace db1's connection, invalidating db1->m_db. Both must work.
-        QVERIFY(db1->addDevice(QStringLiteral("1111111111111111"), QStringLiteral("Dev A"), false));
-        QVERIFY(db2->addDevice(QStringLiteral("2222222222222222"), QStringLiteral("Dev B"), false));
-
-        // Destroying one instance must not remove the other's connection.
-        delete db1;
-        QVERIFY(db2->hasDevice(QStringLiteral("2222222222222222")));
-        QVERIFY(db2->addDevice(QStringLiteral("3333333333333333"), QStringLiteral("Dev C"), false));
-
-        delete db2;
-
-        // Clean up the extra db files (test isolation).
-        QFile::remove(m_tempDir->path() + QStringLiteral("/concurrent_a.db"));
-        QFile::remove(m_tempDir->path() + QStringLiteral("/concurrent_b.db"));
-
-        qDebug() << "✓ Two OathDatabase instances coexist without connection collision";
+        QVERIFY(!m_database->saveCredentials(KEY_ID, {account("GitHub:user")}));
+        QCOMPARE(m_database->credentials(KEY_ID).size(), 0);
     }
 
-    void testAddDevice()
+    void testRemovesKeyWithItsAccounts()
     {
-        qDebug() << "\n--- Test: addDevice() ---";
+        QVERIFY(m_database->save(key(KEY_ID)));
+        QVERIFY(m_database->saveCredentials(KEY_ID, {account("GitHub:user")}));
+        QVERIFY(m_database->save(key(OTHER_ID)));
+        QVERIFY(m_database->saveCredentials(OTHER_ID, {account("Bank:user")}));
 
-        // Act: Add device
-        bool success = m_db->addDevice(
-            QStringLiteral("1234567890ABCDEF"),
-            QStringLiteral("My YubiKey"),
-            true
-        );
+        QVERIFY(m_database->removeDevice(KEY_ID));
 
-        // Assert: Device added successfully
-        QVERIFY(success);
-        QVERIFY(m_db->hasDevice(QStringLiteral("1234567890ABCDEF")));
-
-        qDebug() << "✓ Device added to database";
+        QVERIFY(!m_database->device(KEY_ID));
+        QCOMPARE(m_database->credentials(KEY_ID).size(), 0);
+        QCOMPARE(namesOf(m_database->credentials(OTHER_ID)), QStringList("Bank:user"));
     }
 
-    void testGetDevice()
+    void testRemovesAllAccounts()
     {
-        qDebug() << "\n--- Test: getDevice() ---";
+        for (const QString &id : {KEY_ID, OTHER_ID}) {
+            QVERIFY(m_database->save(key(id)));
+            QVERIFY(m_database->saveCredentials(id, {account("GitHub:user")}));
+        }
 
-        // Setup: Add device
-        m_db->addDevice(QStringLiteral("FEDCBA0987654321"), QStringLiteral("Test Device"), false);
+        QVERIFY(m_database->removeCredentials());
 
-        // Act: Get device
-        auto device = m_db->getDevice(QStringLiteral("FEDCBA0987654321"));
-
-        // Assert: Device retrieved with correct data
-        QVERIFY(device.has_value());
-        QCOMPARE(device->deviceId, QStringLiteral("FEDCBA0987654321"));
-        QCOMPARE(device->deviceName, QStringLiteral("Test Device"));
-        QCOMPARE(device->requiresPassword, false);
-        QVERIFY(device->createdAt.isValid());
-
-        qDebug() << "✓ Device retrieved with correct data";
+        QCOMPARE(m_database->credentials(KEY_ID).size(), 0);
+        QCOMPARE(m_database->credentials(OTHER_ID).size(), 0);
+        QCOMPARE(m_database->devices().size(), 2);
     }
 
-    void testGetDeviceNotFound()
+    void testReadsFileOfVersion260()
     {
-        qDebug() << "\n--- Test: getDevice() not found ---";
+        useFileOfVersion260();
 
-        // Act: Try to get non-existent device
-        auto device = m_db->getDevice(QStringLiteral("AAAAAAAAAAAAAAAA"));
+        open();
 
-        // Assert: Returns nullopt
-        QVERIFY(!device.has_value());
-
-        qDebug() << "✓ Returns nullopt for non-existent device";
+        const QList<OathDatabase::DeviceRecord> keys = m_database->devices();
+        QCOMPARE(keys.size(), 2);
+        QCOMPARE(keys.at(0).deviceId, OTHER_ID);
+        QCOMPARE(keys.at(0).deviceName, "My key");
+        QCOMPARE(keys.at(0).requiresPassword, false);
+        QVERIFY(keys.at(0).lastSeen.isValid());
+        QCOMPARE(keys.at(0).firmwareVersion, Version(5, 4, 3));
+        QCOMPARE(keys.at(0).deviceModel, 0x010009FF);
+        QCOMPARE(keys.at(1).deviceId, KEY_ID);
+        QCOMPARE(keys.at(1).requiresPassword, true);
+        const QList<OathCredential> accounts = m_database->credentials(OTHER_ID);
+        QCOMPARE(namesOf(accounts), QStringList({"GitHub:user", "60/Bank:user", "counter"}));
+        QCOMPARE(accounts.at(1).period, 60);
+        QCOMPARE(accounts.at(1).requiresTouch, true);
+        QCOMPARE(accounts.at(2).type, OathType::HOTP);
+        QCOMPARE(accounts.at(2).isTotp, false);
     }
 
-    void testGetAllDevices()
+    /// Or else that version could not use the file any more when the user goes back to it
+    void testHasTablesOfVersion260()
     {
-        qDebug() << "\n--- Test: getAllDevices() ---";
+        const QStringList tables = query("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name");
 
-        // Setup: Add multiple devices
-        m_db->addDevice(QStringLiteral("1111111111111111"), QStringLiteral("Device 1"), true);
-        m_db->addDevice(QStringLiteral("2222222222222222"), QStringLiteral("Device 2"), false);
-        m_db->addDevice(QStringLiteral("3333333333333333"), QStringLiteral("Device 3"), true);
+        useFileOfVersion260();
 
-        // Act: Get all devices
-        auto devices = m_db->getAllDevices();
-
-        // Assert: All 3 devices returned
-        QCOMPARE(devices.size(), 3);
-
-        qDebug() << "✓ All devices retrieved";
+        QCOMPARE(tables, query("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name"));
     }
 
-    void testUpdateDeviceName()
+    void testAddsColumnsToFileOfEarlyVersion()
     {
-        qDebug() << "\n--- Test: updateDeviceName() ---";
+        m_database.reset();
+        QVERIFY(QFile::remove(databaseFile()));
+        query("CREATE TABLE devices (device_id TEXT PRIMARY KEY, device_name TEXT NOT NULL, "
+              "requires_password INTEGER NOT NULL DEFAULT 0, last_seen TEXT, created_at TEXT NOT NULL)");
+        query("INSERT INTO devices VALUES ('1234567890abcdef', 'My key', 1, NULL, '2024-02-29T12:00:00')");
 
-        // Setup: Add device
-        m_db->addDevice(QStringLiteral("AAAA111111111111"), QStringLiteral("Old Name"), false);
+        open();
 
-        // Act: Update name
-        bool success = m_db->updateDeviceName(QStringLiteral("AAAA111111111111"), QStringLiteral("New Name"));
-
-        // Assert: Name updated
-        QVERIFY(success);
-        auto device = m_db->getDevice(QStringLiteral("AAAA111111111111"));
-        QVERIFY(device.has_value());
-        QCOMPARE(device->deviceName, QStringLiteral("New Name"));
-
-        qDebug() << "✓ Device name updated";
+        std::optional<OathDatabase::DeviceRecord> known = m_database->device(KEY_ID);
+        QVERIFY(known);
+        QCOMPARE(known->deviceName, "My key");
+        QCOMPARE(known->requiresPassword, true);
+        QCOMPARE(known->lastSeen, QDateTime(QDate(2024, 2, 29), QTime(12, 0)));
+        QVERIFY(!known->firmwareVersion.isValid());
+        known->serialNumber = 12345678;
+        QVERIFY(m_database->save(*known));
+        QCOMPARE(m_database->device(KEY_ID)->serialNumber, 12345678);
     }
 
-    void testUpdateLastSeen()
+    void testKnowsNothingWithoutFile()
     {
-        qDebug() << "\n--- Test: updateLastSeen() ---";
+        m_database.reset();
+        QVERIFY(QFile::remove(databaseFile()));
+        QVERIFY(QDir().mkdir(databaseFile()));
 
-        // Setup: Add device
-        m_db->addDevice(QStringLiteral("BBBB222222222222"), QStringLiteral("Device"), false);
-        auto device1 = m_db->getDevice(QStringLiteral("BBBB222222222222"));
-        QDateTime firstSeen = device1->lastSeen;
+        open();
 
-        // Wait a moment to ensure timestamp difference
-        QTest::qWait(10);
-
-        // Act: Update last seen
-        bool success = m_db->updateLastSeen(QStringLiteral("BBBB222222222222"));
-
-        // Assert: Last seen timestamp updated
-        QVERIFY(success);
-        auto device2 = m_db->getDevice(QStringLiteral("BBBB222222222222"));
-        QVERIFY(device2.has_value());
-        QVERIFY(device2->lastSeen >= firstSeen);
-
-        qDebug() << "✓ Last seen timestamp updated";
+        QVERIFY(!m_database->isOpen());
+        QVERIFY(!m_database->save(key(KEY_ID)));
+        QVERIFY(!m_database->saveCredentials(KEY_ID, {account("GitHub:user")}));
+        QVERIFY(!m_database->device(KEY_ID));
+        QCOMPARE(m_database->devices().size(), 0);
+        QCOMPARE(m_database->credentials(KEY_ID).size(), 0);
     }
 
-    void testRemoveDevice()
+    void testCanBeOpenedTwice()
     {
-        qDebug() << "\n--- Test: removeDevice() ---";
+        auto other = std::make_unique<OathDatabase>();
+        QVERIFY(other->save(key(KEY_ID)));
+        QVERIFY(m_database->device(KEY_ID));
 
-        // Setup: Add device
-        m_db->addDevice(QStringLiteral("CCCC333333333333"), QStringLiteral("Device to Remove"), false);
-        QVERIFY(m_db->hasDevice(QStringLiteral("CCCC333333333333")));
+        other.reset();
 
-        // Act: Remove device
-        bool success = m_db->removeDevice(QStringLiteral("CCCC333333333333"));
-
-        // Assert: Device removed
-        QVERIFY(success);
-        QVERIFY(!m_db->hasDevice(QStringLiteral("CCCC333333333333")));
-
-        qDebug() << "✓ Device removed from database";
-    }
-
-    void testHasDevice()
-    {
-        qDebug() << "\n--- Test: hasDevice() ---";
-
-        // Setup: Add device
-        m_db->addDevice(QStringLiteral("DDDD444444444444"), QStringLiteral("Existing Device"), false);
-
-        // Assert: hasDevice returns correct values
-        QVERIFY(m_db->hasDevice(QStringLiteral("DDDD444444444444")));
-        QVERIFY(!m_db->hasDevice(QStringLiteral("0000EEEEEEEEEEEE")));
-
-        qDebug() << "✓ hasDevice() returns correct values";
-    }
-
-    void testSetRequiresPassword()
-    {
-        qDebug() << "\n--- Test: setRequiresPassword() ---";
-
-        // Setup: Add device without password
-        m_db->addDevice(QStringLiteral("AAAA000000000000"), QStringLiteral("Device"), false);
-
-        // Act: Set requires password to true
-        bool success = m_db->setRequiresPassword(QStringLiteral("AAAA000000000000"), true);
-
-        // Assert: Flag updated
-        QVERIFY(success);
-        QVERIFY(m_db->getDevice(QStringLiteral("AAAA000000000000"))->requiresPassword);
-
-        qDebug() << "✓ Password requirement flag updated";
-    }
-
-    void testUpdateDeviceInfo()
-    {
-        qDebug() << "\n--- Test: updateDeviceInfo() ---";
-
-        // Setup: Add device
-        m_db->addDevice(QStringLiteral("AAAA888888888888"), QStringLiteral("Device"), false);
-
-        // Act: Update device info
-        Version firmware(5, 4, 3);
-        const quint32 model = 0x01000AFF;  // YubiKey 5C NFC
-
-        bool success = m_db->updateDeviceInfo(
-            QStringLiteral("AAAA888888888888"),
-            firmware,
-            model,
-            0x12345678,
-            1  // Keychain form factor
-        );
-
-        // Assert: Device info updated
-        QVERIFY(success);
-        auto device = m_db->getDevice(QStringLiteral("AAAA888888888888"));
-        QVERIFY(device.has_value());
-        QCOMPARE(device->firmwareVersion.major(), 5);
-        QCOMPARE(device->firmwareVersion.minor(), 4);
-        QCOMPARE(device->firmwareVersion.patch(), 3);
-        QCOMPARE(device->serialNumber, static_cast<quint32>(0x12345678));
-        QCOMPARE(device->formFactor, static_cast<quint8>(1));
-        QCOMPARE(device->deviceModel, model);
-
-        qDebug() << "✓ Device info updated";
-    }
-
-    void testSaveCredentials()
-    {
-        qDebug() << "\n--- Test: saveCredentials() ---";
-
-        // Setup: Add device
-        m_db->addDevice(QStringLiteral("EEEE999999999999"), QStringLiteral("Device"), false);
-
-        // Create test credentials
-        OathCredential cred1;
-        cred1.deviceId = QStringLiteral("EEEE999999999999");
-        cred1.originalName = QStringLiteral("GitHub:user");
-        cred1.issuer = QStringLiteral("GitHub");
-        cred1.account = QStringLiteral("user");
-        cred1.type = OathType::TOTP;
-
-        OathCredential cred2;
-        cred2.deviceId = QStringLiteral("EEEE999999999999");
-        cred2.originalName = QStringLiteral("Google:user@example.com");
-        cred2.issuer = QStringLiteral("Google");
-        cred2.account = QStringLiteral("user@example.com");
-        cred2.type = OathType::TOTP;
-
-        QList<OathCredential> credentials = {cred1, cred2};
-
-        // Act: Save credentials
-        bool success = m_db->saveCredentials(QStringLiteral("EEEE999999999999"), credentials);
-
-        // Assert: Credentials saved
-        QVERIFY(success);
-
-        qDebug() << "✓ Credentials saved to cache";
-    }
-
-    void testGetCredentials()
-    {
-        qDebug() << "\n--- Test: getCredentials() ---";
-
-        // Setup: Add device and credentials
-        m_db->addDevice(QStringLiteral("AAAA999999999999"), QStringLiteral("Device"), false);
-
-        OathCredential cred1;
-        cred1.deviceId = QStringLiteral("AAAA999999999999");
-        cred1.originalName = QStringLiteral("Service:user");
-        cred1.issuer = QStringLiteral("Service");
-        cred1.account = QStringLiteral("user");
-        cred1.type = OathType::TOTP;
-
-        m_db->saveCredentials(QStringLiteral("AAAA999999999999"), {cred1});
-
-        // Act: Get credentials
-        auto credentials = m_db->getCredentials(QStringLiteral("AAAA999999999999"));
-
-        // Assert: Credentials retrieved
-        QCOMPARE(credentials.size(), 1);
-        QCOMPARE(credentials[0].originalName, QStringLiteral("Service:user"));
-        QCOMPARE(credentials[0].issuer, QStringLiteral("Service"));
-        QCOMPARE(credentials[0].account, QStringLiteral("user"));
-
-        qDebug() << "✓ Credentials retrieved from cache";
-    }
-
-    void testClearDeviceCredentials()
-    {
-        qDebug() << "\n--- Test: clearDeviceCredentials() ---";
-
-        // Setup: Add device and credentials
-        m_db->addDevice(QStringLiteral("BBBBCCCCCCCCCCCC"), QStringLiteral("Device"), false);
-
-        OathCredential cred;
-        cred.deviceId = QStringLiteral("BBBBCCCCCCCCCCCC");
-        cred.originalName = QStringLiteral("Test:cred");
-        cred.type = OathType::TOTP;
-
-        m_db->saveCredentials(QStringLiteral("BBBBCCCCCCCCCCCC"), {cred});
-        QCOMPARE(m_db->getCredentials(QStringLiteral("BBBBCCCCCCCCCCCC")).size(), 1);
-
-        // Act: Clear credentials
-        bool success = m_db->clearDeviceCredentials(QStringLiteral("BBBBCCCCCCCCCCCC"));
-
-        // Assert: Credentials cleared
-        QVERIFY(success);
-        QCOMPARE(m_db->getCredentials(QStringLiteral("BBBBCCCCCCCCCCCC")).size(), 0);
-
-        qDebug() << "✓ Device credentials cleared";
-    }
-
-    void testClearAllCredentials()
-    {
-        qDebug() << "\n--- Test: clearAllCredentials() ---";
-
-        // Setup: Add multiple devices with credentials
-        m_db->addDevice(QStringLiteral("1111111111111111"), QStringLiteral("Device 1"), false);
-        m_db->addDevice(QStringLiteral("2222222222222222"), QStringLiteral("Device 2"), false);
-
-        OathCredential cred1;
-        cred1.deviceId = QStringLiteral("1111111111111111");
-        cred1.originalName = QStringLiteral("Cred1");
-        cred1.type = OathType::TOTP;
-
-        OathCredential cred2;
-        cred2.deviceId = QStringLiteral("2222222222222222");
-        cred2.originalName = QStringLiteral("Cred2");
-        cred2.type = OathType::TOTP;
-
-        m_db->saveCredentials(QStringLiteral("1111111111111111"), {cred1});
-        m_db->saveCredentials(QStringLiteral("2222222222222222"), {cred2});
-
-        QCOMPARE(m_db->getCredentials(QStringLiteral("1111111111111111")).size(), 1);
-        QCOMPARE(m_db->getCredentials(QStringLiteral("2222222222222222")).size(), 1);
-
-        // Act: Clear all credentials
-        bool success = m_db->clearAllCredentials();
-
-        // Assert: All credentials cleared
-        QVERIFY(success);
-        QCOMPARE(m_db->getCredentials(QStringLiteral("1111111111111111")).size(), 0);
-        QCOMPARE(m_db->getCredentials(QStringLiteral("2222222222222222")).size(), 0);
-
-        qDebug() << "✓ All credentials cleared";
+        QVERIFY(m_database->save(key(OTHER_ID)));
     }
 
 private:
-    QTemporaryDir *m_tempDir = nullptr;
-    TestableOathDatabase *m_db = nullptr;
+    void open()
+    {
+        m_database.reset();
+        m_database = std::make_unique<OathDatabase>();
+    }
+
+    /// Instead of the one that is there
+    void useFileOfVersion260()
+    {
+        m_database.reset();
+        QVERIFY(QFile::remove(databaseFile()));
+        QFile fixture(QFINDTESTDATA("fixtures/devices-2.6.0.sql"));
+        QVERIFY2(fixture.open(QIODevice::ReadOnly), qPrintable(fixture.errorString()));
+        const QStringList lines = QString::fromUtf8(fixture.readAll()).split('\n', Qt::SkipEmptyParts);
+        for (const QString &line : lines) {
+            if (!line.startsWith("--")) {
+                query(line);
+            }
+        }
+    }
+
+    /// Like another program
+    /// @return The first column of all rows
+    static QStringList query(const QString &statement)
+    {
+        const QString connection = QStringLiteral("test");
+        const auto close = qScopeGuard([&connection] { QSqlDatabase::removeDatabase(connection); });
+        QSqlDatabase database = QSqlDatabase::addDatabase("QSQLITE", connection);
+        database.setDatabaseName(databaseFile());
+        if (!database.open()) {
+            qFatal("%s", qPrintable(database.lastError().text()));
+        }
+        QSqlQuery query(database);
+        if (!query.exec(statement)) {
+            qFatal("%s: %s", qPrintable(statement), qPrintable(query.lastError().text()));
+        }
+        QStringList values;
+        while (query.next()) {
+            values << query.value(0).toString();
+        }
+        return values;
+    }
+
+    std::unique_ptr<OathDatabase> m_database;
 };
 
 QTEST_GUILESS_MAIN(TestOathDatabase)

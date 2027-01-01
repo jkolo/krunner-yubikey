@@ -114,8 +114,9 @@ private Q_SLOTS:
     void init()
     {
         VirtualPcsc::reset();
+        m_settings.setDefaults();
         m_key = makeKey(KEY_ID);
-        m_manager = std::make_unique<OathDeviceManager>();
+        m_manager = std::make_unique<OathDeviceManager>(m_settings);
         m_connected = std::make_unique<QSignalSpy>(m_manager.get(), &OathDeviceManager::deviceConnected);
         m_disconnected = std::make_unique<QSignalSpy>(m_manager.get(), &OathDeviceManager::deviceDisconnected);
     }
@@ -198,9 +199,7 @@ private Q_SLOTS:
     void testPausesBetweenCommands()
     {
         QFETCH(const int, pause);
-        OathSettings settings;
-        settings.setPcscRateLimitMs(pause);
-        m_manager->setConfiguration(&settings);
+        m_settings.setPcscRateLimitMs(pause);
         QMutex mutex;
         QList<qint64> times;
         QElapsedTimer timer;
@@ -886,6 +885,7 @@ private:
     }
 
     std::shared_ptr<VirtualOathDevice> m_key;
+    OathSettings m_settings;
     std::unique_ptr<OathDeviceManager> m_manager;
     std::unique_ptr<QSignalSpy> m_connected;
     std::unique_ptr<QSignalSpy> m_disconnected;

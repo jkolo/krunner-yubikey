@@ -21,6 +21,7 @@ namespace Shared {
  * @brief Information about a device
  */
 struct DeviceInfo {
+    QString deviceId;           ///< What the key tells at SELECT, as a hex string
     QString deviceName;         ///< Friendly name
     Version firmwareVersion;    ///< Firmware version (e.g., 5.4.3 or 3.4.0)
     quint32 serialNumber{0};    ///< Device serial number (0 if unavailable)
@@ -29,9 +30,7 @@ struct DeviceInfo {
     DeviceState state{DeviceState::Disconnected}; ///< Device lifecycle state (Disconnected/Connecting/Authenticating/FetchingCredentials/Ready/Error)
     bool requiresPassword{false}; ///< Device requires password for OATH access
     bool hasValidPassword{false}; ///< False if the user has to enter the password
-    QDateTime lastSeen;         ///< Last time device was seen (for offline devices)
-
-    QString _internalDeviceId;  ///< Device ID (hex string)
+    QDateTime lastSeen;         ///< When it was last plugged in or unplugged
 
     [[nodiscard]] bool isConnected() const { return state != DeviceState::Disconnected; }
 };

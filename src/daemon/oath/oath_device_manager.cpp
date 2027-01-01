@@ -24,10 +24,11 @@ namespace Daemon {
 using namespace YubiKeyOath::Shared;
 using namespace std::chrono_literals;
 
-OathDeviceManager::OathDeviceManager(QObject* parent)
-    : QObject(parent)
-    , m_readerMonitor(new CardReaderMonitor(this))
+OathDeviceManager::OathDeviceManager(const OathSettings &settings)
+    : m_readerMonitor(new CardReaderMonitor(this))
+    , m_settings(settings)
 {
+    connect(&m_settings, &OathSettings::pcscRateLimitMsChanged, this, &OathDeviceManager::applyRateLimit);
     connect(m_readerMonitor, &CardReaderMonitor::cardInserted,
             this, &OathDeviceManager::onCardInserted);
     connect(m_readerMonitor, &CardReaderMonitor::cardRemoved,
@@ -43,11 +44,6 @@ OathDeviceManager::OathDeviceManager(QObject* parent)
 OathDeviceManager::~OathDeviceManager()
 {
     cleanup();
-}
-
-void OathDeviceManager::setConfiguration(const Shared::OathSettings *config)
-{
-    m_config = config;
 }
 
 void OathDeviceManager::startMonitoring()
@@ -121,7 +117,7 @@ void OathDeviceManager::connectToReader(const QString &readerName)
     Card &card = m_cards[readerName];
     card.isConnecting = true;
     card.pause.reset();
-    PcscWorkerPool::instance().submit(readerName, [this, readerName, rateLimitMs = rateLimitMs()] {
+    PcscWorkerPool::instance().submit(readerName, [this, readerName, rateLimitMs = m_settings.pcscRateLimitMs()] {
         OathResult<std::unique_ptr<OathDevice>> device = OathDevice::open(readerName, rateLimitMs);
         if (device) {
             (*device)->moveToThread(thread());
@@ -175,16 +171,19 @@ void OathDeviceManager::tryAgainLater(Card &card, std::function<void()> attempt)
     QTimer::singleShot(pause, card.pause.get(), std::move(attempt));
 }
 
-int OathDeviceManager::rateLimitMs() const
+void OathDeviceManager::applyRateLimit()
 {
-    return m_config ? m_config->pcscRateLimitMs() : 0;
+    const QMutexLocker locker(&m_devicesMutex);
+    for (const auto &[deviceId, managed] : m_devices) {
+        managed.device->setRateLimitMs(m_settings.pcscRateLimitMs());
+    }
 }
 
 void OathDeviceManager::addDevice(std::unique_ptr<OathDevice> newDevice)
 {
     OathDevice *const device = newDevice.get();
     const QString deviceId = device->deviceId();
-    device->setRateLimitMs(rateLimitMs());  // The user can have changed it since connectToReader()
+    device->setRateLimitMs(m_settings.pcscRateLimitMs());  // The user can have changed it since connectToReader()
     // The signals come from workers, so the device can be retired by now
     connect(device, &OathDevice::credentialCacheFetched,
             this, [this, device, deviceId](const OathResult<QList<OathCredential>> &credentials) {
@@ -363,7 +362,6 @@ OathDevice* OathDeviceManager::getDevice(const QString &deviceId)
 void OathDeviceManager::forgetDevice(const QString &deviceId)
 {
     retireDevice(deviceId);
-    Q_EMIT deviceForgotten(deviceId);
 }
 
 } // namespace Daemon

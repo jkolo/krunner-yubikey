@@ -30,8 +30,8 @@ a A76–A90 przy jego recenzjach. A91 i A92 znalazły się w testach etapu 4, a 
 | 1 | Najgroźniejsze błędy | zrobiony 2026-12-22 |
 | 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzony z YubiKeyem |
 | 3 | Protokół, błędy, modele | zrobiony 2026-12-23, sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem (aplikacja sekretów 4.14.0) |
-| 4 | Akcje, powiadomienia, wpisywanie | zrobiony i sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem; poprawka A99 czeka na powtórne sprawdzenie |
-| 5 | Wyniki w KRunnerze | otwarty |
+| 4 | Akcje, powiadomienia, wpisywanie | zrobiony i sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem, poprawka A99 także |
+| 5 | Wyniki w KRunnerze | w toku |
 | 6 | Okno ustawień | otwarty |
 | 7 | Klucze i wątki | otwarty |
 | – | Zakończenie: dokumentacja, raport | otwarty |

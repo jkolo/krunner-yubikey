@@ -277,7 +277,7 @@ QStringList OathDeviceManager::getConnectedDeviceIds() const {
     return deviceIds;
 }
 
-// ===== DeviceLease (RAII) + lease/refcount machinery (TASK-021) =====
+// Leases
 
 void DeviceLease::release()
 {

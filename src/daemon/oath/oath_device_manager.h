@@ -33,7 +33,7 @@ namespace Daemon {
     class OathDeviceManager;           // Forward declaration (for DeviceLease)
 
 /**
- * @brief RAII lease for an OathDevice borrowed from OathDeviceManager (TASK-021).
+ * @brief RAII lease for an OathDevice borrowed from OathDeviceManager.
  *
  * While a lease is alive the manager will not destroy the underlying OathDevice, even if the key was
  * removed or "Forget"-ten mid-operation. This prevents the use-after-free where a worker thread uses
@@ -129,7 +129,7 @@ public:
     [[nodiscard]] bool isLookingForKeys() const;
 
     /**
-     * @brief Acquires an RAII lease on a device, safe to use across thread boundaries (TASK-021)
+     * @brief Acquires an RAII lease on a device, safe to use across thread boundaries
      * @param deviceId Device ID to borrow
      * @return A valid DeviceLease, or an empty lease if the device is absent
      *

@@ -27,7 +27,7 @@ constexpr int ERROR_PAUSE_MS = 300;
 constexpr int COUNTER_SHIFT = 16;
 
 /**
- * A restart of pcscd shows up in more than one way (TASK-028), as SCARD_F_COMM_ERROR if it happens
+ * A restart of pcscd shows up in more than one way, as SCARD_F_COMM_ERROR if it happens
  * during a call. Everything else is no reason to give up the context.
  */
 bool isServiceLost(LONG error)

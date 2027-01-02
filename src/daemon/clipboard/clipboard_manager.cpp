@@ -64,7 +64,7 @@ void ClipboardManager::clearClipboard()
 {
     // Only clear if clipboard still contains our text
     const QString currentContent = m_clipboard->text(QClipboard::Clipboard);
-    // Log only the comparison result, never the clipboard/secret contents (TASK-034).
+    // Log only the comparison result, never the clipboard/secret contents.
     const bool matches = (currentContent == m_lastCopiedText);
     qCDebug(OathDaemonLog) << "ClipboardManager: clearClipboard() - content matches our last copy:" << matches;
     if (matches) {

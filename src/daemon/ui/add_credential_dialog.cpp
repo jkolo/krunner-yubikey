@@ -408,7 +408,7 @@ void AddCredentialDialog::showSaveResult(bool success, const QString &errorMessa
 
     if (success) {
         // Success - close dialog. Wipe the secret field before tearing down
-        // to limit how long the base32 seed lingers in memory (TASK-042).
+        // to limit how long the base32 seed lingers in memory.
         qCDebug(OathDaemonLog) << "AddCredentialDialog: Credential saved successfully, closing dialog";
         wipeSecretField();
         accept();
@@ -422,7 +422,7 @@ void AddCredentialDialog::showSaveResult(bool success, const QString &errorMessa
 AddCredentialDialog::~AddCredentialDialog()
 {
     // Safety net: wipe the secret on any teardown path (Cancel, window close,
-    // deferred deletion after success) — TASK-042.
+    // deferred deletion after success).
     wipeSecretField();
 }
 

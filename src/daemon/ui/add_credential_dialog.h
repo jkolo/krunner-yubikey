@@ -116,7 +116,7 @@ private:
     void showProcessingOverlay(const QString &message);
     void hideProcessingOverlay();
     int algorithmToComboIndex(Shared::OathAlgorithm algorithm) const;
-    void wipeSecretField();  ///< Overwrite + clear the base32 secret field (TASK-042)
+    void wipeSecretField();  ///< Overwrite + clear the base32 secret field
 
     // UI elements
     QWidget *m_form = nullptr;

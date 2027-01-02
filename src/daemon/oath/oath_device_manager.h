@@ -5,14 +5,12 @@
 
 #pragma once
 
-// Qt includes
 #include <QByteArray>
 #include <QList>
 #include <QMutex>
 #include <QObject>
 #include <QString>
 
-// STL includes
 #include <functional>
 #include <map>
 #include <memory>
@@ -20,7 +18,6 @@
 #include <utility>
 #include <vector>
 
-// Local includes
 #include "types/oath_credential.h"
 #include "oath_device.h"
 #include "../pcsc/card_reader_monitor.h"
@@ -30,15 +27,12 @@ namespace Shared {
     class OathSettings;
 }
 namespace Daemon {
-    class OathDeviceManager;           // Forward declaration (for DeviceLease)
+    class OathDeviceManager;
 
 /**
- * @brief RAII lease for an OathDevice borrowed from OathDeviceManager.
+ * @brief Keeps an OathDevice alive while a worker uses it, even if the key is removed or forgotten in the meantime
  *
- * While a lease is alive the manager will not destroy the underlying OathDevice, even if the key was
- * removed or "Forget"-ten mid-operation. This prevents the use-after-free where a worker thread uses
- * a device that the main thread already destroyed. Move-only; obtain via
- * OathDeviceManager::acquireDevice(), release before the manager is destroyed.
+ * It comes from OathDeviceManager::acquireDevice() and has to be gone before the manager is.
  */
 class DeviceLease {
 public:
@@ -66,12 +60,7 @@ private:
 };
 
 /**
- * @brief Manages multiple OATH devices (YubiKey, Nitrokey) for TOTP/HOTP operations
- *
- * Responsibilities:
- * - Device hot-plug detection via CardReaderMonitor
- * - Device connection/disconnection lifecycle
- * - Device access via getDevice(deviceId) and acquireDevice(deviceId)
+ * @brief The keys in the readers: connects to them, tries again if that fails, and notices when they are gone
  *
  * Threads: The manager lives in the main thread, and only that thread changes the set of devices. It
  * never talks to a card, because that can take long. Keys are connected to by PcscWorkerPool.
@@ -89,16 +78,13 @@ public:
     /// @param settings tell how long to pause between two commands. They have to outlive this object.
     explicit OathDeviceManager(const Shared::OathSettings &settings);
 
-    /**
-     * @brief Destructor. Calls cleanup().
-     */
+    /// Calls cleanup()
     ~OathDeviceManager() override;
 
-    // Device lifecycle management
     /**
      * @brief Starts to look for keys and to connect to them, also to those that are already there
      *
-     * Should be called AFTER D-Bus interface is fully initialized with all database objects.
+     * To be called when everybody who wants to know about keys is connected to the signals.
      */
     void startMonitoring();
 
@@ -109,33 +95,18 @@ public:
      */
     void cleanup();
 
-    // Device query operations
-    /**
-     * @brief Gets list of all connected device IDs
-     * @return List of device IDs of all keys that are connected
-     */
     QStringList getConnectedDeviceIds() const;
 
-    /**
-     * @brief Gets the device with this ID
-     * @param deviceId Device ID to get
-     * @return Pointer to device instance or nullptr if not found/connected
-     *
-     * Use this method to access device-specific operations.
-     */
+    /// @return nullptr if it is not connected
     OathDevice* getDevice(const QString &deviceId);
 
     /// @return Whether there may be a key that is not in getConnectedDeviceIds() yet. Without those that did not work at first.
     [[nodiscard]] bool isLookingForKeys() const;
 
     /**
-     * @brief Acquires an RAII lease on a device, safe to use across thread boundaries
-     * @param deviceId Device ID to borrow
-     * @return A valid DeviceLease, or an empty lease if the device is absent
+     * @return An empty lease if the device is not connected
      *
-     * The device will not be destroyed until the returned lease (and any others) is released.
-     * Capture the lease into a worker lambda for the WHOLE operation — not just the lookup — so the
-     * device cannot be destroyed while a worker still uses it.
+     * A worker has to keep the lease for the whole operation, and not only until it has found the device.
      */
     DeviceLease acquireDevice(const QString &deviceId);
 
@@ -147,9 +118,7 @@ public:
      */
     void readCredentials(OathDevice &device);
 
-    /**
-     * @brief Releases a device lease (called by ~DeviceLease) — internal use
-     */
+    /// Only for DeviceLease
     void releaseDevice(const OathDevice *device);
 
     /// Drops a key as if nobody had ever seen it. DeviceRegistry::deviceForgotten() tells the others.
@@ -165,23 +134,12 @@ Q_SIGNALS:
     /// The first look at the readers is over, or an attempt to connect to a card. isLookingForKeys() can have changed.
     void lookedForKeys();
 
-    /**
-     * @brief Emitted when a key is connected
-     * @param deviceId Device ID of the key
-     */
     void deviceConnected(const QString &deviceId);
 
-    /**
-     * @brief Emitted when a key is not in any reader any more
-     * @param deviceId Device ID of the key
-     */
+    /// The key is not in any reader any more
     void deviceDisconnected(const QString &deviceId);
 
-    /**
-     * @brief Emitted when asynchronous credential cache fetching completes for specific device
-     * @param deviceId Device ID that was updated
-     * @param credentials List of fetched credentials for this device
-     */
+    /// readCredentials() is over
     void credentialCacheFetchedForDevice(const QString &deviceId, const OathResult<QList<OathCredential>> &credentials);
 
     /// OathDevice::requiresPassword() or OathDevice::hasValidPassword() has changed
@@ -217,7 +175,6 @@ private:
     bool retireDevice(const QString &deviceId);
     void destroyRetiredDevices();
 
-    // Member variables
     CardReaderMonitor *m_readerMonitor;
     const Shared::OathSettings &m_settings;
     bool m_isStarting = true;  ///< The monitor has not told yet which cards are there

@@ -27,7 +27,6 @@ namespace YubiKeyOath {
 namespace Daemon {
 using namespace YubiKeyOath::Shared;
 
-// Forward declarations
 class CardConnection;
 class YkOathSession;
 
@@ -76,31 +75,18 @@ public:
     /// @return False if the user has to enter the password
     [[nodiscard]] bool hasValidPassword() const { return m_passwordState != PasswordState::Unknown; }
 
-    // State management
-    /**
-     * @brief Gets current device state
-     * @return Current state (Disconnected, Connecting, Authenticating, etc.)
-     */
     Shared::DeviceState state() const;
 
     /// @return Why the state is Error, or nothing if it is another one
     std::optional<OathError> lastError() const;
 
-    /**
-     * @brief Sets device state and emits stateChanged signal
-     * @param state New state to set
-     *
-     * Thread-safe setter that emits stateChanged() signal.
-     * Can be called by services to update device state during initialization.
-     */
+    /// Can be called in any thread
     void setState(Shared::DeviceState state);
-
     void setErrorState(const OathError &error);
 
     /// What addCredential() does if the device already has a credential with this name
     enum class IfExists : uint8_t { Overwrite, Refuse };
 
-    // OATH operations
     /// Called in the same thread right before a command that the key only carries out after a touch
     using OnTouchRequired = std::function<void()>;
     /// @return Whether somebody still wants to have the code
@@ -117,7 +103,6 @@ public:
     [[nodiscard]] OathResult<void> authenticateWithPassword(const QString &password);
     /**
      * @brief Writes a credential to the device
-     * @param data Credential data
      * @param ifExists A YubiKey overwrites a credential of the same name without asking. To refuse
      *        that, the names are read from the device right before the write.
      * @param cancelled Checked last before the write, because the device can be busy for long
@@ -157,14 +142,7 @@ Q_SIGNALS:
     /// requiresPassword() or hasValidPassword() has changed
     void passwordStateChanged();
 
-    /**
-     * @brief Emitted when device state changes
-     * @param newState New device state
-     *
-     * Allows tracking async initialization progress:
-     * - Connecting → Authenticating → FetchingCredentials → Ready
-     * - Any state → Error on failure
-     */
+    /// Also to Error with another reason than before, see lastError()
     void stateChanged(Shared::DeviceState newState);
 
 private:

@@ -13,7 +13,6 @@ namespace Daemon {
 
 std::optional<QString> QrCodeParser::parse(const QImage &image)
 {
-    // Check if image is valid
     if (image.isNull()) {
         return std::nullopt;
     }
@@ -25,7 +24,6 @@ std::optional<QString> QrCodeParser::parse(const QImage &image)
     // Try with RGB first (better quality)
     const QImage rgbImage = image.convertToFormat(QImage::Format_RGB888);
 
-    // Decode QR code using ZXing-C++
     const ZXing::ImageView zxingImage{
         rgbImage.bits(),
         rgbImage.width(),
@@ -44,8 +42,6 @@ std::optional<QString> QrCodeParser::parse(const QImage &image)
 
     if (!result.isValid()) {
         qCDebug(QrCodeParserLog) << "Failed with RGB, trying grayscale...";
-
-        // Try again with grayscale
         const QImage grayImage = image.convertToFormat(QImage::Format_Grayscale8);
         const ZXing::ImageView grayZxingImage{
             grayImage.bits(),

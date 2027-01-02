@@ -27,23 +27,13 @@
 namespace YubiKeyOath {
 namespace Daemon {
 
-// Forward declarations
 class CodeCalculation;
 class DeviceRegistry;
 class Notifier;
 class OathDatabase;
 class OathDeviceManager;
 
-/**
- * @brief Service responsible for credential operations on YubiKey devices
- *
- * Handles CRUD operations for OATH credentials:
- * - Retrieving credentials from connected/offline devices
- * - Generating TOTP/HOTP codes
- * - Adding new credentials
- * - Deleting credentials from devices
- * - Remembering the accounts of keys that are not plugged in, if the user wants that
- */
+/// The accounts of all keys and their codes. It also remembers the accounts of keys that are not plugged in, if the user wants that.
 class CredentialService : public QObject
 {
     Q_OBJECT

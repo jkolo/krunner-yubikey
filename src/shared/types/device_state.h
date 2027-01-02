@@ -10,17 +10,8 @@
 namespace YubiKeyOath {
 namespace Shared {
 
-/**
- * @brief Device lifecycle states
- *
- * Represents the current state of an OATH device throughout its lifecycle.
- * Enables async initialization and provides UI feedback during long operations.
- *
- * State transitions:
- * - Disconnected → Connecting → Authenticating → FetchingCredentials → Ready
- * - Any state → Error (on failure)
- * - Ready → Disconnected (on removal)
- */
+/// What the daemon does with a key: Connecting → Authenticating → FetchingCredentials → Ready. All states can change to Error and
+/// to Disconnected.
 enum class DeviceState : uint8_t {
     Disconnected = 0x00,        ///< Device physically disconnected or not initialized
     Connecting = 0x01,          ///< Establishing PC/SC connection (SCardConnect)
@@ -30,25 +21,10 @@ enum class DeviceState : uint8_t {
     Error = 0xFF,               ///< Initialization or operation failed
 };
 
-/**
- * @brief Converts device state to string representation
- *
- * Returns programmatic string for D-Bus serialization and logging.
- *
- * @param state Device state
- * @return String representation ("disconnected", "connecting", "authenticating",
- *         "fetching_credentials", "ready", "error")
- */
+/// @return A name for the log
 QString deviceStateToString(DeviceState state);
 
-/**
- * @brief Checks if device is in transitional state
- *
- * Transitional states indicate ongoing async operations.
- *
- * @param state Device state
- * @return true if Connecting, Authenticating, or FetchingCredentials
- */
+/// @return Whether the daemon is still busy with the key: Connecting, Authenticating or FetchingCredentials
 [[nodiscard]] bool isDeviceStateTransitional(DeviceState state);
 
 } // namespace Shared

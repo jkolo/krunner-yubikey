@@ -15,25 +15,20 @@ using namespace YubiKeyOath::Shared;
 
 std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString &uri)
 {
-    // Parse URI
     const QUrl url(uri.trimmed());
-
     if (!url.isValid()) {
         return std::unexpected(i18n("Invalid URI format"));
     }
 
-    // Check scheme
     if (url.scheme().toLower() != QStringLiteral("otpauth")) {
         return std::unexpected(i18n("URI must start with otpauth://"));
     }
 
-    // Parse type (host in URL)
     const QString type = url.host().toLower();
     if (type != QStringLiteral("totp") && type != QStringLiteral("hotp")) {
         return std::unexpected(i18n("Type must be 'totp' or 'hotp'"));
     }
 
-    // Parse label from path (remove leading /)
     QString label = url.path();
     if (label.startsWith(QLatin1Char('/'))) {
         label = label.mid(1);
@@ -47,18 +42,15 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
     const QUrlQuery query(url.query(QUrl::FullyEncoded).replace(QLatin1Char('+'), QStringLiteral("%20")));
     const auto parameter = [&query](const QString &name) { return query.queryItemValue(name, QUrl::FullyDecoded); };
 
-    // Extract secret (required)
     const QString secret = parameter(QStringLiteral("secret"));
     if (secret.isEmpty()) {
         return std::unexpected(i18n("Secret parameter is required"));
     }
 
-    // Build credential data
     OathCredentialData data;
     data.secret = secret;
     data.type = (type == QStringLiteral("totp")) ? OathType::TOTP : OathType::HOTP;
 
-    // Parse label into issuer and account
     // Format: "issuer:account" or just "account". The specification allows spaces before the account.
     const int colonPos = static_cast<int>(label.indexOf(QLatin1Char(':')));
     if (colonPos >= 0) {
@@ -69,7 +61,6 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
         data.account = std::move(label);
     }
 
-    // Override issuer if explicitly provided in query
     if (query.hasQueryItem(QStringLiteral("issuer"))) {
         const QString issuerParam = parameter(QStringLiteral("issuer"));
         if (!issuerParam.isEmpty()) {
@@ -77,11 +68,9 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
         }
     }
 
-    // Build full name
     data.name = data.issuer.isEmpty() ? data.account
                                       : data.issuer + QStringLiteral(":") + data.account;
 
-    // Parse algorithm (optional, default SHA1)
     if (query.hasQueryItem(QStringLiteral("algorithm"))) {
         const std::expected<OathAlgorithm, QString> algorithm = algorithmFromString(parameter(QStringLiteral("algorithm")));
         if (!algorithm) {
@@ -89,10 +78,9 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
         }
         data.algorithm = *algorithm;
     } else {
-        data.algorithm = OathAlgorithm::SHA1; // Default
+        data.algorithm = OathAlgorithm::SHA1;
     }
 
-    // Parse digits (optional, default 6)
     if (query.hasQueryItem(QStringLiteral("digits"))) {
         bool ok = false;
         const int digits = parameter(QStringLiteral("digits")).toInt(&ok);
@@ -101,10 +89,9 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
         }
         data.digits = digits;
     } else {
-        data.digits = 6; // Default
+        data.digits = 6;
     }
 
-    // Parse period for TOTP (optional, default 30)
     if (data.type == OathType::TOTP) {
         if (query.hasQueryItem(QStringLiteral("period"))) {
             bool ok = false;
@@ -114,11 +101,10 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
             }
             data.period = period;
         } else {
-            data.period = 30; // Default
+            data.period = 30;
         }
     }
 
-    // Parse counter for HOTP (required)
     if (data.type == OathType::HOTP) {
         if (!query.hasQueryItem(QStringLiteral("counter"))) {
             return std::unexpected(i18n("Counter parameter is required for HOTP"));
@@ -131,7 +117,6 @@ std::expected<OathCredentialData, QString> OtpauthUriParser::parse(const QString
         data.counter = static_cast<quint32>(counter);
     }
 
-    // Validate final data
     const QString validationError = data.validate();
     if (!validationError.isEmpty()) {
         return std::unexpected(validationError);

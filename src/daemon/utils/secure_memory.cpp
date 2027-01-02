@@ -16,17 +16,9 @@ void SecureMemory::wipeString(QString &str)
         return;
     }
 
-    // QString uses UTF-16 internally (QChar is 2 bytes)
-    // We need to wipe the underlying data buffer
-
-    // Get mutable data pointer (detaches if shared)
-    QChar *data = str.data();
+    QChar *data = str.data();  // a copy if somebody else uses the same string
     const qsizetype length = str.length();
-
-    // Wipe the character buffer
     explicit_bzero(data, static_cast<size_t>(length) * sizeof(QChar));
-
-    // Clear the string (deallocates)
     str.clear();
 }
 

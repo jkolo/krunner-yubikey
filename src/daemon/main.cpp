@@ -30,21 +30,12 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("jkolo"));
     QApplication::setOrganizationDomain(QStringLiteral("jkolo.pl"));
 
-    // Daemon should continue running even when dialogs are closed
+    QApplication::setDesktopFileName(QStringLiteral("pl.jkolo.yubikey.oath.daemon"));  // The portal knows us by it
     QApplication::setQuitOnLastWindowClosed(false);
-
-    // Set translation domain for i18n
     KLocalizedString::setApplicationDomain("yubikey_oath");
 
-    // Set desktop file name for XDG Portal app ID
-    QApplication::setDesktopFileName(QStringLiteral("pl.jkolo.yubikey.oath.daemon"));
-
-    // Create service
     const YubiKeyOath::Daemon::OathDBusService service;
-
-    // Register on session bus
     QDBusConnection connection = QDBusConnection::sessionBus();
-
     if (!connection.registerService(QStringLiteral("pl.jkolo.yubikey.oath.daemon"))) {
         qCritical() << "Could not register D-Bus service:"
                     << connection.lastError().message();

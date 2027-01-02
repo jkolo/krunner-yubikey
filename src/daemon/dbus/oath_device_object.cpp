@@ -4,239 +4,159 @@
  */
 
 #include "oath_device_object.h"
+
+#include "deviceadaptor.h"         // generated from the XML file
+#include "devicesessionadaptor.h"  // this one, too
+#include "logging_categories.h"
+#include "oath/oath_device.h"
+#include "oath/oath_device_manager.h"
 #include "services/credential_service.h"
 #include "services/device_registry.h"
 #include "services/password_service.h"
-#include "oath/oath_device.h"
-#include "oath/oath_device_manager.h"
-#include "../ui/error_text.h"
-#include "../ui/key_dialogs.h"
-#include "types/device_state.h"
-#include "logging_categories.h"
-#include "deviceadaptor.h"         // Auto-generated D-Bus adaptor for Device interface
-#include "devicesessionadaptor.h"  // Auto-generated D-Bus adaptor for DeviceSession interface
+#include "ui/error_text.h"
+#include "ui/key_dialogs.h"
 
 #include <KLocalizedString>
-#include <QDBusConnection>
+
 #include <QDBusError>
 #include <QDBusMessage>
-#include <QMetaObject>
+#include <QMetaClassInfo>
+#include <QMetaProperty>
+
+#include <optional>
 #include <utility>
 
 namespace YubiKeyOath {
 namespace Daemon {
 
-static constexpr const char *DEVICE_INTERFACE = "pl.jkolo.yubikey.oath.Device";
-static constexpr const char *DEVICE_SESSION_INTERFACE = "pl.jkolo.yubikey.oath.DeviceSession";
 static const QString ERROR = QStringLiteral("Error");
 
-OathDeviceObject::OathDeviceObject(QString deviceId,
-                                         QString objectPath,
-                                         const ActionTools &tools,
-                                         KeyDialogs &dialogs,
-                                         QDBusConnection connection)
+OathDeviceObject::OathDeviceObject(QString deviceId, QString objectPath, const ActionTools &tools, KeyDialogs &dialogs,
+                                   QDBusConnection connection)
     : m_deviceId(std::move(deviceId))
+    , m_objectPath(std::move(objectPath))
     , m_tools(tools)
     , m_dialogs(dialogs)
     , m_connection(std::move(connection))
-    , m_objectPath(std::move(objectPath))
-    , m_id(m_objectPath.section(QLatin1Char('/'), -1))  // Extract last segment of path
+    , m_info(m_tools.registry->device(m_deviceId))
 {
-    qCDebug(OathDaemonLog) << "OathDeviceObject: Constructing for device:" << m_deviceId
-                              << "at path:" << m_objectPath;
-
-    // Create D-Bus adaptors for Device and DeviceSession interfaces
-    // These automatically register pl.jkolo.yubikey.oath.Device and pl.jkolo.yubikey.oath.DeviceSession
     new DeviceAdaptor(this);
     new DeviceSessionAdaptor(this);
-    qCDebug(OathDaemonLog) << "OathDeviceObject: DeviceAdaptor and DeviceSessionAdaptor created";
-
-    const Shared::DeviceInfo info = m_tools.registry->device(m_deviceId);
-    m_requiresPassword = info.requiresPassword;
-    m_hasValidPassword = info.hasValidPassword;
-    setDetails(info);
-    setLastSeen(info.lastSeen);
-
-    if (info.isConnected()) {
-        connectToDevice();
-    }
+    connectToDevice();
 }
 
 OathDeviceObject::~OathDeviceObject()
 {
-    qCDebug(OathDaemonLog) << "OathDeviceObject: Destructor for device:" << m_deviceId;
-    unregisterObject();
+    if (!m_told.isEmpty()) {  // or else the path belongs to another object
+        m_connection.unregisterObject(m_objectPath);
+    }
 }
 
 bool OathDeviceObject::registerObject()
 {
-    if (m_registered) {
-        qCWarning(OathDaemonLog) << "OathDeviceObject: Already registered:" << m_deviceId;
-        return true;
-    }
-
-    // Register on D-Bus using adaptor (exports interfaces defined in XML)
-    // Using ExportAdaptors ensures we use the interface name from the adaptor's Q_CLASSINFO,
-    // not the C++ class name
     if (!m_connection.registerObject(m_objectPath, this, QDBusConnection::ExportAdaptors)) {
-        qCCritical(OathDaemonLog) << "OathDeviceObject: Failed to register at"
-                                     << m_objectPath << ":" << m_connection.lastError().message();
+        qCCritical(OathDaemonLog) << "OathDeviceObject: Could not register" << m_objectPath << "-" << m_connection.lastError().message();
         return false;
     }
-
-    m_registered = true;
-    qCInfo(OathDaemonLog) << "OathDeviceObject: Registered successfully:" << m_deviceId
-                             << "at" << m_objectPath;
-
+    m_told = interfaces();
     return true;
 }
 
-void OathDeviceObject::unregisterObject()
+InterfacePropertiesMap OathDeviceObject::interfaces() const
 {
-    if (!m_registered) {
+    InterfacePropertiesMap interfaces;
+    const auto adaptors = findChildren<QDBusAbstractAdaptor *>(Qt::FindDirectChildrenOnly);
+    for (const QDBusAbstractAdaptor *const adaptor : adaptors) {
+        const QMetaObject &type = *adaptor->metaObject();
+        QVariantMap &properties = interfaces[QString::fromLatin1(type.classInfo(type.indexOfClassInfo("D-Bus Interface")).value())];
+        for (int i = type.propertyOffset(); i < type.propertyCount(); ++i) {
+            properties.insert(QString::fromLatin1(type.property(i).name()), type.property(i).read(adaptor));
+        }
+    }
+    return interfaces;
+}
+
+void OathDeviceObject::connectToDevice()
+{
+    const OathDevice *const device = m_tools.devices->getDevice(m_deviceId);
+    if (!device) {
         return;
     }
 
-    m_connection.unregisterObject(m_objectPath);
-    m_registered = false;
-    qCDebug(OathDaemonLog) << "OathDeviceObject: Unregistered:" << m_deviceId;
+    const Shared::DeviceInfo info = m_tools.registry->device(m_deviceId);
+    m_info.deviceName = info.deviceName;
+    m_info.firmwareVersion = info.firmwareVersion;
+    m_info.serialNumber = info.serialNumber;
+    m_info.model = info.model;
+    m_info.formFactor = info.formFactor;
+    m_info.lastSeen = info.lastSeen;
+    tellChanges();  // before the state changes, because clients then look at the time, too
+
+    const auto update = [this, device] {
+        // The signals come from a worker, so the key can be unplugged by now
+        if (m_tools.devices->getDevice(m_deviceId) == device) {
+            const std::optional<OathError> error = device->lastError();
+            m_info.requiresPassword = device->requiresPassword();
+            m_info.hasValidPassword = device->hasValidPassword();
+            tellChanges();
+            setState(device->state(), error ? errorText(*error) : QString());
+        }
+    };
+    disconnect(device, nullptr, this, nullptr);  // This may be the same device as the last time
+    connect(device, &OathDevice::passwordStateChanged, this, update);
+    connect(device, &OathDevice::stateChanged, this, update);
+    update();
 }
 
-QString OathDeviceObject::objectPath() const
+void OathDeviceObject::disconnectFromDevice()
 {
-    return m_objectPath;
-}
-
-QString OathDeviceObject::name() const
-{
-    return m_name;
-}
-
-quint8 OathDeviceObject::state() const
-{
-    return m_state;
-}
-
-QString OathDeviceObject::stateMessage() const
-{
-    return m_stateMessage;
-}
-
-bool OathDeviceObject::requiresPassword() const
-{
-    return m_requiresPassword;
-}
-
-bool OathDeviceObject::hasValidPassword() const
-{
-    return m_hasValidPassword;
-}
-
-QString OathDeviceObject::firmwareVersionString() const
-{
-    return m_firmwareVersion.toString();
-}
-
-quint32 OathDeviceObject::serialNumber() const
-{
-    return m_serialNumber;
-}
-
-QString OathDeviceObject::id() const
-{
-    return m_id;
-}
-
-QString OathDeviceObject::deviceModelString() const
-{
-    return m_model.name();
-}
-
-quint32 OathDeviceObject::deviceModelCode() const
-{
-    return m_model.code();
-}
-
-QString OathDeviceObject::iconName() const
-{
-    return m_model.iconName();
-}
-
-bool OathDeviceObject::supportsPassword() const
-{
-    return m_model.supportsPassword();
-}
-
-QString OathDeviceObject::formFactorString() const
-{
-    return m_formFactor;
-}
-
-QStringList OathDeviceObject::capabilitiesList() const
-{
-    return m_model.capabilities();
-}
-
-qint64 OathDeviceObject::lastSeen() const
-{
-    return m_lastSeen.isValid() ? m_lastSeen.toMSecsSinceEpoch() : 0;
+    m_info.lastSeen = m_tools.registry->device(m_deviceId).lastSeen;
+    tellChanges();
+    setState(Shared::DeviceState::Disconnected);
+    m_info.hasValidPassword = true;  // It can be another one when the device comes back
+    tellChanges();
 }
 
 void OathDeviceObject::setName(const QString &name)
 {
     const QString newName = name.trimmed();
-    if (newName == m_name) {
+    if (newName == m_info.deviceName) {
         return;
     }
     if (!m_tools.registry->rename(m_deviceId, newName)) {
-        qCWarning(OathDaemonLog) << "OathDeviceObject: Failed to set name for device:" << m_deviceId;
+        qCWarning(OathDaemonLog) << "OathDeviceObject: Could not rename device" << m_deviceId;
         return;
     }
-    m_name = newName;
-    emitPropertiesChanged(DEVICE_INTERFACE, {{QStringLiteral("Name"), m_name}});
+    m_info.deviceName = newName;
+    tellChanges();
 }
 
-void OathDeviceObject::setDetails(const Shared::DeviceInfo &info)
+void OathDeviceObject::setState(Shared::DeviceState state, const QString &message)
 {
-    const QVariantMap before = details();
-    m_name = info.deviceName;
-    m_firmwareVersion = info.firmwareVersion;
-    m_serialNumber = info.serialNumber;
-    m_model = info.model;
-    m_formFactor = info.formFactor;
-
-    QVariantMap changed = details();
-    changed.removeIf([&before](const auto &property) { return before.value(property.key()) == property.value(); });
-    emitPropertiesChanged(DEVICE_INTERFACE, changed);
+    m_info.state = state;
+    m_stateMessage = message;
+    tellChanges();
 }
 
-void OathDeviceObject::setState(quint8 state, const QString &message)
+void OathDeviceObject::tellChanges()
 {
-    QVariantMap changed;
-    if (m_state != state) {
-        m_state = state;
-        changed.insert(QStringLiteral("State"), QVariant::fromValue(m_state));
+    if (m_told.isEmpty()) {
+        return;
     }
-    if (m_stateMessage != message) {
-        m_stateMessage = message;
-        changed.insert(QStringLiteral("StateMessage"), m_stateMessage);
-    }
-    emitPropertiesChanged(DEVICE_SESSION_INTERFACE, changed);
-}
-
-void OathDeviceObject::setRequiresPassword(bool requiresPassword)
-{
-    if (m_requiresPassword != requiresPassword) {
-        m_requiresPassword = requiresPassword;
-        emitPropertiesChanged(DEVICE_INTERFACE, {{QStringLiteral("RequiresPassword"), m_requiresPassword}});
-    }
-}
-
-void OathDeviceObject::setHasValidPassword(bool hasValidPassword)
-{
-    if (m_hasValidPassword != hasValidPassword) {
-        m_hasValidPassword = hasValidPassword;
-        emitPropertiesChanged(DEVICE_SESSION_INTERFACE, {{QStringLiteral("HasValidPassword"), m_hasValidPassword}});
+    const InterfacePropertiesMap before = std::exchange(m_told, interfaces());
+    for (const auto &[interface, properties] : std::as_const(m_told).asKeyValueRange()) {
+        const QVariantMap known = before.value(interface);
+        QVariantMap changed = properties;
+        changed.removeIf([&known](const auto &property) { return known.value(property.key()) == property.value(); });
+        if (changed.isEmpty()) {
+            continue;
+        }
+        QDBusMessage signal = QDBusMessage::createSignal(m_objectPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                         QStringLiteral("PropertiesChanged"));
+        signal << interface << changed << QStringList();
+        if (!m_connection.send(signal)) {
+            qCWarning(OathDaemonLog) << "OathDeviceObject: Could not tell about changes of" << changed.keys() << "at" << m_objectPath;
+        }
     }
 }
 
@@ -267,21 +187,18 @@ bool OathDeviceObject::replyLater(QFuture<OathResult<void>> operation)
 
 void OathDeviceObject::Forget()
 {
-    qCDebug(OathDaemonLog) << "OathDeviceObject: Forget device:" << m_deviceId;
-
     m_tools.registry->forget(m_deviceId);
-
     // OathManagerObject has deleted this object by now
 }
 
 Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
-                                                               const QString &secret,
-                                                               const QString &type,
-                                                               const QString &algorithm,
-                                                               int digits,
-                                                               int period,
-                                                               int counter,
-                                                               bool requireTouch)
+                                                            const QString &secret,
+                                                            const QString &type,
+                                                            const QString &algorithm,
+                                                            int digits,
+                                                            int period,
+                                                            int counter,
+                                                            bool requireTouch)
 {
     const QString typeName = type.isEmpty() ? QStringLiteral("TOTP") : type.toUpper();
     if (typeName != QLatin1StringView("TOTP") && typeName != QLatin1StringView("HOTP")) {
@@ -319,105 +236,6 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
             client.send(request.createReply(QVariant::fromValue(result)));
         });
     return {};  // ignored, because the reply is delayed
-}
-
-void OathDeviceObject::connectToDevice()
-{
-    qCDebug(OathDaemonLog) << "OathDeviceObject: Connecting to device:" << m_deviceId;
-
-    const auto *device = m_tools.devices->getDevice(m_deviceId);
-    if (!device) {
-        qCWarning(OathDaemonLog) << "OathDeviceObject: Device not available:" << m_deviceId;
-        // Set disconnected state
-        setState(static_cast<quint8>(Shared::DeviceState::Disconnected), QString());
-        return;
-    }
-
-    const Shared::DeviceInfo info = m_tools.registry->device(m_deviceId);
-    setDetails(info);
-    setLastSeen(info.lastSeen);
-
-    // Disconnect any previous connections to avoid duplicates
-    // (Qt's connect with lambda creates new connection each time)
-    disconnect(device, nullptr, this, nullptr);
-
-    const auto update = [this, device] {
-        // The signals come from a worker, so the key can be unplugged by now
-        if (m_tools.devices->getDevice(m_deviceId) == device) {
-            const std::optional<OathError> error = device->lastError();
-            setRequiresPassword(device->requiresPassword());
-            setHasValidPassword(device->hasValidPassword());
-            setState(static_cast<quint8>(device->state()), error ? errorText(*error) : QString());
-        }
-    };
-    connect(device, &OathDevice::passwordStateChanged, this, update);
-    connect(device, &OathDevice::stateChanged, this, update);
-    update();
-
-    qCDebug(OathDaemonLog) << "OathDeviceObject: Connected to device:" << m_deviceId
-                              << "state:" << static_cast<int>(device->state());
-}
-
-void OathDeviceObject::disconnectFromDevice()
-{
-    setLastSeen(m_tools.registry->device(m_deviceId).lastSeen);
-    setState(static_cast<quint8>(Shared::DeviceState::Disconnected), QString());
-    setHasValidPassword(true);  // It can be another one when the device comes back
-}
-
-void OathDeviceObject::setLastSeen(const QDateTime &time)
-{
-    if (m_lastSeen != time) {
-        m_lastSeen = time;
-        emitPropertiesChanged(DEVICE_SESSION_INTERFACE, {{QStringLiteral("LastSeen"), lastSeen()}});
-    }
-}
-
-QVariantMap OathDeviceObject::details() const
-{
-    return {
-        {QStringLiteral("Name"), m_name},
-        {QStringLiteral("FirmwareVersion"), m_firmwareVersion.toString()},
-        {QStringLiteral("SerialNumber"), m_serialNumber},
-        {QStringLiteral("DeviceModel"), deviceModelString()},
-        {QStringLiteral("DeviceModelCode"), deviceModelCode()},
-        {QStringLiteral("IconName"), iconName()},
-        {QStringLiteral("SupportsPassword"), supportsPassword()},
-        {QStringLiteral("FormFactor"), formFactorString()},
-        {QStringLiteral("Capabilities"), capabilitiesList()},
-    };
-}
-
-QMap<QString, QVariantMap> OathDeviceObject::interfaces() const
-{
-    QVariantMap device = details();
-    device.insert(QStringLiteral("ID"), m_id);
-    device.insert(QStringLiteral("RequiresPassword"), m_requiresPassword);
-    const QVariantMap session{
-        {QStringLiteral("State"), QVariant::fromValue(m_state)},
-        {QStringLiteral("StateMessage"), m_stateMessage},
-        {QStringLiteral("HasValidPassword"), m_hasValidPassword},
-        {QStringLiteral("LastSeen"), lastSeen()},
-    };
-    return {
-        {QString::fromLatin1(DEVICE_INTERFACE), device},
-        {QString::fromLatin1(DEVICE_SESSION_INTERFACE), session},
-    };
-}
-
-void OathDeviceObject::emitPropertiesChanged(const char *interface, const QVariantMap &properties)
-{
-    if (!m_registered || properties.isEmpty()) {
-        return;
-    }
-    QDBusMessage signal = QDBusMessage::createSignal(m_objectPath, QStringLiteral("org.freedesktop.DBus.Properties"),
-                                                     QStringLiteral("PropertiesChanged"));
-    signal << QString::fromLatin1(interface) << properties << QStringList();
-    if (!m_connection.send(signal)) {
-        qCWarning(OathDaemonLog) << "OathDeviceObject: Could not tell about changes of" << properties.keys() << "at" << m_objectPath;
-        return;
-    }
-    qCDebug(OathDaemonLog) << "OathDeviceObject: Changed" << properties.keys() << "at" << m_objectPath;
 }
 
 } // namespace Daemon

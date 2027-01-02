@@ -492,6 +492,7 @@ private Q_SLOTS:
         QTRY_VERIFY(tools().devices->getDevice(KEY_ID) && tools().devices->getDevice(KEY_ID)->state() == DeviceState::Ready);
         QCOMPARE(tools().registry->devices().size(), 2);
         QCOMPARE(m_wallet->password(otherEntry), "password");
+        QVERIFY(QDBusConnection::sessionBus().objectRegisteredAt(pathOf(OTHER_ID, otherSerialNumber)));
     }
 
     /// It gets connected to through the second reader with its new ID, while the daemon knows it by the old one in the first

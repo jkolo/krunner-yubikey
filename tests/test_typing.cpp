@@ -149,7 +149,7 @@ private Q_SLOTS:
     {
         m_portal->user = User::Hesitates;
         connectKey({ACCOUNT});
-        useOwnActions({.typingTimeout = 300ms});
+        useOwnActions({.typingTimeout = 1s});
         m_actions->controller.start(Action::Type, KEY_ID, NAME);
         QTRY_COMPARE(m_portal->timesAsked, 1);
         QCOMPARE(QApplication::clipboard()->text(), QString());

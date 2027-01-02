@@ -38,7 +38,7 @@ Shows whether the dependencies are complete. For everything else the tests are j
 - **Public mirror:** GitHub `github.com/jkolo/yubikey-oath-krunner` (auto-mirrored from GitLab; releases feed the AUR package `krunner-yubikey-oath`)
 - **Tags:** `v{MAJOR}.{MINOR}.{PATCH}`
 
-**Release steps:** bump version in `CMakeLists.txt` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually (generates tarball) → update AUR with new version + tarball SHA256.
+**Release steps:** bump version in `CMakeLists.txt` → update `CHANGELOG.md` → commit `chore: release version X.Y.Z` → `git tag -a vX.Y.Z` → push to GitLab (GitHub auto-mirrors) → create GitHub release manually, once the tag is there (generates tarball) → update AUR with new version + tarball SHA256. Details: `docs/CI_CD.md`.
 
 ## Architecture
 

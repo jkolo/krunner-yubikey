@@ -242,8 +242,8 @@ Użytkownik polecił wydanie 2027-01-02. Otwarte zostały decyzje oznaczone jako
   poza ostatnią pozycją.
 - **Komunikat przy aktualizacji:** stara usługa działa do ponownego zalogowania. Okno ustawień mówi o tym samo, a w pliku
   `.install` warto podać polecenie `systemctl --user restart`.
-- **Decyzja: zadania wydania w GitLabie.** `package:tarball` i dalsze nie mogą dziś zadziałać (`docs/CI_CD.md`), a uruchamia je każdy
-  wypchnięty tag. Albo je naprawić, albo usunąć i wydawać ręcznie, jak dotąd.
+- **Zadania wydania w GitLabie** i ich trzy skrypty usunięte po wydaniu 3.0.0, bo nie mogły zadziałać. Wydanie jest ręczne
+  (`docs/CI_CD.md`).
 - **`k8s/`** usunięte razem ze `scripts/k8s-deploy.sh`, bo te zadania nigdy nie działały.
 - **Metadane:** plik `.desktop` runnera podaje autora i publiczny adres na GitHubie.
 - **Przebiegi na GitLabie** nie ruszają, bo żaden runner nie ma znacznika `docker`. Lokalnie sprawdzono kontener i polecenia zadań.

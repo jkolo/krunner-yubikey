@@ -60,9 +60,5 @@ rc.cpp
 # Logs
 *.log
 
-# Container artifacts
-dist/
-.github-release-url.txt
-
 # Coverage reports
 coverage-report/

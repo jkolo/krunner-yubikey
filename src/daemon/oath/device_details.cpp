@@ -130,7 +130,7 @@ OathResult<DeviceDetails> readYubiKeyDetails(const CommandSender &send, const Ve
 
     details.model = DeviceModel::yubiKey(details.firmwareVersion, formFactor, hasNfc);
     details.formFactor = formFactor & 0x0F;
-    qCDebug(YubiKeyOathDeviceLog) << "The key is a" << details.model.name() << "with firmware" << details.firmwareVersion.toString()
+    qCDebug(OathDeviceLog) << "The key is a" << details.model.name() << "with firmware" << details.firmwareVersion.toString()
                                   << "- form factor:" << formFactor << "NFC:" << hasNfc
                                   << "serial number known:" << (details.serialNumber != 0)
                                   << "answered everything:" << details.isComplete;

@@ -57,7 +57,7 @@ OathResult<ResponseApdu> YkOathSession::send(const CommandApdu &command)
         return std::unexpected(OathError{.kind = OathError::Kind::InvalidData});
     }
     QByteArray bytes = command.toBytes();
-    qCDebug(YubiKeyOathDeviceLog) << "Sending to device" << m_selected.deviceId << SecureLogging::safeApduInfo(bytes);
+    qCDebug(OathDeviceLog) << "Sending to device" << m_selected.deviceId << SecureLogging::safeApduInfo(bytes);
 
     QByteArray data;
     for (int part = 0; part < MAX_PARTS; ++part) {
@@ -75,7 +75,7 @@ OathResult<ResponseApdu> YkOathSession::send(const CommandApdu &command)
         }
         bytes = CommandApdu{.instruction = m_dialect.nextPartInstruction}.toBytes();
     }
-    qCWarning(YubiKeyOathDeviceLog) << "The answer of device" << m_selected.deviceId << "has no end";
+    qCWarning(OathDeviceLog) << "The answer of device" << m_selected.deviceId << "has no end";
     return std::unexpected(OathError{.kind = OathError::Kind::Protocol});
 }
 
@@ -88,8 +88,8 @@ OathResult<QByteArray> YkOathSession::ask(const CommandApdu &command)
     if (!response->isSuccess()) {
         const OathError error = OathProtocol::errorOf(command, response->statusWord);
         // The caller knows whether it has to be reported
-        qCDebug(YubiKeyOathDeviceLog) << "Device" << m_selected.deviceId << "refuses" << SecureLogging::safeApduInfo(command.toBytes())
-                                      << "with" << Qt::hex << response->statusWord << "-" << error;
+        qCDebug(OathDeviceLog) << "Device" << m_selected.deviceId << "refuses" << SecureLogging::safeApduInfo(command.toBytes())
+                               << "with" << Qt::hex << response->statusWord << "-" << error;
         return std::unexpected(error);
     }
     return response->data;
@@ -122,7 +122,7 @@ OathResult<void> YkOathSession::unlock(const QString &password)
     }
     // The key has to know the password, too. Otherwise it could be another one that accepts any password.
     if (OathProtocol::parseValidateResponse(*answer) != hmac(challenge, key)) {
-        qCWarning(YubiKeyOathDeviceLog) << "Device" << m_selected.deviceId << "did not prove that it knows the password";
+        qCWarning(OathDeviceLog) << "Device" << m_selected.deviceId << "did not prove that it knows the password";
         return std::unexpected(OathError{.kind = OathError::Kind::WrongPassword});
     }
     return {};

@@ -42,14 +42,14 @@ OathDeviceObject::OathDeviceObject(QString deviceId,
     , m_objectPath(std::move(objectPath))
     , m_id(m_objectPath.section(QLatin1Char('/'), -1))  // Extract last segment of path
 {
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Constructing for device:" << m_deviceId
+    qCDebug(OathDaemonLog) << "OathDeviceObject: Constructing for device:" << m_deviceId
                               << "at path:" << m_objectPath;
 
     // Create D-Bus adaptors for Device and DeviceSession interfaces
     // These automatically register pl.jkolo.yubikey.oath.Device and pl.jkolo.yubikey.oath.DeviceSession
     new DeviceAdaptor(this);
     new DeviceSessionAdaptor(this);
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: DeviceAdaptor and DeviceSessionAdaptor created";
+    qCDebug(OathDaemonLog) << "OathDeviceObject: DeviceAdaptor and DeviceSessionAdaptor created";
 
     const Shared::DeviceInfo info = m_tools.registry->device(m_deviceId);
     m_requiresPassword = info.requiresPassword;
@@ -64,14 +64,14 @@ OathDeviceObject::OathDeviceObject(QString deviceId,
 
 OathDeviceObject::~OathDeviceObject()
 {
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Destructor for device:" << m_deviceId;
+    qCDebug(OathDaemonLog) << "OathDeviceObject: Destructor for device:" << m_deviceId;
     unregisterObject();
 }
 
 bool OathDeviceObject::registerObject()
 {
     if (m_registered) {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Already registered:" << m_deviceId;
+        qCWarning(OathDaemonLog) << "OathDeviceObject: Already registered:" << m_deviceId;
         return true;
     }
 
@@ -79,13 +79,13 @@ bool OathDeviceObject::registerObject()
     // Using ExportAdaptors ensures we use the interface name from the adaptor's Q_CLASSINFO,
     // not the C++ class name
     if (!m_connection.registerObject(m_objectPath, this, QDBusConnection::ExportAdaptors)) {
-        qCCritical(OathDaemonLog) << "YubiKeyDeviceObject: Failed to register at"
+        qCCritical(OathDaemonLog) << "OathDeviceObject: Failed to register at"
                                      << m_objectPath << ":" << m_connection.lastError().message();
         return false;
     }
 
     m_registered = true;
-    qCInfo(OathDaemonLog) << "YubiKeyDeviceObject: Registered successfully:" << m_deviceId
+    qCInfo(OathDaemonLog) << "OathDeviceObject: Registered successfully:" << m_deviceId
                              << "at" << m_objectPath;
 
     return true;
@@ -99,7 +99,7 @@ void OathDeviceObject::unregisterObject()
 
     m_connection.unregisterObject(m_objectPath);
     m_registered = false;
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Unregistered:" << m_deviceId;
+    qCDebug(OathDaemonLog) << "OathDeviceObject: Unregistered:" << m_deviceId;
 }
 
 QString OathDeviceObject::objectPath() const
@@ -189,7 +189,7 @@ void OathDeviceObject::setName(const QString &name)
         return;
     }
     if (!m_tools.registry->rename(m_deviceId, newName)) {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Failed to set name for device:" << m_deviceId;
+        qCWarning(OathDaemonLog) << "OathDeviceObject: Failed to set name for device:" << m_deviceId;
         return;
     }
     m_name = newName;
@@ -267,7 +267,7 @@ bool OathDeviceObject::replyLater(QFuture<OathResult<void>> operation)
 
 void OathDeviceObject::Forget()
 {
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Forget device:" << m_deviceId;
+    qCDebug(OathDaemonLog) << "OathDeviceObject: Forget device:" << m_deviceId;
 
     m_tools.registry->forget(m_deviceId);
 
@@ -323,11 +323,11 @@ Shared::AddCredentialResult OathDeviceObject::AddCredential(const QString &name,
 
 void OathDeviceObject::connectToDevice()
 {
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Connecting to device:" << m_deviceId;
+    qCDebug(OathDaemonLog) << "OathDeviceObject: Connecting to device:" << m_deviceId;
 
     const auto *device = m_tools.devices->getDevice(m_deviceId);
     if (!device) {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Device not available:" << m_deviceId;
+        qCWarning(OathDaemonLog) << "OathDeviceObject: Device not available:" << m_deviceId;
         // Set disconnected state
         setState(static_cast<quint8>(Shared::DeviceState::Disconnected), QString());
         return;
@@ -354,7 +354,7 @@ void OathDeviceObject::connectToDevice()
     connect(device, &OathDevice::stateChanged, this, update);
     update();
 
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Connected to device:" << m_deviceId
+    qCDebug(OathDaemonLog) << "OathDeviceObject: Connected to device:" << m_deviceId
                               << "state:" << static_cast<int>(device->state());
 }
 
@@ -414,10 +414,10 @@ void OathDeviceObject::emitPropertiesChanged(const char *interface, const QVaria
                                                      QStringLiteral("PropertiesChanged"));
     signal << QString::fromLatin1(interface) << properties << QStringList();
     if (!m_connection.send(signal)) {
-        qCWarning(OathDaemonLog) << "YubiKeyDeviceObject: Could not tell about changes of" << properties.keys() << "at" << m_objectPath;
+        qCWarning(OathDaemonLog) << "OathDeviceObject: Could not tell about changes of" << properties.keys() << "at" << m_objectPath;
         return;
     }
-    qCDebug(OathDaemonLog) << "YubiKeyDeviceObject: Changed" << properties.keys() << "at" << m_objectPath;
+    qCDebug(OathDaemonLog) << "OathDeviceObject: Changed" << properties.keys() << "at" << m_objectPath;
 }
 
 } // namespace Daemon

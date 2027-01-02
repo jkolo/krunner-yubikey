@@ -43,7 +43,7 @@ LONG connectTo(SCARDCONTEXT context, const QString &readerName, SCARDHANDLE &car
 
 OathError toOathError(LONG error)
 {
-    qCDebug(YubiKeyPcscLog) << "PC/SC error" << Qt::hex << error;  // The caller knows whether it has to be reported
+    qCDebug(PcscLog) << "PC/SC error" << Qt::hex << error;  // The caller knows whether it has to be reported
     switch (error) {
     case SCARD_W_REMOVED_CARD:
     case SCARD_E_NO_SMARTCARD:
@@ -99,7 +99,7 @@ OathResult<void> CardConnection::beginTransaction()
 {
     LONG error = tryToBeginTransaction();
     for (int i = 0; error == SCARD_W_RESET_CARD && i < MAX_RECONNECTS; ++i) {
-        qCInfo(YubiKeyPcscLog) << "Another application has reset the card in" << m_readerName;
+        qCInfo(PcscLog) << "Another application has reset the card in" << m_readerName;
         error = reconnect();
         if (error == SCARD_S_SUCCESS) {
             error = tryToBeginTransaction();
@@ -145,7 +145,7 @@ LONG CardConnection::reconnect()
 void CardConnection::endTransaction()
 {
     if (const LONG error = SCardEndTransaction(m_card, SCARD_LEAVE_CARD); error != SCARD_S_SUCCESS) {
-        qCWarning(YubiKeyPcscLog) << "Could not end the transaction, error" << Qt::hex << error;
+        qCWarning(PcscLog) << "Could not end the transaction, error" << Qt::hex << error;
     }
 }
 

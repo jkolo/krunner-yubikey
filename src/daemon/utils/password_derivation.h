@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef YUBIKEY_OATH_PASSWORD_DERIVATION_H
-#define YUBIKEY_OATH_PASSWORD_DERIVATION_H
+#pragma once
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -79,5 +78,3 @@ inline QByteArray deriveKeyPbkdf2(const QByteArray &password,
 } // namespace PasswordDerivation
 } // namespace Daemon
 } // namespace YubiKeyOath
-
-#endif // YUBIKEY_OATH_PASSWORD_DERIVATION_H

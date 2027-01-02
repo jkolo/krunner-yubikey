@@ -224,17 +224,11 @@ private:
 
     std::map<QString, Card> m_cards;  ///< by the name of the reader
 
-    // Use std::unordered_map for unique_ptr support (Qt containers don't support move-only types)
-    struct QStringHash {
-        std::size_t operator()(const QString &key) const noexcept {
-            return qHash(key);
-        }
-    };
     struct ManagedDevice {
         std::unique_ptr<OathDevice> device;
         int leases = 0;
     };
-    std::unordered_map<QString, ManagedDevice, QStringHash> m_devices;  ///< by device ID
+    std::unordered_map<QString, ManagedDevice> m_devices;  ///< by device ID
     std::vector<ManagedDevice> m_retiredDevices;
 
     mutable QMutex m_devicesMutex;  ///< Protects m_devices and m_retiredDevices

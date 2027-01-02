@@ -8,7 +8,6 @@
 #include "../utils/base32.h"
 
 #include <QString>
-#include <QDebug>
 #include <KLocalizedString>
 
 #include <expected>
@@ -78,25 +77,7 @@ struct OathCredentialData {
 
         return {}; // Valid
     }
-
 };
-
-// QDebug operator for debug output
-inline QDebug operator<<(QDebug debug, const OathCredentialData &data) {
-    const QDebugStateSaver saver(debug);
-    debug.nospace() << "OathCredentialData("
-                    << "name=" << data.name
-                    << ", issuer=" << data.issuer
-                    << ", account=" << data.account
-                    << ", type=" << (data.type == OathType::TOTP ? "TOTP" : "HOTP")
-                    << ", algorithm=" << static_cast<int>(data.algorithm)
-                    << ", digits=" << data.digits
-                    << ", period=" << data.period
-                    << ", counter=" << data.counter
-                    << ", requireTouch=" << data.requireTouch
-                    << ")";
-    return debug;
-}
 
 /// @param name In upper or lower case
 /// @return The algorithm, or a text for the user if there is none of this name

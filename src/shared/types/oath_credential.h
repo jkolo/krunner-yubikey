@@ -7,7 +7,6 @@
 
 #include <QString>
 #include <QList>
-#include <QDebug>
 #include "oath_credential_data.h"
 
 namespace YubiKeyOath {
@@ -28,13 +27,6 @@ struct OathCredential {
     OathAlgorithm algorithm = OathAlgorithm::SHA1;   ///< Hash algorithm
     OathType type = OathType::TOTP;                  ///< Credential type
 };
-
-// QDebug operator for debug output
-inline QDebug operator<<(QDebug debug, const OathCredential &cred) {
-    const QDebugStateSaver saver(debug);
-    debug.nospace() << "OathCredential(" << cred.originalName << ")";
-    return debug;
-}
 
 } // namespace Shared
 } // namespace YubiKeyOath

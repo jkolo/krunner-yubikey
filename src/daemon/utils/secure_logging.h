@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef YUBIKEY_OATH_SECURE_LOGGING_H
-#define YUBIKEY_OATH_SECURE_LOGGING_H
+#pragma once
 
 #include <QString>
 #include <QByteArray>
@@ -62,5 +61,3 @@ inline QString safeApduInfo(const QByteArray &command)
 } // namespace SecureLogging
 } // namespace Daemon
 } // namespace YubiKeyOath
-
-#endif // YUBIKEY_OATH_SECURE_LOGGING_H

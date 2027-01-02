@@ -13,10 +13,10 @@ Q_LOGGING_CATEGORY(OathDaemonLog, "pl.jkolo.yubikey.oath.daemon.daemon", QtWarni
 
 // OATH components
 Q_LOGGING_CATEGORY(OathDeviceManagerLog, "pl.jkolo.yubikey.oath.daemon.manager", QtWarningMsg)
-Q_LOGGING_CATEGORY(YubiKeyOathDeviceLog, "pl.jkolo.yubikey.oath.daemon.oath.device", QtWarningMsg)
+Q_LOGGING_CATEGORY(OathDeviceLog, "pl.jkolo.yubikey.oath.daemon.oath.device", QtWarningMsg)
 
 // PC/SC components
-Q_LOGGING_CATEGORY(YubiKeyPcscLog, "pl.jkolo.yubikey.oath.daemon.pcsc.transaction", QtWarningMsg)
+Q_LOGGING_CATEGORY(PcscLog, "pl.jkolo.yubikey.oath.daemon.pcsc.transaction", QtWarningMsg)
 Q_LOGGING_CATEGORY(CardReaderMonitorLog, "pl.jkolo.yubikey.oath.daemon.pcsc", QtWarningMsg)
 
 // Storage components

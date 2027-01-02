@@ -22,10 +22,10 @@ Q_DECLARE_LOGGING_CATEGORY(OathDaemonLog)
 
 // OATH components
 Q_DECLARE_LOGGING_CATEGORY(OathDeviceManagerLog)
-Q_DECLARE_LOGGING_CATEGORY(YubiKeyOathDeviceLog)
+Q_DECLARE_LOGGING_CATEGORY(OathDeviceLog)
 
 // PC/SC components
-Q_DECLARE_LOGGING_CATEGORY(YubiKeyPcscLog)
+Q_DECLARE_LOGGING_CATEGORY(PcscLog)
 Q_DECLARE_LOGGING_CATEGORY(CardReaderMonitorLog)
 
 // Storage components

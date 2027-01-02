@@ -87,7 +87,7 @@ OathResult<std::unique_ptr<OathDevice>> OathDevice::open(const QString &readerNa
     }
     const QString deviceId = (*session)->selected().deviceId;
     if (deviceId.isEmpty()) {  // Nothing would tell this key apart from others
-        qCWarning(YubiKeyOathDeviceLog) << "The key in" << readerName << "does not tell any ID";
+        qCWarning(OathDeviceLog) << "The key in" << readerName << "does not tell any ID";
         return std::unexpected(OathError{.kind = OathError::Kind::NotSupported});
     }
     const PasswordState passwordState = (*session)->requiresPassword() ? PasswordState::Known : PasswordState::NotNeeded;
@@ -154,10 +154,8 @@ void OathDevice::setState(Shared::DeviceState state)
         m_lastError.reset();
     }
 
-    // Log state transition
-    qCInfo(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "state:"
-                                   << Shared::deviceStateToString(oldState) << "→"
-                                   << Shared::deviceStateToString(state);
+    qCInfo(OathDeviceLog) << "Device" << m_deviceId << "state:" << Shared::deviceStateToString(oldState) << "→"
+                          << Shared::deviceStateToString(state);
 
     // Emit signal outside of lock to avoid potential deadlocks
     Q_EMIT stateChanged(state);
@@ -173,9 +171,8 @@ void OathDevice::setErrorState(const OathError &error)
         m_state = Shared::DeviceState::Error;
         m_lastError = error;
     }
-    qCWarning(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "does not work:" << error;
+    qCWarning(OathDeviceLog) << "Device" << m_deviceId << "does not work:" << error;
 
-    // Emit signal outside of lock
     Q_EMIT stateChanged(Shared::DeviceState::Error);
 }
 
@@ -228,7 +225,7 @@ std::invoke_result_t<Operation> OathDevice::withCard(const std::optional<QString
     const OathResult<OathProtocol::SelectResponse> selected = m_session->select();
     const bool isReplaced = selected ? selected->deviceId != m_deviceId : selected.error().kind == OathError::Kind::NotSupported;
     if (isReplaced) {
-        qCWarning(YubiKeyOathDeviceLog) << "Another card is now in the reader of device" << m_deviceId;
+        qCWarning(OathDeviceLog) << "Another card is now in the reader of device" << m_deviceId;
         Q_EMIT cardReplaced();
         return std::unexpected(OathError{.kind = OathError::Kind::CardGone});
     }
@@ -356,7 +353,7 @@ OathResult<QList<OathCredential>> OathDevice::readCredentials()
     const OathResult<QList<OathCredential>> credentials = withCard(std::nullopt, [this] { return m_session->calculateAll(); });
     // First the credentials and then the state, because whoever sees that the key is ready wants to have them
     if (credentials) {
-        qCDebug(YubiKeyOathDeviceLog) << "Device" << m_deviceId << "has" << credentials->size() << "credentials";
+        qCDebug(OathDeviceLog) << "Device" << m_deviceId << "has" << credentials->size() << "credentials";
         const QMutexLocker locker(&m_credentialsMutex);
         m_credentials = *credentials;
         m_hasReadCredentials = true;

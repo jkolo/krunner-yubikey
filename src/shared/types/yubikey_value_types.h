@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef YUBIKEY_VALUE_TYPES_H
-#define YUBIKEY_VALUE_TYPES_H
+#pragma once
 
 #include <QString>
 #include <utility>
@@ -57,5 +56,3 @@ struct AddCredentialResult {
 // D-Bus marshaling operators
 QDBusArgument &operator<<(QDBusArgument &arg, const YubiKeyOath::Shared::AddCredentialResult &result);
 const QDBusArgument &operator>>(const QDBusArgument &arg, YubiKeyOath::Shared::AddCredentialResult &result);
-
-#endif // YUBIKEY_VALUE_TYPES_H

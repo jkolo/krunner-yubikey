@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **D-Bus:** the `State` of a key has the type `y` everywhere now. `GetManagedObjects`, `InterfacesAdded` and `PropertiesChanged` sent an
-  `i`, other than the description of the interface.
+  `i`, contrary to the description of the interface.
 
 ## [3.0.0] - 2027-01-02
 

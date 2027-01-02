@@ -30,7 +30,8 @@ using Shared::OathCredentialData;
 class ProcessingOverlay;
 class ScreenshotCapturer;
 
-/// Asks for everything about a new account, or for the rest if a QR code or the command line has told a part of it
+/// Asks for everything about a new account, or for the rest if a QR code or another program (AddCredential over D-Bus)
+/// has told a part of it
 class AddCredentialDialog : public QDialog
 {
     Q_OBJECT

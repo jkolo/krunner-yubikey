@@ -185,7 +185,7 @@ private:
         std::unique_ptr<OathDevice> device;
         int leases = 0;
     };
-    std::unordered_map<QString, ManagedDevice> m_devices;  ///< by device ID
+    std::unordered_map<QString, ManagedDevice> m_devices;  ///< by device ID. A QHash cannot hold a unique_ptr.
     std::vector<ManagedDevice> m_retiredDevices;
 
     mutable QMutex m_devicesMutex;  ///< Protects m_devices and m_retiredDevices

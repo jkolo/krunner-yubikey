@@ -26,6 +26,7 @@
 
     <method name="Forget">
       <annotation name="org.freedesktop.DBus.Method.NoReply" value="false"/>
+      <!-- Removes the device from the database and its password from KWallet. A device that is still plugged in comes back as a new one. -->
     </method>
 
     <method name="AddCredential">
@@ -38,7 +39,13 @@
       <arg direction="in" type="i" name="counter"/>
       <arg direction="in" type="b" name="requireTouch"/>
       <arg direction="out" type="(ss)" name="result"/>
-      <!-- Structure: (status, nameOrMessage) -->
+      <!-- secret: Base32 -->
+      <!-- type: "TOTP" (also if empty) | "HOTP" -->
+      <!-- algorithm: "SHA1" (also if empty) | "SHA256" | "SHA512" -->
+      <!-- digits: 6 (also if 0) to 8 -->
+      <!-- period: seconds, 30 if 0. Only for TOTP. -->
+      <!-- counter: the first one, only for HOTP -->
+      <!-- result: (status, nameOrMessage) -->
       <!-- status: "Success" | "Interactive" | "Error" -->
       <!-- nameOrMessage: name that the device has for the credential on Success, message on Interactive/Error -->
       <!-- Without a name or a secret, a dialog asks for the rest (Interactive). With both, a credential of the same name is replaced. -->

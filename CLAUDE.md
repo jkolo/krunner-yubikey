@@ -284,11 +284,11 @@ QCOMPARE(VirtualPcsc::misuse(), QStringList());
 
 ## Icon System
 
-`icons/hicolor/` is installed as it is, into the theme hicolor. No Qt resources — everything loads via `QIcon::fromTheme()`. `scripts/generate-icon-sizes.sh` (needs ImageMagick 7) makes the 7 sizes from the pictures in `icons/source/` (1000 px, 12 models): run it after a change there and commit both.
+`icons/hicolor/` is installed as it is, into the theme hicolor. No Qt resources — everything loads via `QIcon::fromTheme()`. `scripts/generate-icon-sizes.sh` (needs ImageMagick 7) makes the 7 sizes from the pictures in `icons/source/` (1000 px, 9 models): run it after a change there and commit both.
 
-- **Naming:** `{brand}-{series}[{usb}][-{variant}][-nfc]` (no extension), e.g. `yubikey-5c-nfc`, `nitrokey-3c`; generic fallback `yubikey-oath`.
+- **Naming:** `{brand}-{series}[{usb}][-{variant}][-nfc]` (no extension), e.g. `yubikey-5c-nfc`, `nitrokey-3a`; generic fallback `yubikey-oath`.
 - **API:** `DeviceModel::iconName()` returns the theme name (FIPS shares the non-FIPS icon).
-- Models: YubiKey (9), Nitrokey (3); extensible.
+- Models: YubiKey (8), Nitrokey (1, because a Nitrokey 3 does not tell its variant); extensible.
 
 ## Code Style
 

@@ -13,7 +13,6 @@
 #include "types/oath_credential_data.h"
 #include "shared/types/yubikey_value_types.h"
 
-// Forward declarations
 class QLineEdit;
 class KPasswordLineEdit;
 class QComboBox;
@@ -31,94 +30,45 @@ using Shared::OathCredentialData;
 class ProcessingOverlay;
 class ScreenshotCapturer;
 
-/**
- * @brief Dialog for adding/editing OATH credential before saving it to a key
- *
- * Allows user to review and modify credential parameters extracted from QR code:
- * - Issuer (service name)
- * - Account (username)
- * - Secret (Base32, hidden with option to reveal)
- * - Type (TOTP/HOTP)
- * - Algorithm (SHA1/SHA256/SHA512)
- * - Digits (6/7/8)
- * - Period (TOTP only, seconds)
- * - Counter (HOTP only, initial value)
- * - Require Touch (checkbox)
- * - Device selection
- */
+/// Asks for everything about a new account, or for the rest if a QR code or the command line has told a part of it
 class AddCredentialDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    /**
-     * @brief Constructs credential dialog
-     * @param initialData Initial credential data (from QR code parser)
-     * @param availableDevices List of DeviceInfo for device selection
-     * @param preselectedDeviceId Optional device ID to preselect in combo
-     * @param parent Parent widget
-     */
-    explicit AddCredentialDialog(const OathCredentialData &initialData,
-                                const QList<Shared::DeviceInfo> &availableDevices,
-                                const QString &preselectedDeviceId = QString(),
-                                QWidget *parent = nullptr);
-
+    /// @param deviceId The device to begin with. The user can choose another one of @p devices.
+    AddCredentialDialog(const OathCredentialData &initialData, const QList<Shared::DeviceInfo> &devices, const QString &deviceId);
     ~AddCredentialDialog() override;
 
-    /**
-     * @brief Gets final credential data after user edits
-     * @return Credential data with user modifications
-     */
-    OathCredentialData getCredentialData() const;
-
-    /**
-     * @brief Gets selected device ID
-     * @return Device ID selected by user (empty if none selected)
-     */
-    QString getSelectedDeviceId() const;
-
-    /**
-     * @brief Shows save result (success or error)
-     * @param success True if save succeeded, false otherwise
-     * @param errorMessage Error message to display (empty if success)
-     */
+    /// Closes the dialog, or shows why it has not worked
     void showSaveResult(bool success, const QString &errorMessage);
 
-    /**
-     * @brief Updates the processing overlay status message
-     * @param message New status message to display
-     */
+    /// Tells what the dialog is waiting for
     void updateOverlayStatus(const QString &message);
 
 Q_SIGNALS:
-    /**
-     * @brief Emitted when credential is ready to be saved
-     * @param data Validated credential data
-     * @param deviceId Target device ID
-     */
+    /// The data is valid. showSaveResult() has to follow.
     void credentialReadyToSave(const Shared::OathCredentialData &data, const QString &deviceId);
 
-private Q_SLOTS:
-    void onTypeChanged(int index);
+private:
+    void setupUi();
     void onDeviceChanged(int index);
     void onOkClicked();
     void onScanQrClicked();
     void onCaptured(const QImage &screen);
 
-private:
-    void setupUi(const OathCredentialData &initialData, const QList<Shared::DeviceInfo> &devices);
     void updateFieldsForType();
+    void fillFields(const OathCredentialData &credential);
+    OathCredentialData getCredentialData() const;
+    QString getSelectedDeviceId() const;
     /// Shows what is wrong with the input, if anything is
     bool validate();
     QStandardItem *algorithmItem(int index) const;
-    void fillFieldsFromQrData(const OathCredentialData &credential);
     void showMessage(const QString &text, int messageType);
     void showProcessingOverlay(const QString &message);
     void hideProcessingOverlay();
-    int algorithmToComboIndex(Shared::OathAlgorithm algorithm) const;
-    void wipeSecretField();  ///< Overwrite + clear the base32 secret field
+    void wipeSecretField();
 
-    // UI elements
     QWidget *m_form = nullptr;
     QLineEdit *m_issuerField = nullptr;
     QLineEdit *m_accountField = nullptr;
@@ -135,14 +85,10 @@ private:
     QDialogButtonBox *m_buttonBox = nullptr;
     QPushButton *m_okButton = nullptr;
     KMessageWidget *m_messageWidget = nullptr;
-
-    // Processing overlay
     ProcessingOverlay *m_processingOverlay = nullptr;
 
     std::unique_ptr<ScreenshotCapturer> m_screenshot;  ///< The last one
-
-    // The entries of m_deviceCombo
-    QList<Shared::DeviceInfo> m_availableDevices;
+    const QList<Shared::DeviceInfo> m_devices;         ///< The entries of m_deviceCombo
 };
 
 } // namespace Daemon

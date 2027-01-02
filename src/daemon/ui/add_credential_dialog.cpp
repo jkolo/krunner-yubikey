@@ -32,161 +32,112 @@ using Shared::OathCredentialData;
 using Shared::OathAlgorithm;
 using Shared::OathType;
 
-AddCredentialDialog::AddCredentialDialog(const OathCredentialData &initialData,
-                                        const QList<Shared::DeviceInfo> &availableDevices,
-                                        const QString &preselectedDeviceId,
-                                        QWidget *parent)
-    : QDialog(parent)
-    , m_wantsTouch(initialData.requireTouch)
-    , m_availableDevices(availableDevices)
+AddCredentialDialog::AddCredentialDialog(const OathCredentialData &initialData, const QList<Shared::DeviceInfo> &devices,
+                                         const QString &deviceId)
+    : m_wantsTouch(initialData.requireTouch)
+    , m_devices(devices)
 {
     setWindowTitle(i18n("Add OATH Credential"));
     setMinimumWidth(500);
-
-    setupUi(initialData, availableDevices);
-
-    // Preselect device if specified
-    if (!preselectedDeviceId.isEmpty() && m_deviceCombo->isEnabled()) {
-        int const index = m_deviceCombo->findData(preselectedDeviceId);
-        if (index >= 0) {
-            m_deviceCombo->setCurrentIndex(index);
-        }
+    setupUi();
+    fillFields(initialData);
+    if (const int index = m_deviceCombo->findData(deviceId); index >= 0) {
+        m_deviceCombo->setCurrentIndex(index);
     }
-
-    // Create processing overlay for visual feedback
-    m_processingOverlay = new ProcessingOverlay(this);
 }
 
-void AddCredentialDialog::setupUi(const OathCredentialData &initialData,
-                                  const QList<Shared::DeviceInfo> &devices)
+void AddCredentialDialog::setupUi()
 {
-    auto *mainLayout = new QVBoxLayout(this);
+    auto *const mainLayout = new QVBoxLayout(this);
 
-    // Message widget for errors/info (hidden by default)
     m_messageWidget = new KMessageWidget(this);
     m_messageWidget->setCloseButtonVisible(true);
     m_messageWidget->setWordWrap(true);
     m_messageWidget->hide();
     mainLayout->addWidget(m_messageWidget);
 
-    // Scan QR button at the top
     m_scanQrButton = new QPushButton(QIcon::fromTheme(QStringLiteral("scanner")), i18n("Scan QR Code from Screen"), this);
     m_scanQrButton->setToolTip(i18n("Capture screenshot and scan QR code"));
+    connect(m_scanQrButton, &QPushButton::clicked, this, &AddCredentialDialog::onScanQrClicked);
     mainLayout->addWidget(m_scanQrButton);
 
-    // Form layout for credential fields
     m_form = new QWidget(this);
     auto *const formLayout = new QFormLayout(m_form);
     formLayout->setContentsMargins({});
     formLayout->setSpacing(12);
+    mainLayout->addWidget(m_form);
 
-    // Issuer field
-    m_issuerField = new QLineEdit(initialData.issuer, this);
+    m_issuerField = new QLineEdit(this);
     m_issuerField->setPlaceholderText(i18n("e.g., Google, GitHub"));
     formLayout->addRow(i18n("Issuer:"), m_issuerField);
 
-    // Account field
-    m_accountField = new QLineEdit(initialData.account, this);
+    m_accountField = new QLineEdit(this);
     m_accountField->setPlaceholderText(i18n("e.g., user@example.com"));
     formLayout->addRow(i18n("Account:"), m_accountField);
 
-    // Secret field
     m_secretField = new KPasswordLineEdit(this);
-    m_secretField->setPassword(initialData.secret);
     m_secretField->setRevealPasswordMode(KPassword::RevealMode::Always);  // also for a secret from a QR code
     m_secretField->lineEdit()->setPlaceholderText(i18n("Base32 encoded secret"));
     formLayout->addRow(i18n("Secret:"), m_secretField);
 
-    // Type combo
     m_typeCombo = new QComboBox(this);
     m_typeCombo->addItem(i18n("TOTP (Time-based)"), QVariant::fromValue(OathType::TOTP));
     m_typeCombo->addItem(i18n("HOTP (Counter-based)"), QVariant::fromValue(OathType::HOTP));
-    m_typeCombo->setCurrentIndex(initialData.type == OathType::TOTP ? 0 : 1);
+    connect(m_typeCombo, &QComboBox::currentIndexChanged, this, &AddCredentialDialog::updateFieldsForType);
     formLayout->addRow(i18n("Type:"), m_typeCombo);
 
-    // Algorithm combo
     m_algorithmCombo = new QComboBox(this);
     m_algorithmCombo->addItem(QStringLiteral("SHA1"), QVariant::fromValue(OathAlgorithm::SHA1));
     m_algorithmCombo->addItem(QStringLiteral("SHA256"), QVariant::fromValue(OathAlgorithm::SHA256));
     m_algorithmCombo->addItem(QStringLiteral("SHA512"), QVariant::fromValue(OathAlgorithm::SHA512));
-    m_algorithmCombo->setCurrentIndex(algorithmToComboIndex(initialData.algorithm));
     formLayout->addRow(i18n("Algorithm:"), m_algorithmCombo);
 
-    // Digits spinbox
     m_digitsSpinBox = new QSpinBox(this);
     m_digitsSpinBox->setRange(6, 8);
-    m_digitsSpinBox->setValue(initialData.digits);
     formLayout->addRow(i18n("Digits:"), m_digitsSpinBox);
 
-    // Period spinbox (TOTP only)
     m_periodSpinBox = new QSpinBox(this);
     m_periodSpinBox->setRange(1, std::numeric_limits<int>::max());
-    m_periodSpinBox->setValue(initialData.period);
     m_periodSpinBox->setSuffix(i18n(" seconds"));
     formLayout->addRow(i18n("Period:"), m_periodSpinBox);
 
-    // Counter spinbox (HOTP only)
     m_counterSpinBox = new QSpinBox(this);
     m_counterSpinBox->setRange(0, std::numeric_limits<int>::max());
-    m_counterSpinBox->setValue(static_cast<int>(initialData.counter));
     formLayout->addRow(i18n("Initial Counter:"), m_counterSpinBox);
 
-    // Touch checkbox
     m_touchCheckBox = new QCheckBox(i18n("Require physical touch to generate code"), this);
     m_touchCheckBox->setChecked(m_wantsTouch);
     connect(m_touchCheckBox, &QCheckBox::clicked, this, [this](bool checked) { m_wantsTouch = checked; });
     formLayout->addRow(QString(), m_touchCheckBox);
 
-    // Device selection (if multiple)
     m_deviceCombo = new QComboBox(this);
-    if (devices.isEmpty()) {
+    if (m_devices.isEmpty()) {
         m_deviceCombo->addItem(i18n("No devices available"));
         m_deviceCombo->setEnabled(false);
     } else {
-        qCDebug(OathDaemonLog) << "AddCredentialDialog: Received devices list:" << devices.size();
-        for (const auto &deviceInfo : devices) {
-            m_deviceCombo->addItem(deviceInfo.deviceName, deviceInfo.deviceId);
+        for (const Shared::DeviceInfo &device : m_devices) {
+            m_deviceCombo->addItem(device.deviceName, device.deviceId);
         }
-
         connect(m_deviceCombo, &QComboBox::currentIndexChanged, this, &AddCredentialDialog::onDeviceChanged);
         onDeviceChanged(0);
     }
     formLayout->addRow(i18n("Target Device:"), m_deviceCombo);
 
-    mainLayout->addWidget(m_form);
-
-    // Button box
-    m_buttonBox = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-        this
-    );
+    m_buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_okButton = m_buttonBox->button(QDialogButtonBox::Ok);
     m_okButton->setText(i18nc("@action:button adds an account to a key", "Add"));
     m_okButton->setDefault(true);
-
-    mainLayout->addWidget(m_buttonBox);
-
-    // Connections
-    connect(m_scanQrButton, &QPushButton::clicked,
-            this, &AddCredentialDialog::onScanQrClicked);
-    connect(m_typeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &AddCredentialDialog::onTypeChanged);
     connect(m_buttonBox, &QDialogButtonBox::accepted, this, &AddCredentialDialog::onOkClicked);
     connect(m_buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    mainLayout->addWidget(m_buttonBox);
 
-    // Initial field visibility
-    updateFieldsForType();
-}
-
-void AddCredentialDialog::onTypeChanged(int index)
-{
-    Q_UNUSED(index)
+    m_processingOverlay = new ProcessingOverlay(this);
     updateFieldsForType();
 }
 
 void AddCredentialDialog::onDeviceChanged(int index)
 {
-    const Shared::DeviceInfo &device = m_availableDevices.at(index);
+    const Shared::DeviceInfo &device = m_devices.at(index);
     const auto explain = [](bool isSupported) {
         return isSupported ? QString() : i18n("The device does not support this");
     };
@@ -197,7 +148,7 @@ void AddCredentialDialog::onDeviceChanged(int index)
     m_touchCheckBox->setChecked(canWaitForTouch && m_wantsTouch);
 
     const bool canUseSha512 = device.model.supportsSha512(device.firmwareVersion);
-    QStandardItem *const sha512 = algorithmItem(algorithmToComboIndex(OathAlgorithm::SHA512));
+    QStandardItem *const sha512 = algorithmItem(m_algorithmCombo->findData(QVariant::fromValue(OathAlgorithm::SHA512)));
     sha512->setEnabled(canUseSha512);
     sha512->setToolTip(explain(canUseSha512));
 }
@@ -209,9 +160,7 @@ QStandardItem *AddCredentialDialog::algorithmItem(int index) const
 
 void AddCredentialDialog::updateFieldsForType()
 {
-    bool const isTotp = m_typeCombo->currentData().value<OathType>() == OathType::TOTP;
-
-    // Show/hide fields and their labels based on type
+    const bool isTotp = m_typeCombo->currentData().value<OathType>() == OathType::TOTP;
     auto *const formLayout = qobject_cast<QFormLayout *>(m_form->layout());
     formLayout->setRowVisible(m_periodSpinBox, isTotp);
     formLayout->setRowVisible(m_counterSpinBox, !isTotp);
@@ -220,9 +169,7 @@ void AddCredentialDialog::updateFieldsForType()
 void AddCredentialDialog::onOkClicked()
 {
     if (validate()) {
-        // Always emit signal - service layer handles connection waiting
         showProcessingOverlay(i18n("Saving credential"));
-        qCDebug(OathDaemonLog) << "AddCredentialDialog: Emitting credentialReadyToSave signal";
         Q_EMIT credentialReadyToSave(getCredentialData(), getSelectedDeviceId());
     }
 }
@@ -262,7 +209,6 @@ bool AddCredentialDialog::validate()
 OathCredentialData AddCredentialDialog::getCredentialData() const
 {
     OathCredentialData credential;
-
     credential.issuer = m_issuerField->text().trimmed();
     credential.account = m_accountField->text().trimmed();
     credential.name = credential.issuer + QStringLiteral(":") + credential.account;
@@ -273,7 +219,6 @@ OathCredentialData AddCredentialDialog::getCredentialData() const
     credential.period = m_periodSpinBox->value();
     credential.counter = static_cast<quint32>(m_counterSpinBox->value());
     credential.requireTouch = m_touchCheckBox->isChecked();
-
     return credential;
 }
 
@@ -290,33 +235,20 @@ void AddCredentialDialog::onScanQrClicked()
     m_screenshot->capture();
 }
 
-void AddCredentialDialog::fillFieldsFromQrData(const OathCredentialData &credential)
+void AddCredentialDialog::fillFields(const OathCredentialData &credential)
 {
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Filling the fields from a QR code";
-
-    // Fill text fields
     m_issuerField->setText(credential.issuer);
     m_accountField->setText(credential.account);
     m_secretField->setPassword(credential.secret);
-
-    // Set type
-    m_typeCombo->setCurrentIndex(credential.type == OathType::TOTP ? 0 : 1);
-
-    // Set algorithm
-    m_algorithmCombo->setCurrentIndex(algorithmToComboIndex(credential.algorithm));
-
-    // Set numeric fields
+    m_typeCombo->setCurrentIndex(m_typeCombo->findData(QVariant::fromValue(credential.type)));
+    m_algorithmCombo->setCurrentIndex(m_algorithmCombo->findData(QVariant::fromValue(credential.algorithm)));
     m_digitsSpinBox->setValue(credential.digits);
     m_periodSpinBox->setValue(credential.period);
     m_counterSpinBox->setValue(static_cast<int>(credential.counter));
-
-    // Update field visibility based on type
-    updateFieldsForType();
 }
 
 void AddCredentialDialog::showProcessingOverlay(const QString &message)
 {
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Showing processing overlay:" << message;
     m_messageWidget->hide();  // It is about something that the user has done before
     m_processingOverlay->show(message);
 
@@ -357,14 +289,13 @@ void AddCredentialDialog::onCaptured(const QImage &screen)
             showMessage(credential.error(), KMessageWidget::Error);
             return;
         }
-        fillFieldsFromQrData(*credential);
+        fillFields(*credential);
         showMessage(i18n("QR code scanned successfully. Please review the information below."), KMessageWidget::Positive);
     });
 }
 
 void AddCredentialDialog::hideProcessingOverlay()
 {
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Hiding processing overlay";
     m_processingOverlay->finish();
     m_scanQrButton->setEnabled(true);
     m_form->setEnabled(true);
@@ -374,10 +305,8 @@ void AddCredentialDialog::hideProcessingOverlay()
 
 void AddCredentialDialog::updateOverlayStatus(const QString &message)
 {
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: Updating overlay status:" << message;
     m_processingOverlay->updateStatus(message);
 }
-
 
 void AddCredentialDialog::showMessage(const QString &text, int messageType)
 {
@@ -386,57 +315,28 @@ void AddCredentialDialog::showMessage(const QString &text, int messageType)
     m_messageWidget->animatedShow();
 }
 
-int AddCredentialDialog::algorithmToComboIndex(OathAlgorithm algorithm) const
-{
-    if (algorithm == OathAlgorithm::SHA256) {
-        return 1;
-    }
-    if (algorithm == OathAlgorithm::SHA512) {
-        return 2;
-    }
-    return 0; // SHA1 or default
-}
-
 void AddCredentialDialog::showSaveResult(bool success, const QString &errorMessage)
 {
-    qCDebug(OathDaemonLog) << "AddCredentialDialog: showSaveResult -"
-                              << "success:" << success
-                              << "error:" << errorMessage;
-
-    // Hide processing overlay
     hideProcessingOverlay();
-
     if (success) {
-        // Success - close dialog. Wipe the secret field before tearing down
-        // to limit how long the base32 seed lingers in memory.
-        qCDebug(OathDaemonLog) << "AddCredentialDialog: Credential saved successfully, closing dialog";
         wipeSecretField();
         accept();
     } else {
-        // Error - show message and keep dialog open
-        qCWarning(OathDaemonLog) << "AddCredentialDialog: Failed to save credential:" << errorMessage;
+        qCWarning(OathDaemonLog) << "AddCredentialDialog: Could not save the account:" << errorMessage;
         showMessage(errorMessage, KMessageWidget::Error);
     }
 }
 
 AddCredentialDialog::~AddCredentialDialog()
 {
-    // Safety net: wipe the secret on any teardown path (Cancel, window close,
-    // deferred deletion after success).
     wipeSecretField();
 }
 
 void AddCredentialDialog::wipeSecretField()
 {
-    if (m_secretField) {
-        // Overwrite the QLineEdit buffer before clearing to reduce residual
-        // copies of the base32 seed. Best-effort: QString is copy-on-write, so
-        // this is a mitigation, not a guarantee (full SecureString is
-        // impractical through QLineEdit/QVariant signal marshaling).
-        const QString filler(m_secretField->password().length(), QLatin1Char('0'));
-        m_secretField->setPassword(filler);
-        m_secretField->clear();
-    }
+    // Overwritten first, so that less of it stays in memory. That does not reach the copies that Qt makes of it.
+    m_secretField->setPassword(QString(m_secretField->password().length(), QLatin1Char('0')));
+    m_secretField->clear();
 }
 
 } // namespace Daemon

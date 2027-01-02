@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.25)
-project(krunner-yubikey VERSION 3.0.0)
+project(krunner-yubikey VERSION 3.0.1)
 
 set(QT_MIN_VERSION 6.12.0)
 set(KF_MIN_VERSION 6.33.0)

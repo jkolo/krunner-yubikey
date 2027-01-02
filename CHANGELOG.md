@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1] - 2027-01-02
+
+The code is shorter and easier to read. KRunner and the settings window work as in 3.0.0. Only programs that read the keys over D-Bus can
+notice a change:
+
 ### Fixed
 
 - **D-Bus:** the `State` of a key has the type `y` everywhere now. `GetManagedObjects`, `InterfacesAdded` and `PropertiesChanged` sent an
@@ -432,6 +437,7 @@ KRunner plugin and KCM.
 
 ---
 
+[3.0.1]: https://github.com/jkolo/yubikey-oath-krunner/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/jkolo/yubikey-oath-krunner/compare/v2.6.0...v3.0.0
 [2.0.0]: https://github.com/jkolo/yubikey-oath-krunner/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/jkolo/yubikey-oath-krunner/compare/v1.0.3...v1.1.0

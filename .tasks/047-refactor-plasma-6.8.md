@@ -2,7 +2,7 @@
 
 ## Priorytet: WYSOKI
 
-## Status: W TOKU (od 2026-12-22, gałąź `refactor/plasma-6.8`)
+## Status: ZROBIONE 2027-01-02 (gałąź `refactor/plasma-6.8`, niewydane)
 
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
@@ -33,10 +33,14 @@ A109–A112 recenzja etapu 7, a A113–A116 recenzja całości.
 | 2 | Budowanie, testy, jedna konfiguracja | zrobiony 2026-12-23, sprawdzony z YubiKeyem |
 | 3 | Protokół, błędy, modele | zrobiony 2026-12-23, sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem (aplikacja sekretów 4.14.0) |
 | 4 | Akcje, powiadomienia, wpisywanie | zrobiony i sprawdzony 2027-01-01 z YubiKeyem i Nitrokeyem, poprawka A99 także |
-| 5 | Wyniki w KRunnerze | zrobiony 2027-01-01, niesprawdzony z kluczami: decyzją użytkownika sprawdzenia 4, 5 i 6 odbędą się razem na końcu |
-| 6 | Okno ustawień | zrobiony 2027-01-01, sprawdzenie razem z 4 i 5 na końcu. Odstępstwa od planu: teksty w QML przez `KI18nContext` zamiast `i18nd()`, `test_kcm` z usługą w osobnym procesie |
-| 7 | Klucze i wątki | zrobiony 2027-01-02, sprawdzenie razem z 4 i 5 na końcu. Nowy `test_load` miesza losowo wszystko, co może się zdarzyć |
-| – | Zakończenie: dokumentacja, raport | zrobione 2027-01-02: recenzja całości (A113–A116), tryb ścisły Qt, clang-tidy na całości, testy w kontenerze. Zostało wspólne sprawdzenie 4, 5 i 6 z kluczami |
+| 5 | Wyniki w KRunnerze | zrobiony 2027-01-01, sprawdzony 2027-01-02 razem z 6 i 7 |
+| 6 | Okno ustawień | zrobiony 2027-01-01, sprawdzony 2027-01-02. Odstępstwa od planu: teksty w QML przez `KI18nContext` zamiast `i18nd()`, `test_kcm` z usługą w osobnym procesie |
+| 7 | Klucze i wątki | zrobiony i sprawdzony 2027-01-02. Nowy `test_load` miesza losowo wszystko, co może się zdarzyć |
+| – | Zakończenie: dokumentacja, raport | zrobione 2027-01-02: recenzja całości (A113–A116), tryb ścisły Qt, clang-tidy na całości, testy w kontenerze. |
+
+Wspólne sprawdzenie 4, 5 i 6 (paczka r85, 2027-01-02, YubiKey 5C NFC i Nitrokey 3): użytkownik potwierdził bez uwag. W dzienniku usługi
+nie ma awarii ani błędów innych niż wywołane celowo. Nie widać w nim też trzech czynności z listy, więc z paczką r85 pokrywają je tylko testy:
+kopiowania kodu do schowka (kod schowka nie zmienił się od paczki r71), usuwania konta z Nitrokeya bez dotknięcia i pracy po uśpieniu komputera.
 
 ## Rejestr
 

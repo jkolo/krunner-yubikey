@@ -24,6 +24,5 @@ podman run --rm -it -v .:/workspace registry.kolosowscy.pl/krunner-yubikey-oath:
 ```
 
 `docker-compose.yml` offers the same with `podman-compose run --rm build`, `test` and `dev`, and keeps the compiled files in a volume.
-[`k8s/`](../k8s/README.md) runs the images in Kubernetes.
 
 The tests need no key, no `pcscd`, no screen and no message bus, see [TEST_IMPLEMENTATION.md](../TEST_IMPLEMENTATION.md).

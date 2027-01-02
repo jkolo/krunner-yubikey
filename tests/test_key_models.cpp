@@ -641,6 +641,9 @@ private Q_SLOTS:
     /// Clients ask for all keys at once, and for single properties later
     void testListsKeyWithItsProperties()
     {
+        QDBusConnection("client").connect({}, "/pl/jkolo/yubikey/oath", "org.freedesktop.DBus.ObjectManager", "InterfacesAdded", this,
+                                          SIGNAL(interfacesAdded(QDBusObjectPath,InterfacePropertiesMap)));
+        const QSignalSpy added(this, &TestKeyModels::interfacesAdded);
         const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
         key->setManagementPages({YUBIKEY_5C_NFC});
         VirtualPcsc::plugIn(READER, key);
@@ -655,6 +658,11 @@ private Q_SLOTS:
         QCOMPARE(listed.keys(), QStringList({DEVICE, DEVICE_SESSION}));
         QCOMPARE(listed.value(DEVICE).size(), 11);
         QCOMPARE(listed.value(DEVICE_SESSION).size(), 4);
+        QCOMPARE(added.size(), 1);
+        const auto announced = added.constFirst().at(1).value<InterfacePropertiesMap>();
+        QCOMPARE(announced.value(DEVICE).keys(), listed.value(DEVICE).keys());
+        QCOMPARE(announced.value(DEVICE_SESSION).keys(), listed.value(DEVICE_SESSION).keys());
+        QCOMPARE(announced.value(DEVICE_SESSION).value("State").typeName(), "uchar");
         for (const auto &[interface, properties] : listed.asKeyValueRange()) {
             const QDBusPendingReply<QVariantMap> single = call(path, PROPERTIES, "GetAll", {interface});
             QTRY_VERIFY(single.isFinished());
@@ -667,6 +675,7 @@ private Q_SLOTS:
 
 Q_SIGNALS:
     void propertiesChanged(const QString &interface, const QVariantMap &values, const QStringList &unknown);
+    void interfacesAdded(const QDBusObjectPath &path, const InterfacePropertiesMap &interfaces);
 
 private:
     /// @return What the daemon tells its clients from now on

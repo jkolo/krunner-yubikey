@@ -87,6 +87,9 @@ private Q_SLOTS:
 
         QTest::qWait(1200);
         QCOMPARE(content(), "654321");
+        if (seconds > 0) {
+            QTRY_COMPARE(content(), QString());
+        }
     }
 
 private:

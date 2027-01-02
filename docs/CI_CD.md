@@ -35,13 +35,14 @@ cmake --preset clang-tidy && cmake --build --preset clang-tidy -j"$(nproc)"    #
 
 1. Set the version in `CMakeLists.txt`, and give the changes in `CHANGELOG.md` its number.
 2. Commit as `chore: release version X.Y.Z`, tag with `git tag -a vX.Y.Z` and push both.
-3. Run these scripts:
+3. GitHub mirrors the commit and the tag. Publish the release there, with the section of `CHANGELOG.md` as its text:
+   `gh release create vX.Y.Z --repo jkolo/yubikey-oath-krunner --title "Release X.Y.Z" --notes-file <file>`.
+4. In the repository of the AUR package, set `pkgver` and the checksum of GitHub's own archive of the tag
+   (`https://github.com/jkolo/yubikey-oath-krunner/archive/vX.Y.Z.tar.gz`) in `PKGBUILD`, run `makepkg --printsrcinfo > .SRCINFO`,
+   build the package once, then commit and push.
 
-```bash
-scripts/create-release-tarball.sh vX.Y.Z
-scripts/create-github-release.sh vX.Y.Z    # needs gh, logged in
-scripts/update-aur-package.sh vX.Y.Z       # needs an SSH key that the AUR knows
-```
+`scripts/update-aur-package.sh` does not do step 4 correctly: it takes another archive, whose folder has another name than `PKGBUILD`
+expects.
 
-The jobs for tags are meant to do step 3, but cannot do it yet: `package:tarball` looks for file names that its script does not
+The jobs for tags are meant to do steps 3 and 4, but cannot do it yet: `package:tarball` looks for file names that its script does not
 use, the image contains no `gh`, nothing gives `AUR_SSH_KEY` to SSH, and `makepkg` refuses to run as root.

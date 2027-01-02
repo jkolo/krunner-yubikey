@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2027-01-02
+
+KRunner now gets its results straight from the daemon, the settings window is new, and accounts that count their codes (HOTP) or use
+an unusual period work. Needs Plasma 6.8 on Wayland: version 2.6.0 is the last one for older versions and for X11. Accounts, passwords and
+settings stay.
+
+**After the update** log in again, or run
+`systemctl --user daemon-reload && systemctl --user restart app-pl.jkolo.yubikey.oath.daemon.service plasma-krunner.service`.
+
 ### Fixed
 
 - **Dead "Add OATH to…" dialog and daemon crash** — since 2.6.0 the dialog was created on a PC/SC
@@ -418,6 +427,7 @@ KRunner plugin and KCM.
 
 ---
 
+[3.0.0]: https://github.com/jkolo/yubikey-oath-krunner/compare/v2.6.0...v3.0.0
 [2.0.0]: https://github.com/jkolo/yubikey-oath-krunner/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/jkolo/yubikey-oath-krunner/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/jkolo/yubikey-oath-krunner/compare/v1.0.2...v1.0.3

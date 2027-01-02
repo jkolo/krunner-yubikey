@@ -2,7 +2,7 @@
 
 ## Priorytet: WYSOKI
 
-## Status: ZROBIONE 2027-01-02 (gałąź `refactor/plasma-6.8`, niewydane)
+## Status: ZROBIONE 2027-01-02 (wydane jako 3.0.0)
 
 Przegląd całej aplikacji z 2026-12-22 i jego rejestr. Przegląd polegał na czytaniu kodu i porównaniu go
 ze specyfikacją YKOATH, z `yubikit` 5.8.0, ze źródłami KDE 6.33 / Plasmy 6.8.4 i ze źródłami Nitrokeya.
@@ -39,8 +39,8 @@ A109–A112 recenzja etapu 7, a A113–A116 recenzja całości.
 | – | Zakończenie: dokumentacja, raport | zrobione 2027-01-02: recenzja całości (A113–A116), tryb ścisły Qt, clang-tidy na całości, testy w kontenerze. |
 
 Wspólne sprawdzenie 4, 5 i 6 (paczka r85, 2027-01-02, YubiKey 5C NFC i Nitrokey 3): użytkownik potwierdził bez uwag. W dzienniku usługi
-nie ma awarii ani błędów innych niż wywołane celowo. Nie widać w nim też trzech czynności z listy, więc z paczką r85 pokrywają je tylko testy:
-kopiowania kodu do schowka (kod schowka nie zmienił się od paczki r71), usuwania konta z Nitrokeya bez dotknięcia i pracy po uśpieniu komputera.
+nie ma awarii ani błędów innych niż wywołane celowo. Kopiowanie i czyszczenie schowka widać w nim kilka minut później. Nie widać dwóch czynności
+z listy: usuwania konta z Nitrokeya bez dotknięcia (pokrywa je test) i pracy po uśpieniu komputera (testu nie ma).
 
 ## Rejestr
 
@@ -233,7 +233,7 @@ usterki nie ma i kodu nie zmieniano) albo **świadomie zostawione** (z powodem).
 
 ## Do wydania
 
-Niczego z tej listy nie wykonano: wydanie, wypychanie i AUR były poza zakresem zgody.
+Użytkownik polecił wydanie 2027-01-02. Otwarte zostały decyzje oznaczone jako „Decyzja” i to, co poniżej listy.
 
 - **Wersja 3.0.0**, bo zmiany są niezgodne wstecz: Plasma 6.8 na Waylandzie, brak wtyczki i obiektów D-Bus pojedynczych kont
   (`CHANGELOG.md`, „Changed” i „Removed”).
@@ -244,9 +244,9 @@ Niczego z tej listy nie wykonano: wydanie, wypychanie i AUR były poza zakresem 
   `.install` warto podać polecenie `systemctl --user restart`.
 - **Decyzja: zadania wydania w GitLabie.** `package:tarball` i dalsze nie mogą dziś zadziałać (`docs/CI_CD.md`), a uruchamia je każdy
   wypchnięty tag. Albo je naprawić, albo usunąć i wydawać ręcznie, jak dotąd.
-- **Decyzja: `k8s/`.** Te zadania nigdy nie działały. Propozycja: usunąć razem ze `scripts/k8s-deploy.sh`.
+- **`k8s/`** usunięte razem ze `scripts/k8s-deploy.sh`, bo te zadania nigdy nie działały.
 - **Metadane:** plik `.desktop` runnera podaje autora i publiczny adres na GitHubie.
-- **Pierwszy przebieg na GitLabie** po wypchnięciu gałęzi, bo lokalnie sprawdzono tylko kontener i polecenia zadań.
+- **Przebiegi na GitLabie** nie ruszają, bo żaden runner nie ma znacznika `docker`. Lokalnie sprawdzono kontener i polecenia zadań.
 
 Niesprawdzone podejrzenia, do osobnych zadań: YubiKey 5 FIPS poza trybem zatwierdzonym, Nitrokey z bardzo długą listą kont,
 jednorazowe ponowienie polecenia użytkownika po błędzie transmisji (`SCARD_E_NOT_TRANSACTED`).

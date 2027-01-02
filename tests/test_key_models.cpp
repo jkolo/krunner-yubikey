@@ -28,6 +28,7 @@
 #include "mocks/virtual_pcsc.h"
 #include "shared/types/device_model.h"
 #include "shared/types/device_state.h"
+#include "shared/types/managed_objects.h"
 #include "shared/utils/version.h"
 
 using namespace YubiKeyOath::Daemon;
@@ -592,6 +593,77 @@ private Q_SLOTS:
         QCOMPARE_LT(qAbs(lastSeen().secsTo(QDateTime::currentDateTime())), 60);
     }
 
+    /// Clients ignore the change of a property that comes with the wrong interface
+    void testTellsEachChangeOnce()
+    {
+        const QString path = pathOf(KEY_ID, 0);
+        storeKey(KEY_ID, "YubiKey 5 NFC", 0x010009FF, 0);
+        stopDaemon();
+        setLastSeen(KEY_ID, "2020-01-01T12:00:00");
+        startDaemon();
+        QTRY_VERIFY(QDBusConnection::sessionBus().objectRegisteredAt(path));
+        QSignalSpy changes = watchProperties(path);
+
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        key->setManagementPages({YUBIKEY_5C_NFC});
+        key->setPassword("password");
+        VirtualPcsc::plugIn(READER, key);
+        const auto told = [&changes] {
+            QStringList summary = summaryOf(changes);
+            summary.removeAll("DeviceSession: State");  // The states can follow each other faster than the daemon tells them
+            return summary;
+        };
+        const QStringList pluggedIn{
+            "Device: DeviceModel, DeviceModelCode, FirmwareVersion, FormFactor, IconName, Name, SerialNumber",
+            "DeviceSession: LastSeen",
+            "Device: RequiresPassword",
+            "DeviceSession: HasValidPassword",
+        };
+        QTRY_COMPARE(told(), pluggedIn);
+        QTRY_COMPARE(state(path), DeviceState::Ready);
+
+        changes.clear();
+        for (const QString name : {"Work", " Work "}) {
+            const QDBusPendingCall renamed = call(path, PROPERTIES, "Set", {DEVICE, "Name", QVariant::fromValue(QDBusVariant(name))});
+            QTRY_VERIFY(renamed.isFinished());
+        }
+        QTRY_COMPARE(summaryOf(changes), QStringList("Device: Name"));
+
+        changes.clear();
+        QTest::qWait(1000);  // The database has whole seconds
+        VirtualPcsc::unplug(READER);
+        const QStringList unplugged{"DeviceSession: LastSeen", "DeviceSession: State", "DeviceSession: HasValidPassword"};
+        QTRY_COMPARE(summaryOf(changes), unplugged);
+        QCOMPARE(changes.at(1).at(1).toMap().value("State").typeName(), "uchar");
+    }
+
+    /// Clients ask for all keys at once, and for single properties later
+    void testListsKeyWithItsProperties()
+    {
+        const auto key = std::make_shared<VirtualYubiKey>(KEY_ID);
+        key->setManagementPages({YUBIKEY_5C_NFC});
+        VirtualPcsc::plugIn(READER, key);
+        const QString path = pathOf(KEY_ID, SERIAL_NUMBER);
+        QTRY_COMPARE(state(path), DeviceState::Ready);
+
+        const QDBusPendingReply<ManagedObjectMap> keys =
+            call("/pl/jkolo/yubikey/oath", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", {});
+        QTRY_VERIFY(keys.isFinished());
+        const InterfacePropertiesMap listed = keys.value().value(QDBusObjectPath(path));
+
+        QCOMPARE(listed.keys(), QStringList({DEVICE, DEVICE_SESSION}));
+        QCOMPARE(listed.value(DEVICE).size(), 11);
+        QCOMPARE(listed.value(DEVICE_SESSION).size(), 4);
+        for (const auto &[interface, properties] : listed.asKeyValueRange()) {
+            const QDBusPendingReply<QVariantMap> single = call(path, PROPERTIES, "GetAll", {interface});
+            QTRY_VERIFY(single.isFinished());
+            QCOMPARE(properties, single.value());
+            for (const auto &[name, value] : properties.asKeyValueRange()) {
+                QCOMPARE(value.typeName(), single.value().value(name).typeName());
+            }
+        }
+    }
+
 Q_SIGNALS:
     void propertiesChanged(const QString &interface, const QVariantMap &values, const QStringList &unknown);
 
@@ -602,6 +674,16 @@ private:
         QDBusConnection("client").connect({}, path, PROPERTIES, "PropertiesChanged", this,
                                           SIGNAL(propertiesChanged(QString,QVariantMap,QStringList)));
         return QSignalSpy(this, &TestKeyModels::propertiesChanged);
+    }
+
+    /// @return For example "Device: Name, SerialNumber" for each signal
+    static QStringList summaryOf(const QSignalSpy &changes)
+    {
+        QStringList summary;
+        for (const QVariantList &change : changes) {
+            summary << change.at(0).toString().section('.', -1) + ": " + change.at(1).toMap().keys().join(", ");
+        }
+        return summary;
     }
 
     /// Starts the daemon with a key that it knows from before

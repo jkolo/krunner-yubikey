@@ -215,7 +215,7 @@ void OathDeviceObject::setState(quint8 state, const QString &message)
     QVariantMap changed;
     if (m_state != state) {
         m_state = state;
-        changed.insert(QStringLiteral("State"), m_state);
+        changed.insert(QStringLiteral("State"), QVariant::fromValue(m_state));
     }
     if (m_stateMessage != message) {
         m_stateMessage = message;
@@ -394,7 +394,7 @@ QMap<QString, QVariantMap> OathDeviceObject::interfaces() const
     device.insert(QStringLiteral("ID"), m_id);
     device.insert(QStringLiteral("RequiresPassword"), m_requiresPassword);
     const QVariantMap session{
-        {QStringLiteral("State"), m_state},
+        {QStringLiteral("State"), QVariant::fromValue(m_state)},
         {QStringLiteral("StateMessage"), m_stateMessage},
         {QStringLiteral("HasValidPassword"), m_hasValidPassword},
         {QStringLiteral("LastSeen"), lastSeen()},

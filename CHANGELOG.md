@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **D-Bus:** the `State` of a key has the type `y` everywhere now. `GetManagedObjects`, `InterfacesAdded` and `PropertiesChanged` sent an
+  `i`, other than the description of the interface.
+
 ## [3.0.0] - 2027-01-02
 
 KRunner now gets its results straight from the daemon, the settings window is new, and accounts that count their codes (HOTP) or use

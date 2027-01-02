@@ -23,6 +23,4 @@ To work in the container on the files of your computer:
 podman run --rm -it -v .:/workspace registry.kolosowscy.pl/krunner-yubikey-oath:builder-latest bash
 ```
 
-`docker-compose.yml` offers the same with `podman-compose run --rm build`, `test` and `dev`, and keeps the compiled files in a volume.
-
 The tests need no key, no `pcscd`, no screen and no message bus, see [TEST_IMPLEMENTATION.md](../TEST_IMPLEMENTATION.md).

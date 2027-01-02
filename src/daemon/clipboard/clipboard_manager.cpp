@@ -4,84 +4,54 @@
  */
 
 #include "clipboard_manager.h"
-#include "../logging_categories.h"
+
+#include "logging_categories.h"
 
 #include <KSystemClipboard>
+
 #include <QMimeData>
-#include <QTimer>
-#include <QDebug>
+
+#include <chrono>
 
 namespace YubiKeyOath {
 namespace Daemon {
 
-ClipboardManager::ClipboardManager(QObject *parent)
-    : QObject(parent)
-    , m_clipboard(KSystemClipboard::instance())
-    , m_clearTimer(new QTimer(this))
+ClipboardManager::ClipboardManager()
+    : m_clipboard(KSystemClipboard::instance())
 {
-    m_clearTimer->setSingleShot(true);
-    connect(m_clearTimer, &QTimer::timeout, this, &ClipboardManager::onClearTimerTimeout);
-    qCDebug(OathDaemonLog) << "ClipboardManager: Initialized with KSystemClipboard for Wayland support";
+    m_clearTimer.setSingleShot(true);
+    connect(&m_clearTimer, &QTimer::timeout, this, &ClipboardManager::clear);
 }
 
 void ClipboardManager::copyToClipboard(const QString &text, int clearAfterSeconds)
 {
-    qCDebug(OathDaemonLog) << "ClipboardManager: Copying sensitive text to clipboard"
-             << "auto-clear:" << clearAfterSeconds << "seconds";
-
-    // Create MIME data with security hint for KDE Plasma's Klipper
-    // This prevents the password/OTP from being stored in clipboard history
-    auto *mimeData = new QMimeData();
-    mimeData->setText(text);
-
-    // Add x-kde-passwordManagerHint to mark this as sensitive data
-    // Klipper will not store this in history
-    const QByteArray hint = "secret";
-    mimeData->setData(QStringLiteral("x-kde-passwordManagerHint"), hint);
-
-    m_clipboard->setMimeData(mimeData, QClipboard::Clipboard);
+    auto *const data = new QMimeData;
+    data->setText(text);
+    data->setData(QStringLiteral("x-kde-passwordManagerHint"), QByteArrayLiteral("secret"));  // Klipper then forgets it
+    m_clipboard->setMimeData(data, QClipboard::Clipboard);
     m_lastCopiedText = text;
 
-    // Verify clipboard content was actually set
-    const QMimeData * const clipboardMime = m_clipboard->mimeData(QClipboard::Clipboard);
-    const QString clipboardContent = clipboardMime ? clipboardMime->text() : QString();
-    if (clipboardContent == text) {
-        qCDebug(OathDaemonLog) << "ClipboardManager: Text copied successfully with KSystemClipboard - VERIFIED in clipboard";
+    if (m_clipboard->text(QClipboard::Clipboard) == text) {
+        qCDebug(OathDaemonLog) << "ClipboardManager: Copied. Auto-clear:" << clearAfterSeconds << "seconds";
     } else {
         qCWarning(OathDaemonLog) << "ClipboardManager: The clipboard does not contain the text";
     }
 
-    // Setup auto-clear timer if requested
     if (clearAfterSeconds > 0) {
-        m_clearTimer->start(clearAfterSeconds * 1000);
-        qCDebug(OathDaemonLog) << "ClipboardManager: Auto-clear scheduled in" << clearAfterSeconds << "seconds";
+        m_clearTimer.start(std::chrono::seconds(clearAfterSeconds));
     } else {
-        m_clearTimer->stop();
+        m_clearTimer.stop();
     }
 }
 
-void ClipboardManager::clearClipboard()
+void ClipboardManager::clear()
 {
-    // Only clear if clipboard still contains our text
-    const QString currentContent = m_clipboard->text(QClipboard::Clipboard);
-    // Log only the comparison result, never the clipboard/secret contents.
-    const bool matches = (currentContent == m_lastCopiedText);
-    qCDebug(OathDaemonLog) << "ClipboardManager: clearClipboard() - content matches our last copy:" << matches;
-    if (matches) {
+    const bool isStillThere = m_clipboard->text(QClipboard::Clipboard) == m_lastCopiedText;
+    if (isStillThere) {
         m_clipboard->clear(QClipboard::Clipboard);
-        qCDebug(OathDaemonLog) << "ClipboardManager: Clipboard cleared (contained our text)";
-    } else {
-        qCDebug(OathDaemonLog) << "ClipboardManager: Clipboard not cleared (content changed by user)";
     }
-
+    qCDebug(OathDaemonLog) << "ClipboardManager: Time is up. The text was still there:" << isStillThere;
     m_lastCopiedText.clear();
-    m_clearTimer->stop();
-}
-
-void ClipboardManager::onClearTimerTimeout()
-{
-    qCDebug(OathDaemonLog) << "ClipboardManager: Auto-clear timer expired";
-    clearClipboard();
 }
 
 } // namespace Daemon

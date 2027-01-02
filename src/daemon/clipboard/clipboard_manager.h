@@ -7,48 +7,29 @@
 
 #include <QObject>
 #include <QString>
-#include <QClipboard>
+#include <QTimer>
 
-// Forward declarations
 class KSystemClipboard;
-class QTimer;
 
 namespace YubiKeyOath {
 namespace Daemon {
 
-/**
- * @brief Manages clipboard operations
- *
- * Single Responsibility: Handle clipboard text operations with security features
- * - Marks copied data with x-kde-passwordManagerHint to prevent history storage
- * - Automatically clears clipboard after code expiration
- */
+/// Copies codes, which stay out of the history of the clipboard and can disappear by themselves
 class ClipboardManager : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit ClipboardManager(QObject *parent = nullptr);
-    ~ClipboardManager() override = default;
+    ClipboardManager();
 
-    /**
-     * @brief Copies sensitive text to system clipboard with security hints
-     * @param text Text to copy
-     * @param clearAfterSeconds Auto-clear timeout in seconds (0 = no auto-clear)
-     */
-    void copyToClipboard(const QString &text, int clearAfterSeconds = 0);
-
-    /**
-     * @brief Manually clears clipboard if it contains our copied text
-     */
-    void clearClipboard();
-
-private Q_SLOTS:
-    void onClearTimerTimeout();
+    /// @param clearAfterSeconds is 0 if the text may stay
+    void copyToClipboard(const QString &text, int clearAfterSeconds);
 
 private:
+    void clear();
+
     KSystemClipboard *m_clipboard;
-    QTimer *m_clearTimer;
+    QTimer m_clearTimer{this};
     QString m_lastCopiedText;
 };
 
